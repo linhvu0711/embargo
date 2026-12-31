@@ -15,5 +15,4 @@ embargo-mac = { path = "crates/mac" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "08f34d9e8789480cb0285aad6dedb102ddcc7a0d" }
 
 [profile.release]
-lto = "thin"
 strip = "debuginfo"
