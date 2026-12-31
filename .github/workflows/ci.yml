@@ -8,21 +8,95 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: checks-${{ github.ref }}
+  # A run on main saves the build files, so it always finishes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  checks:
-    # The rule "Pull requests for main" asks for these two names.
+  changes:
+    name: Changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - name: See if only docs changed
+        id: files
+        if: github.event_name == 'pull_request'
+        run: |
+          # A pull request is checked out merged. The first parent is its base.
+          if ! files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"; then
+            echo "::warning::Can't read the changed files, so every job runs."
+            exit 0
+          fi
+          docs_only=true
+          while IFS= read -r file; do
+            case "$file" in
+              docs/* | *.md | LICENSE) ;;
+              *) docs_only=false ;;
+            esac
+          done <<< "$files"
+          echo "docs_only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+
+  lint:
+    name: Lint
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: rustup target add aarch64-apple-darwin
+      - run: cargo fmt --all --check
+      - run: bash scripts/check-core.sh
+      - run: cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings
+
+  mac:
     name: Checks (${{ matrix.system }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - system: macOS 26
-            runner: macos-26
-          - system: macOS 27
-            runner: xcode-27
+        # GitHub often has no macOS 27 Mac free, so no pull request waits for
+        # one. Main runs there, and saves the files the browser check reads.
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"system": "macOS 26", "runner": "macos-26"}]'
+          || '[{"system": "macOS 26", "runner": "macos-26"}, {"system": "macOS 27", "runner": "xcode-27"}]') }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - run: bash scripts/check.sh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The browser check and the app build read these files too.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ matrix.runner }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # In release, so the app and the tests share one set of libraries.
+      - run: cargo test --release --workspace --locked
       - run: bash scripts/build-app.sh
+
+  checks:
+    # The rule "Pull requests for main" asks for this name alone.
+    name: Checks
+    needs: [changes, lint, mac]
+    # GitHub lets a skipped check through, so this one never skips.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every job passed, or only docs changed
+        env:
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$JOBS"
+          jq -e 'all(.[]; .result == "success" or (.result == "skipped" and env.DOCS_ONLY == "true"))' <<< "$JOBS"
