@@ -1,0 +1,151 @@
+//! Watches the running apps and hides the blocked ones.
+
+use std::collections::HashMap;
+use std::io;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use embargo_core::Blocklist;
+use objc2::rc::autoreleasepool;
+use objc2_app_kit::{NSRunningApplication, NSWorkspace};
+
+use crate::windows::{self, Windows};
+use crate::{Cover, Event, Place, Rect, Why};
+
+const ROUND: Duration = Duration::from_millis(150);
+
+/// The size of the block screen in the middle of the main screen.
+const SCREEN: (f64, f64) = (480.0, 220.0);
+
+pub(crate) type OnEvent = Arc<dyn Fn(Event) + Send + Sync>;
+
+/// What one blocked process has done so far.
+struct Blocked {
+    was_hidden: bool,
+    /// Its windows are gone and the block screen was told so.
+    away: bool,
+}
+
+/// The app the block screen names. `time` counts the hidings, so an app that
+/// was opened again gets the screen again, also after the person closed it.
+#[derive(Clone, PartialEq)]
+struct Pick {
+    pid: i32,
+    time: u64,
+    cover: Cover,
+}
+
+pub(crate) fn watch(list: Blocklist, on_event: OnEvent) -> io::Result<()> {
+    let mut watcher = Watcher {
+        list,
+        on_event,
+        blocked: HashMap::new(),
+        times: 0,
+        hidden_last: None,
+        shown: None,
+    };
+    thread::Builder::new().name("apps".into()).spawn(move || {
+        loop {
+            autoreleasepool(|_| watcher.round());
+            thread::sleep(ROUND);
+        }
+    })?;
+    Ok(())
+}
+
+struct Watcher {
+    list: Blocklist,
+    on_event: OnEvent,
+    blocked: HashMap<i32, Blocked>,
+    times: u64,
+    hidden_last: Option<Pick>,
+    shown: Option<Pick>,
+}
+
+impl Watcher {
+    fn round(&mut self) {
+        let mut running = Vec::new();
+        for app in NSWorkspace::sharedWorkspace().runningApplications() {
+            let id = app.bundleIdentifier().map(|id| id.to_string());
+            if id.is_some_and(|id| self.list.blocks_app(&id)) {
+                running.push(app);
+            }
+        }
+        self.blocked
+            .retain(|pid, _| running.iter().any(|app| app.processIdentifier() == *pid));
+        if let Some(pick) = &self.hidden_last
+            && !self.blocked.contains_key(&pick.pid)
+        {
+            self.hidden_last = None;
+        }
+        if !running.is_empty() {
+            let windows = Windows::on_screen();
+            for app in &running {
+                self.hide(app, &windows);
+            }
+        }
+        self.show(self.hidden_last.clone());
+    }
+
+    fn hide(&mut self, app: &NSRunningApplication, windows: &Windows) {
+        let pid = app.processIdentifier();
+        // An app that refuses to hide still says it is hidden, so only the
+        // windows on screen tell whether it is gone.
+        let on_screen = windows.of(pid).next().is_some();
+        let hidden = app.isHidden();
+        let state = self.blocked.entry(pid).or_insert(Blocked {
+            was_hidden: true,
+            away: true,
+        });
+        if on_screen || (!hidden && state.was_hidden) {
+            state.away = false;
+        }
+        state.was_hidden = hidden;
+        if on_screen || !hidden {
+            // The answer is false even when it worked.
+            app.hide();
+        }
+        if !on_screen && !state.away {
+            state.away = true;
+            self.times += 1;
+            self.hidden_last = Some(Pick {
+                pid,
+                time: self.times,
+                cover: Cover {
+                    app: name(app),
+                    why: Why::App,
+                    place: Place::Middle(middle()),
+                },
+            });
+        }
+    }
+
+    fn show(&mut self, pick: Option<Pick>) {
+        if self.shown == pick {
+            return;
+        }
+        (self.on_event)(match &pick {
+            Some(pick) => Event::Cover(pick.cover.clone()),
+            None => Event::Uncover,
+        });
+        self.shown = pick;
+    }
+}
+
+fn name(app: &NSRunningApplication) -> String {
+    app.localizedName()
+        .map(|name| name.to_string())
+        .unwrap_or_default()
+}
+
+fn middle() -> Rect {
+    let screen = windows::main_screen();
+    let (width, height) = SCREEN;
+    Rect {
+        x: screen.x + (screen.width - width) / 2.0,
+        y: screen.y + (screen.height - height) / 2.0,
+        width,
+        height,
+    }
+}

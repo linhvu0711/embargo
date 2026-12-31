@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/mac", "crates/app"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.99.1"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+embargo-core = { path = "crates/core" }
+embargo-mac = { path = "crates/mac" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "08f34d9e8789480cb0285aad6dedb102ddcc7a0d" }
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"
