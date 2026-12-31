@@ -128,6 +128,7 @@ impl BlockPage {
 
     fn page(&self, secret: &str) -> Option<String> {
         let site = self.pages.lock().unwrap().get(secret)?.site.clone();
+        // A plain page until #6.
         // The second frame starts once the first one is painted.
         let body = format!(
             "<!doctype html>\n\

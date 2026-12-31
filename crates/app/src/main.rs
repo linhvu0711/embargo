@@ -25,6 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let screen = BlockScreen::add_to(&mut app);
     let handle = app.handle();
+    // Only `Quit` until #6 brings the full menu.
     let menu = TraySpec::new("embargo", "Embargo", icon())
         .tooltip("Embargo")
         .menu(vec![TrayItem::action(QUIT, "Quit Embargo")]);
@@ -43,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// A circle with a bar, 22 points at twice the pixels. macOS colors a
-/// template image to suit the menu bar.
+/// template image to suit the menu bar. Drawn here until #4 brings the icon.
 fn icon() -> TrayIcon {
     const SIZE: u32 = 44;
     let middle = (SIZE as f32 - 1.0) / 2.0;

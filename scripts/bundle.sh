@@ -14,6 +14,7 @@ new="$(mktemp -d "$(dirname "$app")/bundle.XXXXXX")"
 trap 'rm -rf "$new"' EXIT
 mkdir -p "$new/Contents/MacOS"
 cp "$binary" "$new/Contents/MacOS/$name"
+# The version number is typed in here until #11.
 cat > "$new/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

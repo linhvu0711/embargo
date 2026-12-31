@@ -1,4 +1,4 @@
-//! The plain screen that shows in place of a blocked app.
+//! The plain screen that shows in place of a blocked app, until #6.
 
 use embargo_core::Why;
 use embargo_mac::{Cover, Place};
