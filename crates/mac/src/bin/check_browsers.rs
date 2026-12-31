@@ -26,6 +26,8 @@ const BLOCKED: &str = "https://www.youtube.com/";
 const ALLOWED: &str = "https://example.com/";
 
 const EVENT_LIMIT: Duration = Duration::from_secs(10);
+/// On a new Mac, `open` sometimes never returns.
+const OPEN_LIMIT: Duration = Duration::from_secs(10);
 const START_LIMIT: Duration = Duration::from_secs(30);
 const FIRST_WINDOW_LIMIT: Duration = Duration::from_secs(15);
 const NO_NEW_WINDOW_FOR: Duration = Duration::from_secs(3);
@@ -93,9 +95,16 @@ fn running(browser: &Browser) -> Option<Retained<NSRunningApplication>> {
 /// Opens the browser, or brings it to the front.
 fn open(browser: &Browser) {
     // A failure shows as a browser that never runs.
-    let _ = Command::new("/usr/bin/open")
+    let Ok(mut open) = Command::new("/usr/bin/open")
         .args(["-b", browser.bundle_id])
-        .status();
+        .spawn()
+    else {
+        return;
+    };
+    if wait(OPEN_LIMIT, || open.try_wait().ok()?).is_none() {
+        let _ = open.kill();
+        let _ = open.wait();
+    }
 }
 
 /// `row` is one row of `BROWSERS`, so the blocker leaves every other browser

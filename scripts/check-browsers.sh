@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
 # Open youtube.com in every browser on this Mac and say where Embargo swaps it.
-# usage: check-browsers.sh [--times]
+# usage: check-browsers.sh [--times] [browser]...
 #   --times  also measure 20 swaps in each browser that passes every case
-# Exits 1 when a case failed or a browser was too slow, and 3 when none
-# failed but macOS didn't allow one. The screen isn't yours for a few minutes.
+#   browser  one that must have a result, such as Chrome
+# Exits 1 when a case failed, a browser was too slow or one has no result, and
+# 3 when none failed but macOS didn't allow one. The screen isn't yours for a
+# few minutes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+times=()
 case "${1:-}" in
-  '' | --times) ;;
-  *) sed -n '3,4p' "$0" >&2; exit 64 ;;
+  --times) times=(--times); shift ;;
+  -*) sed -n '3,5p' "$0" >&2; exit 64 ;;
 esac
 
 # With Embargo's own ID and certificate, the check shares its permissions.
-cargo build --release --locked -p embargo-mac --bin check_browsers
+# The whole workspace, so it uses the libraries the app was built with.
+cargo build --release --locked --workspace --bin check_browsers
 bash scripts/bundle.sh target/release/check_browsers target/EmbargoCheck.app EmbargoCheck io.github.linhvu0711.embargo
 check="$PWD/target/EmbargoCheck.app"
 
@@ -42,8 +46,11 @@ new_private_window() {
 "$check/Contents/MacOS/EmbargoCheck" --list > "$work/browsers"
 while IFS=$'\t' read -r id name <&3; do
   rm -f "$work"/result.* "$work/errors"
-  open -n -W --stderr "$work/errors" "$check" --args "$id" "$work/result.txt" "$@" &
+  open -n -W --stderr "$work/errors" "$check" --args "$id" "$work/result.txt" ${times[@]+"${times[@]}"} &
+  # One browser takes about 30 seconds, and 20 lost tries take 200.
+  end=$((SECONDS + 300))
   while kill -0 $! 2> /dev/null; do
+    [ "$SECONDS" -lt "$end" ] || pkill -x EmbargoCheck || true
     if [ -e "$work/result.keys" ]; then
       new_private_window || touch "$work/result.refused"
       rm "$work/result.keys"
@@ -54,6 +61,10 @@ while IFS=$'\t' read -r id name <&3; do
   [ -s "$work/result.txt" ] || echo "$name: the check stopped early: failed" > "$work/result.txt"
   tee -a "$work/all" < "$work/result.txt"
 done 3< "$work/browsers"
+
+for name in "$@"; do
+  grep -q "^$name: " "$work/all" || echo "$name: no result: failed" | tee -a "$work/all"
+done
 
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || sed 's/^/- /' "$work/all" >> "$GITHUB_STEP_SUMMARY"
 if grep -qE ': (failed|too slow)' "$work/all"; then exit 1; fi

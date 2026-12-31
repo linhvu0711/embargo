@@ -1,14 +1,15 @@
 name: Browsers
 
 # Informs only. A browser update or YouTube being down must not hold a pull
-# request.
+# request. It runs when the blocking code or this check changes, and by hand
+# before a release.
 on:
   pull_request:
     paths:
-      - "crates/**"
-      - "scripts/**"
-      - "Cargo.*"
-      - rust-toolchain.toml
+      - "crates/mac/**"
+      - scripts/check-browsers.sh
+      - scripts/first-start.sh
+      - scripts/measure-idle.sh
       - .github/workflows/browsers.yml
   workflow_dispatch:
 
@@ -31,23 +32,27 @@ jobs:
           - system: macOS 27
             runner: xcode-27
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - name: Install the browsers
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Each one starts as soon as its own download is in.
+      - name: Install and start the browsers the Mac lacks
+        id: install
+        background: true
         run: |
-          while read -r cask app; do
-            [ -d "/Applications/$app.app" ] || brew install --quiet --cask "$cask"
-            sudo xattr -dr com.apple.quarantine "/Applications/$app.app"
-          done <<'LIST'
-          google-chrome Google Chrome
-          microsoft-edge Microsoft Edge
-          firefox Firefox
-          brave-browser Brave Browser
+          brew update --quiet
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          xargs -L 1 -P 4 bash -c 'brew install --quiet --cask "$0" && bash scripts/first-start.sh "$1"' <<'LIST'
+          brave-browser "Brave Browser"
           vivaldi Vivaldi
           opera Opera
           helium-browser Helium
           LIST
+      # The checks on main save these files.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ matrix.runner }}
+          save-if: false
       - name: Allow Embargo to see the browsers' pages
         run: |
           file="Library/Application Support/com.apple.TCC/TCC.db"
@@ -65,18 +70,20 @@ jobs:
               sudo sqlite3 "$db" "$rows" < /dev/null
               echo "Wrote $db"
             done
-      # A first start is slow and can show a welcome page.
-      - name: Start each browser once
+      - name: Build Embargo and the check
+        id: build
+        background: true
         run: |
-          for app in "Google Chrome" "Microsoft Edge" "Brave Browser" Vivaldi Opera Helium Firefox Safari; do
-            # On a new Mac, open sometimes never returns.
-            perl -e 'alarm 30; exec @ARGV' open -a "$app" https://example.com/ \
-              --args --no-first-run --no-default-browser-check || true
-            sleep 10
-            pkill -f "/$app.app/Contents/MacOS/" || true
-          done
-      - run: bash scripts/check-browsers.sh
-      - run: bash scripts/check-browsers.sh --times
-        continue-on-error: true
-      - run: bash scripts/measure-idle.sh
-        continue-on-error: true
+          bash scripts/build-app.sh
+          cargo build --release --locked --workspace --bin check_browsers
+      - name: Start each browser the Mac has once
+        run: bash scripts/first-start.sh Safari "Google Chrome" "Microsoft Edge" Firefox
+      - wait: [install, build]
+      - name: Check the browsers
+        id: walk
+        run: bash scripts/check-browsers.sh --times Safari Chrome Brave Edge Opera Vivaldi Helium Firefox
+      # GitHub's Macs read up to twice what a real Mac reads, so 2% here
+      # stands for 1% there.
+      - name: Measure Embargo at rest
+        if: ${{ !cancelled() && steps.walk.outcome != 'skipped' }}
+        run: bash scripts/measure-idle.sh 2
