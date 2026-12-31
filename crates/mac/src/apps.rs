@@ -10,6 +10,8 @@ use embargo_core::Blocklist;
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSRunningApplication, NSWorkspace};
 
+use crate::block_page::BlockPage;
+use crate::browsers::{Browser, Watched};
 use crate::windows::{self, Windows};
 use crate::{Cover, Event, Place, Rect, Why};
 
@@ -36,10 +38,18 @@ struct Pick {
     cover: Cover,
 }
 
-pub(crate) fn watch(list: Blocklist, on_event: OnEvent) -> io::Result<()> {
+pub(crate) fn watch(
+    list: Blocklist,
+    browsers: &'static [Browser],
+    page: BlockPage,
+    on_event: OnEvent,
+) -> io::Result<()> {
     let mut watcher = Watcher {
-        list,
+        list: Arc::new(list),
+        browsers,
+        page,
         on_event,
+        watched: HashMap::new(),
         blocked: HashMap::new(),
         times: 0,
         hidden_last: None,
@@ -55,8 +65,11 @@ pub(crate) fn watch(list: Blocklist, on_event: OnEvent) -> io::Result<()> {
 }
 
 struct Watcher {
-    list: Blocklist,
+    list: Arc<Blocklist>,
+    browsers: &'static [Browser],
+    page: BlockPage,
     on_event: OnEvent,
+    watched: HashMap<i32, Arc<Watched>>,
     blocked: HashMap<i32, Blocked>,
     times: u64,
     hidden_last: Option<Pick>,
@@ -66,12 +79,21 @@ struct Watcher {
 impl Watcher {
     fn round(&mut self) {
         let mut running = Vec::new();
+        let mut watched = HashMap::new();
         for app in NSWorkspace::sharedWorkspace().runningApplications() {
-            let id = app.bundleIdentifier().map(|id| id.to_string());
-            if id.is_some_and(|id| self.list.blocks_app(&id)) {
+            let Some(id) = app.bundleIdentifier().map(|id| id.to_string()) else {
+                continue;
+            };
+            if self.list.blocks_app(&id) {
                 running.push(app);
+            } else if let Some(browser) = self.browsers.iter().find(|row| row.bundle_id == id)
+                && let Some(tabs) = self.watch_tabs(browser, app.processIdentifier())
+            {
+                tabs.set_in_front(app.isActive());
+                watched.insert(app.processIdentifier(), tabs);
             }
         }
+        self.watched = watched;
         self.blocked
             .retain(|pid, _| running.iter().any(|app| app.processIdentifier() == *pid));
         if let Some(pick) = &self.hidden_last
@@ -86,6 +108,12 @@ impl Watcher {
             }
         }
         self.show(self.hidden_last.clone());
+    }
+
+    /// A thread that can't start now is tried again next round.
+    fn watch_tabs(&self, browser: &'static Browser, pid: i32) -> Option<Arc<Watched>> {
+        let known = self.watched.get(&pid).cloned();
+        known.or_else(|| Watched::start(browser, pid, self.list.clone(), self.page.clone()).ok())
     }
 
     fn hide(&mut self, app: &NSRunningApplication, windows: &Windows) {

@@ -1,6 +1,8 @@
 //! Sees and blocks apps and sites on a Mac.
 
+pub mod apple_events;
 mod apps;
+mod block_page;
 mod browsers;
 mod windows;
 
@@ -9,7 +11,9 @@ use std::sync::Arc;
 
 use embargo_core::Blocklist;
 
-pub use browsers::{BROWSERS, Browser};
+pub use browsers::{BROWSERS, Browser, Tabs};
+
+use block_page::BlockPage;
 
 /// What the screens must show.
 #[derive(Clone, Debug, PartialEq)]
@@ -57,10 +61,11 @@ impl Blocker {
     /// `on_event` is called from the blocker's own threads.
     pub fn start(
         list: Blocklist,
-        _browsers: &'static [Browser],
+        browsers: &'static [Browser],
         on_event: impl Fn(Event) + Send + Sync + 'static,
     ) -> io::Result<Blocker> {
-        apps::watch(list, Arc::new(on_event))?;
+        let page = BlockPage::start()?;
+        apps::watch(list, browsers, page, Arc::new(on_event))?;
         Ok(Blocker { _private: () })
     }
 }
