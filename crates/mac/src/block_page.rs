@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Read, Write};
+use std::mem;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -19,17 +20,31 @@ const REQUEST_SIZE: usize = 8 * 1024;
 pub(crate) struct BlockPage {
     port: u16,
     random: Arc<File>,
-    /// The blocked site behind each secret.
-    pages: Arc<Mutex<HashMap<String, String>>>,
+    /// The page behind each secret.
+    pages: Arc<Mutex<HashMap<String, Page>>>,
+    on_shown: Arc<OnShown>,
+}
+
+/// Takes the address of the page that was painted, and when.
+type OnShown = dyn Fn(String, Instant) + Send + Sync;
+
+#[derive(Clone)]
+struct Page {
+    site: String,
+    shown: bool,
 }
 
 impl BlockPage {
-    pub(crate) fn start() -> io::Result<BlockPage> {
+    /// `on_shown` is called once per address, from the server's own threads.
+    pub(crate) fn start(
+        on_shown: impl Fn(String, Instant) + Send + Sync + 'static,
+    ) -> io::Result<BlockPage> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let page = BlockPage {
             port: listener.local_addr()?.port(),
             random: Arc::new(File::open("/dev/urandom")?),
             pages: Arc::default(),
+            on_shown: Arc::new(on_shown),
         };
         let server = page.clone();
         thread::Builder::new()
@@ -51,9 +66,17 @@ impl BlockPage {
             .read_exact(&mut secret)
             .expect("/dev/urandom always has bytes");
         let secret = format!("{:032x}", u128::from_ne_bytes(secret));
-        let address = format!("http://{}/{secret}", self.host());
-        self.pages.lock().unwrap().insert(secret, site.into());
+        let address = self.address(&secret);
+        let page = Page {
+            site: site.into(),
+            shown: false,
+        };
+        self.pages.lock().unwrap().insert(secret, page);
         address
+    }
+
+    fn address(&self, secret: &str) -> String {
+        format!("http://{}/{secret}", self.host())
     }
 
     fn host(&self) -> String {
@@ -62,8 +85,8 @@ impl BlockPage {
 
     fn answer(&self, mut stream: TcpStream) -> io::Result<()> {
         let request = read(&mut stream)?;
-        let answer = match self.page(&request) {
-            Some(page) => page,
+        let answer = match self.reply(&request) {
+            Some(reply) => reply,
             None => "HTTP/1.1 404 Not Found\r\n\
                      Content-Length: 0\r\n\
                      Connection: close\r\n\r\n"
@@ -72,12 +95,10 @@ impl BlockPage {
         stream.write_all(answer.as_bytes())
     }
 
-    fn page(&self, request: &str) -> Option<String> {
+    fn reply(&self, request: &str) -> Option<String> {
         let mut lines = request.lines();
-        let secret = lines
-            .next()?
-            .strip_prefix("GET /")?
-            .strip_suffix(" HTTP/1.1")?;
+        let (method, path) = lines.next()?.strip_suffix(" HTTP/1.1")?.split_once(' ')?;
+        let secret = path.strip_prefix('/')?;
         let host = lines.find_map(|line| {
             let (name, value) = line.split_once(':')?;
             name.eq_ignore_ascii_case("host").then_some(value.trim())
@@ -85,14 +106,40 @@ impl BlockPage {
         if host != self.host() {
             return None;
         }
-        let site = self.pages.lock().unwrap().get(secret)?.clone();
+        match method {
+            "GET" => self.page(secret),
+            "POST" => self.shown(secret),
+            _ => None,
+        }
+    }
+
+    /// The page says that it is painted.
+    fn shown(&self, secret: &str) -> Option<String> {
+        let now = Instant::now();
+        let before = {
+            let mut pages = self.pages.lock().unwrap();
+            mem::replace(&mut pages.get_mut(secret)?.shown, true)
+        };
+        if !before {
+            (self.on_shown)(self.address(secret), now);
+        }
+        Some("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".into())
+    }
+
+    fn page(&self, secret: &str) -> Option<String> {
+        let site = self.pages.lock().unwrap().get(secret)?.site.clone();
+        // The second frame starts once the first one is painted.
         let body = format!(
             "<!doctype html>\n\
              <html lang=\"en\">\n\
              <meta charset=\"utf-8\">\n\
              <title>Blocked</title>\n\
              <h1>{site} is blocked</h1>\n\
-             <p>Embargo is blocking this site.</p>\n"
+             <p>Embargo is blocking this site.</p>\n\
+             <script nonce=\"{secret}\">\n\
+             requestAnimationFrame(() => requestAnimationFrame(() =>\n\
+             fetch(location.pathname, {{ method: \"POST\" }})));\n\
+             </script>\n"
         );
         Some(format!(
             "HTTP/1.1 200 OK\r\n\
@@ -101,7 +148,8 @@ impl BlockPage {
              Cache-Control: no-store\r\n\
              Referrer-Policy: no-referrer\r\n\
              X-Frame-Options: DENY\r\n\
-             Content-Security-Policy: default-src 'none'\r\n\
+             Content-Security-Policy: default-src 'none'; \
+             script-src 'nonce-{secret}'; connect-src 'self'\r\n\
              Connection: close\r\n\r\n{body}",
             body.len()
         ))
@@ -130,6 +178,10 @@ fn read(stream: &mut TcpStream) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc;
+
+    /// Method, address, host, status, and the address of the event.
+    type Row<'a> = (&'a str, &'a String, &'a str, &'a str, Option<&'a String>);
 
     fn send(page: &BlockPage, method: &str, address: &str, host: &str) -> String {
         let path = address.rsplit_once('/').unwrap().1;
@@ -143,24 +195,34 @@ mod tests {
     #[test]
     fn answers_only_its_own_page() {
         // Given
-        let page = BlockPage::start().unwrap();
-        let address = page.address_for("youtube.com");
+        let (sender, shown) = mpsc::channel();
+        let page = BlockPage::start(move |address, _| sender.send(address).unwrap()).unwrap();
+        let [one, two, three] = [(); 3].map(|()| page.address_for("youtube.com"));
         let own = page.host();
-        let last = address.chars().last().unwrap();
-        let wrong = address[..address.len() - 1].to_owned() + if last == '0' { "1" } else { "0" };
-        let table = [
-            (&address, own.as_str(), "200"),
-            (&wrong, &own, "404"),
-            (&address, "example.com", "404"),
+        let last = one.chars().last().unwrap();
+        let wrong = one[..one.len() - 1].to_owned() + if last == '0' { "1" } else { "0" };
+        let table: [Row; 10] = [
+            ("GET", &one, &own, "200", None),
+            ("GET", &wrong, &own, "404", None),
+            ("GET", &one, "example.com", "404", None),
+            ("POST", &wrong, &own, "404", None),
+            ("POST", &one, "example.com", "404", None),
+            // Out of the order the addresses were given in.
+            ("POST", &two, &own, "204", Some(&two)),
+            ("POST", &one, &own, "204", Some(&one)),
+            ("POST", &three, &own, "204", Some(&three)),
+            ("POST", &two, &own, "204", None),
+            ("POST", &one, &own, "204", None),
         ];
-        for (address, host, status) in table {
+        for (method, address, host, status, event) in table {
             // When
-            let answer = send(&page, "GET", address, host);
+            let answer = send(&page, method, address, host);
             // Then
-            assert_eq!(&answer[9..12], status, "{host}");
+            assert_eq!(&answer[9..12], status, "{method} {host}");
             assert!(!answer.contains("Access-Control-Allow-Origin"));
             let (_, body) = answer.split_once("\r\n\r\n").unwrap();
-            assert_eq!(body.is_empty(), status == "404");
+            assert_eq!(body.is_empty(), status != "200");
+            assert_eq!(shown.try_iter().next().as_ref(), event, "{method} {host}");
         }
     }
 }

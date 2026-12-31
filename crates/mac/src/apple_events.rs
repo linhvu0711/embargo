@@ -13,7 +13,7 @@ use objc2_foundation::{NSAppleEventDescriptor, NSAppleEventSendOptions, NSData, 
 /// The four letters that name a class, a property or a command.
 pub type Code = [u8; 4];
 
-const WINDOW: Code = *b"cwin";
+pub const WINDOW: Code = *b"cwin";
 
 /// May Embargo send events to an app?
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +95,15 @@ impl Descriptor {
         self.part(class, *b"indx", &all)
     }
 
+    /// The one at this place, counted from 1.
+    pub fn nth(&self, class: Code, place: i32) -> Self {
+        self.part(class, *b"indx", &Self::number(place))
+    }
+
+    pub fn with_id(&self, class: Code, id: &Self) -> Self {
+        self.part(class, *b"ID  ", id)
+    }
+
     /// Every `class` in this one whose `property` is `text`.
     pub fn every_whose(&self, class: Code, property: Code, text: &str) -> Self {
         let each = Self::raw(*b"exmn", &[]);
@@ -136,14 +145,35 @@ impl Descriptor {
         )
     }
 
+    /// Where a new thing goes: after every `class` in this one.
+    pub fn end_of(&self, class: Code) -> Self {
+        Self::record(&[
+            (*b"kobj", &self.every(class)),
+            (*b"kpos", &Self::choice(*b"end ")),
+        ])
+        .turned_into(*b"insl")
+    }
+
+    /// The values in a list, or the value itself.
+    pub fn items(&self) -> Vec<Descriptor> {
+        if self.0.descriptorType() != number(*b"list") {
+            return vec![self.clone()];
+        }
+        (1..=self.0.numberOfItems())
+            .filter_map(|n| self.0.descriptorAtIndex(n))
+            .map(Self)
+            .collect()
+    }
+
+    pub fn is_true(&self) -> bool {
+        self.0.booleanValue() != 0
+    }
+
     /// Each text in this value, however deep its lists go. A browser answers
     /// with one list per window.
     pub fn texts(&self) -> Vec<String> {
         if self.0.descriptorType() == number(*b"list") {
-            return (1..=self.0.numberOfItems())
-                .filter_map(|n| self.0.descriptorAtIndex(n))
-                .flat_map(|item| Self(item).texts())
-                .collect();
+            return self.items().iter().flat_map(Self::texts).collect();
         }
         self.0
             .stringValue()

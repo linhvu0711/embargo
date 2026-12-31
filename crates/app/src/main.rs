@@ -36,6 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _blocker = Blocker::start(Blocklist::fixed(), BROWSERS, move |event| match event {
         Event::Cover(cover) => screen.cover(cover),
         Event::Uncover => screen.uncover(),
+        Event::PageShown { .. } => {}
     })?;
     app.run();
     Ok(())

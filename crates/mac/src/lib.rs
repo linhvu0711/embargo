@@ -8,6 +8,7 @@ mod windows;
 
 use std::io;
 use std::sync::Arc;
+use std::time::Instant;
 
 use embargo_core::{Blocklist, Why};
 
@@ -15,11 +16,17 @@ pub use browsers::{BROWSERS, Browser, Tabs};
 
 use block_page::BlockPage;
 
-/// What the screens must show.
+/// What happened.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Cover(Cover),
     Uncover,
+    /// A browser painted a block page.
+    PageShown {
+        /// The block page's own address, one per swap.
+        address: String,
+        at: Instant,
+    },
 }
 
 /// One block screen.
@@ -74,8 +81,10 @@ impl Blocker {
         browsers: &'static [Browser],
         on_event: impl Fn(Event) + Send + Sync + 'static,
     ) -> io::Result<Blocker> {
-        let page = BlockPage::start()?;
-        apps::watch(list, browsers, page, Arc::new(on_event))?;
+        let on_event: apps::OnEvent = Arc::new(on_event);
+        let on_page = on_event.clone();
+        let page = BlockPage::start(move |address, at| on_page(Event::PageShown { address, at }))?;
+        apps::watch(list, browsers, page, on_event)?;
         Ok(Blocker { _private: () })
     }
 }
