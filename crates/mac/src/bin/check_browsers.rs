@@ -196,14 +196,11 @@ struct Words {
 enum Private {
     /// A new window takes a mode, in Chrome's family.
     Mode,
-    /// A new window takes a yes or no.
-    Incognito,
     /// No command makes one, so the script presses the keys.
     Keys,
 }
 
 const MODE: Code = *b"mode";
-const INCOGNITO: Code = *b"NNin";
 
 impl Words {
     fn of(browser: &Browser) -> Self {
@@ -211,10 +208,6 @@ impl Words {
             "com.apple.Safari" => Self {
                 window: *b"docu",
                 private: Private::Keys,
-            },
-            "com.ardia.browser" => Self {
-                window: WINDOW,
-                private: Private::Incognito,
             },
             _ => Self {
                 window: WINDOW,
@@ -258,12 +251,6 @@ impl Check<'_> {
         }
 
         self.let_first_windows_open();
-        // Ardia sometimes starts so that it can't say what its windows show.
-        let ids = self.window_ids().unwrap_or_default();
-        if ids.iter().any(|id| id.texts().is_empty()) {
-            let events = start(row);
-            return vec![line(self.browser, WHOLE, blocked_whole(&events))];
-        }
         let before = self.open_window().and_then(|window| {
             let tab = self.tab_of(&window, 1);
             self.go(&tab, BLOCKED).ok()?;
@@ -341,14 +328,6 @@ impl Check<'_> {
                     .filter(|window| {
                         let mode = self.get(&window.0.property(MODE));
                         mode.is_ok_and(|mode| mode.texts() == ["incognito"])
-                    })
-            }
-            Private::Incognito => {
-                let yes = (INCOGNITO, &Descriptor::yes());
-                self.new_window(|| self.make(self.words.window, &[yes]))
-                    .filter(|window| {
-                        let incognito = self.get(&window.0.property(INCOGNITO));
-                        incognito.is_ok_and(|incognito| incognito.is_true())
                     })
             }
             Private::Keys => {

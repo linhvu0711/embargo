@@ -47,14 +47,13 @@ jobs:
           vivaldi Vivaldi
           opera Opera
           helium-browser Helium
-          ardia Ardia
           LIST
       - name: Allow Embargo to see the browsers' pages
         run: |
           file="Library/Application Support/com.apple.TCC/TCC.db"
           rows=
           for browser in com.apple.Safari com.google.Chrome com.microsoft.edgemac com.brave.Browser \
-            com.vivaldi.Vivaldi com.operasoftware.Opera net.imput.helium com.ardia.browser; do
+            com.vivaldi.Vivaldi com.operasoftware.Opera net.imput.helium; do
             rows+="insert or replace into access
               (service, client, client_type, auth_value, auth_reason, auth_version,
                indirect_object_identifier_type, indirect_object_identifier, flags)
@@ -69,7 +68,7 @@ jobs:
       # A first start is slow and can show a welcome page.
       - name: Start each browser once
         run: |
-          for app in "Google Chrome" "Microsoft Edge" "Brave Browser" Vivaldi Opera Helium Ardia Firefox Safari; do
+          for app in "Google Chrome" "Microsoft Edge" "Brave Browser" Vivaldi Opera Helium Firefox Safari; do
             # On a new Mac, open sometimes never returns.
             perl -e 'alarm 30; exec @ARGV' open -a "$app" https://example.com/ \
               --args --no-first-run --no-default-browser-check || true
