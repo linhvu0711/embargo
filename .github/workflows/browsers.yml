@@ -77,3 +77,7 @@ jobs:
             pkill -f "/$app.app/Contents/MacOS/" || true
           done
       - run: bash scripts/check-browsers.sh
+      - run: bash scripts/check-browsers.sh --times
+        continue-on-error: true
+      - run: bash scripts/measure-idle.sh
+        continue-on-error: true
