@@ -1,0 +1,33 @@
+name: Build app
+
+# Started by hand: Embargo.app from any branch, with no pull request.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Embargo.app
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The checks on main save these files.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: macos-26
+          save-if: false
+      - run: bash scripts/build-app.sh
+      # An upload drops the file modes, and the app needs them.
+      - run: tar -czf Embargo.app.tar.gz -C target Embargo.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Embargo.app
+          path: Embargo.app.tar.gz
+          if-no-files-found: error
+          retention-days: 7
