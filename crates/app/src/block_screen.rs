@@ -1,7 +1,7 @@
 //! The plain screen that shows in place of a blocked app.
 
 use embargo_core::Why;
-use embargo_mac::{Cover, Place, Rect};
+use embargo_mac::{Cover, Place};
 use rune::tok::{self, TextStyle, radius, space, type_};
 use rune::{Align, App, Cx, El, OverlayHandle, OverlayPlacement, OverlaySpec, col, row, text};
 
@@ -27,17 +27,12 @@ impl BlockScreen {
     }
 
     pub fn cover(&self, cover: Cover) {
-        let Place::Middle(Rect {
-            x,
-            y,
-            width,
-            height,
-        }) = cover.place;
+        let (Place::Middle(place) | Place::Over(place)) = cover.place;
         self.0.set_placement(Some(OverlayPlacement::Rect {
-            x: x as f32,
-            y: y as f32,
-            width: width as f32,
-            height: height as f32,
+            x: place.x as f32,
+            y: place.y as f32,
+            width: place.width as f32,
+            height: place.height as f32,
         }));
         self.0.update(|state, _| state.cover = Some(cover));
         self.0.show();
@@ -74,21 +69,28 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
     let Some(cover) = &state.cover else {
         return card;
     };
+    let card = card
+        .child(
+            text(format!("{} is blocked", cover.app))
+                .key("title")
+                .font(HEADING)
+                .color(theme.text)
+                .wrap()
+                .align(Align::Center),
+        )
+        .child(
+            text(line(cover))
+                .key("line")
+                .font(type_::BODY)
+                .color(theme.text_secondary)
+                .wrap()
+                .align(Align::Center),
+        );
+    // Nobody can put the screen away while the app is still behind it.
+    if matches!(cover.place, Place::Over(_)) {
+        return card;
+    }
     card.child(
-        text(format!("{} is blocked", cover.app))
-            .key("title")
-            .font(HEADING)
-            .color(theme.text),
-    )
-    .child(
-        text(line(cover))
-            .key("line")
-            .font(type_::BODY)
-            .color(theme.text_secondary)
-            .wrap()
-            .align(Align::Center),
-    )
-    .child(
         row()
             .key("close")
             .role("button")

@@ -35,6 +35,8 @@ pub struct Cover {
 pub enum Place {
     /// The middle of the main screen.
     Middle(Rect),
+    /// Over the windows of an app that stays on screen.
+    Over(Rect),
 }
 
 /// Points from the top left of the main screen.
@@ -44,6 +46,20 @@ pub struct Rect {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+}
+
+impl Rect {
+    /// The smallest one that holds both.
+    fn around(self, other: Rect) -> Rect {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        Rect {
+            x,
+            y,
+            width: (self.x + self.width).max(other.x + other.width) - x,
+            height: (self.y + self.height).max(other.y + other.height) - y,
+        }
+    }
 }
 
 /// Blocks for as long as the process runs.

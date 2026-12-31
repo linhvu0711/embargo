@@ -3,6 +3,7 @@
 //!
 //! - `slow` takes 5 seconds to say which page is open.
 //! - `stuck` says YouTube is open and refuses to change the page.
+//! - `stubborn` can't be hidden and says no when it is asked to quit.
 
 use std::cell::Cell;
 
@@ -12,8 +13,8 @@ use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationDelegate, NSBackingStoreType, NSTextField, NSWindow,
-    NSWindowStyleMask,
+    NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSBackingStoreType,
+    NSTextField, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSObject, NSObjectProtocol,
@@ -44,6 +45,15 @@ define_class!(
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _: &NSNotification) {
             self.ivars().window.makeKeyAndOrderFront(None);
+        }
+
+        #[unsafe(method(applicationShouldTerminate:))]
+        fn should_terminate(&self, _: &NSApplication) -> NSApplicationTerminateReply {
+            if self.ivars().mode == "stubborn" {
+                NSApplicationTerminateReply::TerminateCancel
+            } else {
+                NSApplicationTerminateReply::TerminateNow
+            }
         }
     }
 
@@ -102,6 +112,7 @@ impl FakeApp {
         };
         // SAFETY: `window` keeps it alive.
         unsafe { window.setReleasedWhenClosed(false) };
+        window.setCanHide(mode != "stubborn");
         window.setTitle(&NSProcessInfo::processInfo().processName());
         let label = NSTextField::labelWithString(&NSString::from_str("Asked 0 times"), main);
         label.setFrame(NSRect::new(

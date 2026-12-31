@@ -4,11 +4,12 @@ use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use embargo_core::{Blocklist, Why};
-use objc2::rc::autoreleasepool;
-use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
+use embargo_core::{Blocklist, Step, Why, next_step};
+use objc2::rc::{Retained, autoreleasepool};
+use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+use objc2_foundation::{NSArray, NSString};
 
 use crate::block_page::BlockPage;
 use crate::browsers::{Browser, Hold, Watched};
@@ -27,6 +28,8 @@ struct Blocked {
     was_hidden: bool,
     /// Hidden only until the person answers macOS's question.
     asking: bool,
+    on_screen_since: Option<Instant>,
+    asked_to_quit: bool,
     /// Its windows are gone, and the block screen told the person why.
     told: Option<Why>,
 }
@@ -38,6 +41,16 @@ struct Pick {
     pid: i32,
     time: u64,
     cover: Cover,
+}
+
+impl Pick {
+    /// The same screen, over one more place.
+    fn over(mut self, more: Rect) -> Self {
+        if let Place::Over(place) = self.cover.place {
+            self.cover.place = Place::Over(place.around(more));
+        }
+        self
+    }
 }
 
 pub(crate) fn watch(
@@ -81,16 +94,18 @@ struct Watcher {
 impl Watcher {
     fn round(&mut self) {
         let mut running = Vec::new();
+        for id in &self.list.apps {
+            running.extend(processes(id).into_iter().map(|app| (app, Some(Why::App))));
+        }
         let mut watched = HashMap::new();
-        for app in NSWorkspace::sharedWorkspace().runningApplications() {
-            let Some(id) = app.bundleIdentifier().map(|id| id.to_string()) else {
+        for browser in self.browsers {
+            if self.list.blocks_app(browser.bundle_id) {
                 continue;
-            };
-            if self.list.blocks_app(&id) {
-                running.push((app, Some(Why::App)));
-            } else if let Some(browser) = self.browsers.iter().find(|row| row.bundle_id == id)
-                && let Some(tabs) = self.watch_tabs(browser, app.processIdentifier())
-            {
+            }
+            for app in processes(browser.bundle_id) {
+                let Some(tabs) = self.watch_tabs(browser, app.processIdentifier()) else {
+                    continue;
+                };
                 tabs.set_in_front(app.isActive());
                 let hold = tabs.hold();
                 watched.insert(app.processIdentifier(), tabs);
@@ -112,13 +127,21 @@ impl Watcher {
         {
             self.hidden_last = None;
         }
+        let mut covered: Option<Pick> = None;
         if !running.is_empty() {
             let windows = Windows::on_screen();
             for (app, why) in &running {
-                self.hide(app, *why, &windows);
+                let Some((why, place)) = self.hide(app, *why, &windows) else {
+                    continue;
+                };
+                // One screen covers them all, under the first one's name.
+                covered = Some(match covered.take() {
+                    Some(first) => first.over(place),
+                    None => self.pick(app, why, Place::Over(place)),
+                });
             }
         }
-        self.show(self.hidden_last.clone());
+        self.show(covered.or_else(|| self.hidden_last.clone()));
     }
 
     /// A thread that can't start now is tried again next round.
@@ -136,16 +159,25 @@ impl Watcher {
         }
     }
 
-    /// `why` is `None` while macOS asks about the app.
-    fn hide(&mut self, app: &NSRunningApplication, why: Option<Why>, windows: &Windows) {
+    /// `why` is `None` while macOS asks about the app. Gives the place to
+    /// cover when the app stays on screen.
+    fn hide(
+        &mut self,
+        app: &NSRunningApplication,
+        why: Option<Why>,
+        windows: &Windows,
+    ) -> Option<(Why, Rect)> {
         let pid = app.processIdentifier();
         // An app that refuses to hide still says it is hidden, so only the
         // windows on screen tell whether it is gone.
-        let on_screen = windows.of(pid).next().is_some();
+        let place = windows.of(pid).reduce(Rect::around);
+        let on_screen = place.is_some();
         let hidden = app.isHidden();
         let state = self.blocked.entry(pid).or_insert(Blocked {
             was_hidden: true,
             asking: false,
+            on_screen_since: None,
+            asked_to_quit: false,
             told: why,
         });
         state.asking = why.is_none();
@@ -157,21 +189,40 @@ impl Watcher {
             // The answer is false even when it worked.
             app.hide();
         }
-        if on_screen || state.told == why {
-            return;
+        if let Some(place) = place {
+            let since = *state.on_screen_since.get_or_insert_with(Instant::now);
+            let why = why?;
+            match next_step(since.elapsed(), state.asked_to_quit) {
+                Step::Hide => {}
+                Step::AskToQuit => {
+                    state.asked_to_quit = true;
+                    app.terminate();
+                }
+                Step::Cover => return Some((why, place)),
+            }
+            return None;
         }
-        state.told = why;
-        if let Some(why) = why {
-            self.times += 1;
-            self.hidden_last = Some(Pick {
-                pid,
-                time: self.times,
-                cover: Cover {
-                    app: name(app),
-                    why,
-                    place: Place::Middle(middle()),
-                },
-            });
+        state.on_screen_since = None;
+        state.asked_to_quit = false;
+        if state.told != why {
+            state.told = why;
+            if let Some(why) = why {
+                self.times += 1;
+                self.hidden_last = Some(self.pick(app, why, Place::Middle(middle())));
+            }
+        }
+        None
+    }
+
+    fn pick(&self, app: &NSRunningApplication, why: Why, place: Place) -> Pick {
+        Pick {
+            pid: app.processIdentifier(),
+            time: self.times,
+            cover: Cover {
+                app: name(app),
+                why,
+                place,
+            },
         }
     }
 
@@ -185,6 +236,12 @@ impl Watcher {
         });
         self.shown = pick;
     }
+}
+
+/// The running copies of one app. The list of all running apps is up to a
+/// second or more late while the main thread sleeps; this answer isn't.
+fn processes(bundle_id: &str) -> Retained<NSArray<NSRunningApplication>> {
+    NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(bundle_id))
 }
 
 fn name(app: &NSRunningApplication) -> String {

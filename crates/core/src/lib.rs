@@ -5,8 +5,10 @@
 
 extern crate alloc;
 
+mod app;
 mod browser;
 mod list;
 
+pub use app::{Step, next_step};
 pub use browser::{Answer, Watch, Why};
 pub use list::Blocklist;
