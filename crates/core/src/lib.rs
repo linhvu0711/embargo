@@ -5,6 +5,8 @@
 
 extern crate alloc;
 
+mod browser;
 mod list;
 
+pub use browser::{Answer, Watch, Why};
 pub use list::Blocklist;

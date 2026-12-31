@@ -14,3 +14,6 @@ objc2-core-foundation = "0.3.2"
 objc2-core-graphics = "0.3.2"
 objc2-core-services = "0.3.2"
 objc2-foundation = { version = "0.3.2", features = ["objc2-core-services"] }
+
+[dev-dependencies]
+block2 = "0.6.2"

@@ -6,11 +6,11 @@
 use std::collections::HashMap;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use embargo_core::Blocklist;
+use embargo_core::{Answer, Blocklist, Watch, Why};
 use objc2::rc::autoreleasepool;
 
 use crate::apple_events::{Code, Descriptor, Failure, Permission, Target};
@@ -107,9 +107,22 @@ pub static BROWSERS: &[Browser] = &[
     },
 ];
 
+/// macOS asks the person about one browser at a time.
+static ASKING: Mutex<()> = Mutex::new(());
+
+/// What the app watcher must do with a browser.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Hold {
+    Free,
+    /// Hide it with no block screen, so that macOS's question stays in view.
+    WhileAsking,
+    Blocked(Why),
+}
+
 /// One running browser. Its thread ends once the app watcher drops this.
 pub(crate) struct Watched {
     in_front: AtomicBool,
+    hold: Mutex<Hold>,
 }
 
 impl Watched {
@@ -121,93 +134,142 @@ impl Watched {
     ) -> io::Result<Arc<Watched>> {
         let watched = Arc::new(Watched {
             in_front: AtomicBool::new(true),
+            hold: Mutex::new(Hold::Free),
         });
         let watching = Arc::downgrade(&watched);
         thread::Builder::new()
             .name(browser.name.into())
-            .spawn(move || watch(browser, pid, list, page, watching))?;
+            .spawn(move || {
+                let watcher = Watcher {
+                    tabs: &browser.tabs,
+                    target: Target::process(pid),
+                    allowed: false,
+                    list,
+                    page,
+                    swapped: HashMap::new(),
+                    started: Instant::now(),
+                    watch: Watch::default(),
+                };
+                watcher.run(watching);
+            })?;
         Ok(watched)
     }
 
     pub(crate) fn set_in_front(&self, in_front: bool) {
         self.in_front.store(in_front, Ordering::Relaxed);
     }
-}
 
-fn watch(
-    browser: &'static Browser,
-    pid: i32,
-    list: Arc<Blocklist>,
-    page: BlockPage,
-    watching: Weak<Watched>,
-) {
-    let Tabs::Can { tab, address } = browser.tabs else {
-        return;
-    };
-    let mut watcher = Watcher {
-        target: Target::process(pid),
-        tab,
-        address,
-        list,
-        page,
-        swapped: HashMap::new(),
-    };
-    while let Some(watched) = watching.upgrade() {
-        autoreleasepool(|_| watcher.round());
-        let round = if watched.in_front.load(Ordering::Relaxed) {
-            ROUND_IN_FRONT
-        } else {
-            ROUND_BEHIND
-        };
-        drop(watched);
-        thread::sleep(round);
+    pub(crate) fn hold(&self) -> Hold {
+        *self.hold.lock().unwrap()
+    }
+
+    fn set_hold(&self, hold: Hold) {
+        *self.hold.lock().unwrap() = hold;
     }
 }
 
 struct Watcher {
+    tabs: &'static Tabs,
     target: Target,
-    tab: Code,
-    address: Code,
+    allowed: bool,
     list: Arc<Blocklist>,
     page: BlockPage,
     /// When each address was swapped, while a tab still shows it.
     swapped: HashMap<String, Instant>,
+    started: Instant,
+    watch: Watch,
 }
 
 impl Watcher {
-    fn round(&mut self) {
-        if self.target.permission(true) != Permission::Allowed {
-            return;
+    fn run(mut self, watching: Weak<Watched>) {
+        while let Some(watched) = watching.upgrade() {
+            if let Some(answer) = autoreleasepool(|_| self.ask(&watched)) {
+                let why = self.watch.hear(answer, self.started.elapsed());
+                watched.set_hold(why.map_or(Hold::Free, Hold::Blocked));
+            }
+            let round = if watched.in_front.load(Ordering::Relaxed) {
+                ROUND_IN_FRONT
+            } else {
+                ROUND_BEHIND
+            };
+            drop(watched);
+            thread::sleep(round);
         }
-        let Ok(open) = self.open_addresses() else {
-            return;
+    }
+
+    /// `None` when there is nobody to answer yet.
+    fn ask(&mut self, watched: &Watched) -> Option<Answer> {
+        let &Tabs::Can { tab, address } = self.tabs else {
+            return Some(Answer::CantSay);
         };
-        self.swapped.retain(|address, _| open.contains(address));
-        for address in &open {
-            if let Some(site) = self.list.site(address)
-                && self
-                    .swapped
-                    .get(address)
-                    .is_none_or(|at| at.elapsed() >= LOAD_TIME)
-                && self.swap(address, site).is_ok()
-            {
-                self.swapped.insert(address.clone(), Instant::now());
+        if !self.allowed {
+            match self.permission(watched) {
+                Permission::Allowed => self.allowed = true,
+                Permission::Refused => return Some(Answer::Refused),
+                Permission::NotAsked | Permission::Gone => return None,
             }
         }
+        match self.swap_blocked(tab, address) {
+            Ok(answer) => Some(answer),
+            Err(Failure::TooSlow) => Some(Answer::TooSlow),
+            Err(Failure::Refused) => {
+                self.allowed = false;
+                Some(Answer::Refused)
+            }
+            Err(Failure::Gone) => None,
+            Err(Failure::Other(_)) => Some(Answer::Broken),
+        }
     }
 
-    fn open_addresses(&self) -> Result<Vec<String>, Failure> {
-        let addresses = Descriptor::windows().every(self.tab).property(self.address);
-        let answer = self.target.get(&addresses, EVENT_LIMIT)?;
-        Ok(answer.map(|list| list.texts()).unwrap_or_default())
+    fn permission(&self, watched: &Watched) -> Permission {
+        match self.target.permission(false) {
+            Permission::NotAsked => {
+                watched.set_hold(Hold::WhileAsking);
+                let _one_question = ASKING.lock().unwrap();
+                self.target.permission(true)
+            }
+            known => known,
+        }
     }
 
-    /// The browser itself finds the tabs that still show the address, so a tab
-    /// that moved on since the last question is left alone.
-    fn swap(&self, address: &str, site: &str) -> Result<(), Failure> {
-        let tabs = Descriptor::windows().every_whose(self.tab, self.address, address);
-        let block_page = Descriptor::text(&self.page.address_for(site));
-        self.target
-            .set(&tabs.property(self.address), &block_page, EVENT_LIMIT)
+    fn swap_blocked(&mut self, tab: Code, address: Code) -> Result<Answer, Failure> {
+        let addresses = Descriptor::windows().every(tab).property(address);
+        let open = self.target.get(&addresses, EVENT_LIMIT)?;
+        let open = open.map(|list| list.texts()).unwrap_or_default();
+        self.swapped.retain(|page, _| open.contains(page));
+        if open.is_empty() && self.windows_have_no_id()? {
+            return Ok(Answer::Broken);
+        }
+        let mut answer = Answer::Clean;
+        for page in &open {
+            let Some(site) = self.list.site(page) else {
+                continue;
+            };
+            answer = Answer::Blocked;
+            let loading = |at: &Instant| at.elapsed() < LOAD_TIME;
+            if self.swapped.get(page).is_some_and(loading) {
+                continue;
+            }
+            // The browser itself finds the tabs that still show the page, so
+            // a tab that moved on since the question is left alone. The next
+            // round sees a swap that failed.
+            let tabs = Descriptor::windows().every_whose(tab, address, page);
+            let block_page = Descriptor::text(&self.page.address_for(site));
+            let swap = self
+                .target
+                .set(&tabs.property(address), &block_page, EVENT_LIMIT);
+            if swap.is_ok() {
+                self.swapped.insert(page.clone(), Instant::now());
+            }
+        }
+        Ok(answer)
+    }
+
+    /// Ardia sometimes gives its windows no ID and no tabs. A window that never
+    /// has tabs, such as the settings, has an ID.
+    fn windows_have_no_id(&self) -> Result<bool, Failure> {
+        let ids = Descriptor::windows().property(*b"ID  ");
+        let ids = self.target.get(&ids, EVENT_LIMIT)?;
+        Ok(ids.is_some_and(|ids| ids.items().iter().any(|id| id.texts().is_empty())))
     }
 }

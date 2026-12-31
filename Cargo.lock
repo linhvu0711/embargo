@@ -62,6 +62,7 @@ version = "0.0.1"
 name = "embargo-mac"
 version = "0.0.1"
 dependencies = [
+ "block2",
  "embargo-core",
  "objc2",
  "objc2-app-kit",

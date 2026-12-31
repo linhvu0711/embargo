@@ -1,8 +1,9 @@
 //! The plain screen that shows in place of a blocked app.
 
-use embargo_mac::{Cover, Place, Rect, Why};
+use embargo_core::Why;
+use embargo_mac::{Cover, Place, Rect};
 use rune::tok::{self, TextStyle, radius, space, type_};
-use rune::{App, Cx, El, OverlayHandle, OverlayPlacement, OverlaySpec, col, row, text};
+use rune::{Align, App, Cx, El, OverlayHandle, OverlayPlacement, OverlaySpec, col, row, text};
 
 const HEADING: TextStyle = TextStyle::new(22.0, 600.0);
 
@@ -50,6 +51,11 @@ impl BlockScreen {
 fn line(cover: &Cover) -> String {
     match cover.why {
         Why::App => "Embargo is blocking this app.".into(),
+        Why::CantSay => format!("{} can't tell Embargo which site is open.", cover.app),
+        Why::NotAllowed => "Embargo isn't allowed to see its pages. Allow it in System Settings, \
+                            Privacy & Security, Automation."
+            .into(),
+        Why::SwapFailed => "Embargo couldn't swap a blocked page.".into(),
     }
 }
 
@@ -78,7 +84,9 @@ pub fn view(state: &State, cx: &mut Cx<State>) -> El {
         text(line(cover))
             .key("line")
             .font(type_::BODY)
-            .color(theme.text_secondary),
+            .color(theme.text_secondary)
+            .wrap()
+            .align(Align::Center),
     )
     .child(
         row()

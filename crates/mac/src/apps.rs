@@ -6,14 +6,14 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use embargo_core::Blocklist;
+use embargo_core::{Blocklist, Why};
 use objc2::rc::autoreleasepool;
-use objc2_app_kit::{NSRunningApplication, NSWorkspace};
+use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 
 use crate::block_page::BlockPage;
-use crate::browsers::{Browser, Watched};
+use crate::browsers::{Browser, Hold, Watched};
 use crate::windows::{self, Windows};
-use crate::{Cover, Event, Place, Rect, Why};
+use crate::{Cover, Event, Place, Rect};
 
 const ROUND: Duration = Duration::from_millis(150);
 
@@ -25,8 +25,10 @@ pub(crate) type OnEvent = Arc<dyn Fn(Event) + Send + Sync>;
 /// What one blocked process has done so far.
 struct Blocked {
     was_hidden: bool,
-    /// Its windows are gone and the block screen was told so.
-    away: bool,
+    /// Hidden only until the person answers macOS's question.
+    asking: bool,
+    /// Its windows are gone, and the block screen told the person why.
+    told: Option<Why>,
 }
 
 /// The app the block screen names. `time` counts the hidings, so an app that
@@ -85,17 +87,26 @@ impl Watcher {
                 continue;
             };
             if self.list.blocks_app(&id) {
-                running.push(app);
+                running.push((app, Some(Why::App)));
             } else if let Some(browser) = self.browsers.iter().find(|row| row.bundle_id == id)
                 && let Some(tabs) = self.watch_tabs(browser, app.processIdentifier())
             {
                 tabs.set_in_front(app.isActive());
+                let hold = tabs.hold();
                 watched.insert(app.processIdentifier(), tabs);
+                match hold {
+                    Hold::Free => self.bring_back(&app),
+                    Hold::WhileAsking => running.push((app, None)),
+                    Hold::Blocked(why) => running.push((app, Some(why))),
+                }
             }
         }
         self.watched = watched;
-        self.blocked
-            .retain(|pid, _| running.iter().any(|app| app.processIdentifier() == *pid));
+        self.blocked.retain(|pid, _| {
+            running
+                .iter()
+                .any(|(app, _)| app.processIdentifier() == *pid)
+        });
         if let Some(pick) = &self.hidden_last
             && !self.blocked.contains_key(&pick.pid)
         {
@@ -103,8 +114,8 @@ impl Watcher {
         }
         if !running.is_empty() {
             let windows = Windows::on_screen();
-            for app in &running {
-                self.hide(app, &windows);
+            for (app, why) in &running {
+                self.hide(app, *why, &windows);
             }
         }
         self.show(self.hidden_last.clone());
@@ -116,7 +127,17 @@ impl Watcher {
         known.or_else(|| Watched::start(browser, pid, self.list.clone(), self.page.clone()).ok())
     }
 
-    fn hide(&mut self, app: &NSRunningApplication, windows: &Windows) {
+    /// Show a browser again that was hidden while macOS asked about it.
+    fn bring_back(&self, app: &NSRunningApplication) {
+        let state = self.blocked.get(&app.processIdentifier());
+        if state.is_some_and(|state| state.asking) {
+            app.unhide();
+            app.activateWithOptions(NSApplicationActivationOptions::empty());
+        }
+    }
+
+    /// `why` is `None` while macOS asks about the app.
+    fn hide(&mut self, app: &NSRunningApplication, why: Option<Why>, windows: &Windows) {
         let pid = app.processIdentifier();
         // An app that refuses to hide still says it is hidden, so only the
         // windows on screen tell whether it is gone.
@@ -124,25 +145,30 @@ impl Watcher {
         let hidden = app.isHidden();
         let state = self.blocked.entry(pid).or_insert(Blocked {
             was_hidden: true,
-            away: true,
+            asking: false,
+            told: why,
         });
+        state.asking = why.is_none();
         if on_screen || (!hidden && state.was_hidden) {
-            state.away = false;
+            state.told = None;
         }
         state.was_hidden = hidden;
         if on_screen || !hidden {
             // The answer is false even when it worked.
             app.hide();
         }
-        if !on_screen && !state.away {
-            state.away = true;
+        if on_screen || state.told == why {
+            return;
+        }
+        state.told = why;
+        if let Some(why) = why {
             self.times += 1;
             self.hidden_last = Some(Pick {
                 pid,
                 time: self.times,
                 cover: Cover {
                     app: name(app),
-                    why: Why::App,
+                    why,
                     place: Place::Middle(middle()),
                 },
             });

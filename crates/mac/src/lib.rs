@@ -9,7 +9,7 @@ mod windows;
 use std::io;
 use std::sync::Arc;
 
-use embargo_core::Blocklist;
+use embargo_core::{Blocklist, Why};
 
 pub use browsers::{BROWSERS, Browser, Tabs};
 
@@ -29,12 +29,6 @@ pub struct Cover {
     pub app: String,
     pub why: Why,
     pub place: Place,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Why {
-    /// The app itself is on the list.
-    App,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
