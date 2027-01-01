@@ -1,0 +1,147 @@
+// Puts the prototype in one fixed state, for scripts/pictures.sh.
+// The address says which, as #settings/light.
+'use strict'
+let passed = 0
+performance.now = () => passed // the clock stands still
+addEventListener('load', () => {
+  const [name, theme] = location.hash.slice(1).split('/')
+  const set = (id, value) => StatePanel.set(id, value)
+  const block = (level, step = 'running') => {
+    set('block', level)
+    set('step', step)
+  }
+  // The panel has no wait for a stop, so press the button: `break` or `end`.
+  const ask = (button, level, step) => {
+    block(level, step)
+    document.querySelector(`[data-a=${button}]`).click()
+  }
+  const open = (dialog, level = 'none') => {
+    set('block', level)
+    set('dialog', dialog)
+  }
+  const search = (words) => {
+    open('edit list')
+    const field = document.querySelector('[data-i=q]')
+    field.focus()
+    field.value = words
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const waitIsOver = () => {
+    passed += 30000
+  }
+  const states = {
+    easy: () => block('easy'),
+    hard: () => block('hard'),
+    locked: () => block('locked'),
+    'pass-used'() {
+      block('locked')
+      set('pass', 'used')
+    },
+    'wait-break': () => block('hard', 'waiting'),
+    'ready-break'() {
+      ask('break', 'hard', 'running')
+      waitIsOver()
+    },
+    'wait-stop': () => ask('end', 'hard', 'running'),
+    'ready-stop'() {
+      ask('end', 'hard', 'running')
+      waitIsOver()
+    },
+    'break-easy': () => block('easy', 'on a break'),
+    'break-hard': () => block('hard', 'on a break'),
+    'break-wait-stop': () => ask('end', 'hard', 'on a break'),
+    'break-ready-stop'() {
+      ask('end', 'hard', 'on a break')
+      waitIsOver()
+    },
+    two: () => block('two'),
+    three: () => block('three'),
+    'rows-wait-break': () => block('three', 'waiting'),
+    'rows-ready-break'() {
+      ask('break', 'three', 'running')
+      waitIsOver()
+    },
+    'rows-wait-stop': () => ask('end', 'three', 'running'),
+    'rows-ready-stop'() {
+      ask('end', 'three', 'running')
+      waitIsOver()
+    },
+    'rows-break-hard': () => block('three', 'on a break'),
+    'rows-break-wait-stop': () => ask('end', 'three', 'on a break'),
+    'rows-break-ready-stop'() {
+      ask('end', 'three', 'on a break')
+      waitIsOver()
+    },
+    'rows-break-easy'() {
+      block('two')
+      document.querySelectorAll('[data-a=break]')[1].click()
+    },
+    'rows-pass-used'() {
+      block('three')
+      set('pass', 'used')
+    },
+    idle() {},
+    'idle-locked'() {
+      document.querySelector('[data-a=q-len][data-v="120"]').click()
+      document.querySelector('[data-a=q-level][data-v=locked]').click()
+    },
+    nothing: () => set('data', 'empty'),
+    lists() {
+      set('page', 'lists')
+    },
+    'lists-empty'() {
+      set('data', 'empty')
+      set('page', 'lists')
+    },
+    settings() {
+      set('page', 'settings')
+    },
+    start: () => open('start'),
+    'start-other': () => document.querySelector('[data-a=q-other]').click(),
+    'start-no-lists'() {
+      set('data', 'empty')
+      open('start')
+    },
+    'list-menu'() {
+      open('start')
+      document.querySelector('.sheet [data-a=pop]').click()
+    },
+    'block-new': () => open('new block'),
+    'block-new-no-lists'() {
+      set('data', 'empty')
+      open('new block')
+    },
+    'block-edit': () => open('edit block'),
+    'block-edit-held': () => open('edit block', 'hard'),
+    'list-new': () => open('new list'),
+    'list-edit': () => open('edit list'),
+    'list-edit-held': () => open('edit list', 'hard'),
+    search: () => search('ne'),
+    'search-site': () => search('https://github.com/rust'),
+    'search-had': () => search('zalo'),
+    'search-nothing': () => search('qq'),
+    'apps-loading'() {
+      set('apps', 'loading')
+      search('')
+    },
+    pass: () => open('emergency pass', 'locked'),
+    discard: () => open('discard changes'),
+    'delete-block': () => open('delete block'),
+    'delete-list': () => open('delete list'),
+    'list-in-use': () => open('list in use'),
+    'list-in-use-once'() {
+      set('page', 'lists')
+      document.querySelector('[data-a=edit-list][data-v=evenings]').click()
+      document.querySelector('[data-a=del-list]').click()
+    },
+  }
+  set('theme', theme)
+  set('block', 'none')
+  states[name]()
+  document.getElementById('sp-root').remove()
+  // The window alone, at the top left.
+  const style = document.createElement('style')
+  style.textContent =
+    'body #desk{inset:0 auto auto 0;width:1280px;height:814px}#bar{display:none}#desk .win{left:0;top:0;transform:none;box-shadow:none}'
+  document.head.append(style)
+})

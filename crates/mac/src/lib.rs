@@ -4,6 +4,8 @@ pub mod apple_events;
 mod apps;
 mod block_page;
 mod browsers;
+mod front;
+mod icon;
 mod system;
 mod windows;
 
@@ -14,6 +16,8 @@ use std::time::Instant;
 use embargo_core::{Held, Why};
 
 pub use browsers::{BROWSERS, Browser, Tabs};
+pub use front::{come_to_front, is_in_front};
+pub use icon::{Icon, app_icon};
 pub use system::System;
 
 use block_page::BlockPage;

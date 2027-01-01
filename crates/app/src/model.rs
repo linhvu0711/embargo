@@ -1,0 +1,288 @@
+//! What the screens draw. No rule about blocking is here: that is
+//! `embargo-core`'s.
+
+use rune::{Icon, Pixels};
+
+use crate::icons;
+use crate::look::Tone;
+use crate::time::{Moment, TimeOfDay, weekday};
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct ListId(pub u32);
+
+impl ListId {
+    /// Of a list that is not saved yet.
+    pub const NEW: Self = Self(0);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct ScheduledId(pub u32);
+
+impl ScheduledId {
+    /// Of a block that is not saved yet.
+    pub const NEW: Self = Self(0);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct BlockId(pub u32);
+
+#[derive(Clone, PartialEq)]
+pub enum Item {
+    /// By its bundle ID.
+    App(String),
+    /// By its address, as `youtube.com`.
+    Site(String),
+}
+
+pub struct List {
+    pub id: ListId,
+    pub name: String,
+    pub items: Vec<Item>,
+}
+
+impl List {
+    /// "3 apps, 5 sites"
+    pub fn counts(&self) -> String {
+        let apps = self
+            .items
+            .iter()
+            .filter(|item| matches!(item, Item::App(_)))
+            .count();
+        let words: Vec<_> = [(apps, "app"), (self.items.len() - apps, "site")]
+            .into_iter()
+            .filter(|(count, _)| *count > 0)
+            .map(|(count, word)| format!("{count} {word}{}", if count == 1 { "" } else { "s" }))
+            .collect();
+        if words.is_empty() {
+            "Empty".into()
+        } else {
+            words.join(", ")
+        }
+    }
+}
+
+/// An app on this Mac.
+pub struct App {
+    pub id: String,
+    pub name: String,
+    pub icon: Option<Pixels>,
+}
+
+/// From loose to strict.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+pub enum Level {
+    Easy,
+    Hard,
+    Locked,
+}
+
+impl Level {
+    pub const ALL: [Self; 3] = [Self::Easy, Self::Hard, Self::Locked];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Easy => "Easy",
+            Self::Hard => "Hard",
+            Self::Locked => "Locked",
+        }
+    }
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Easy => "Take a break or stop whenever you like.",
+            Self::Hard => "Wait 30 seconds first. The wait doubles after each break.",
+            Self::Locked => "No breaks, and you can’t stop it early.",
+        }
+    }
+
+    pub fn icon(self) -> &'static Icon {
+        match self {
+            Self::Easy => &icons::EASY,
+            Self::Hard => &icons::HARD,
+            Self::Locked => &icons::LOCKED,
+        }
+    }
+
+    pub fn tone(self) -> Tone {
+        match self {
+            Self::Easy => Tone::easy(),
+            Self::Hard => Tone::hard(),
+            Self::Locked => Tone::locked(),
+        }
+    }
+}
+
+/// A block that starts by itself.
+pub struct Scheduled {
+    pub id: ScheduledId,
+    pub name: String,
+    pub list: ListId,
+    /// From Monday on.
+    pub days: [bool; 7],
+    pub start: TimeOfDay,
+    /// At or before `start`, it is on the next day.
+    pub end: TimeOfDay,
+    pub level: Level,
+    pub on: bool,
+}
+
+impl Scheduled {
+    /// When it runs, if it starts on this day.
+    pub fn run(&self, day: i64) -> Option<Span> {
+        self.days[weekday(day)].then(|| self.span(day))
+    }
+
+    /// From this day on, also when it is not one of its days.
+    pub fn span(&self, day: i64) -> Span {
+        let overnight = i64::from(self.end <= self.start);
+        Span {
+            from: Moment::new(day, self.start),
+            until: Moment::new(day + overnight, self.end),
+        }
+    }
+
+    /// Nothing when it has no day.
+    pub fn next_start(&self, now: Moment) -> Option<Moment> {
+        (now.day()..=now.day() + 7)
+            .filter_map(|day| self.run(day))
+            .map(|span| span.from)
+            .find(|from| *from > now)
+    }
+}
+
+/// A block that runs now.
+pub struct Running {
+    pub id: BlockId,
+    pub name: String,
+    pub list: ListId,
+    /// The scheduled block that started it.
+    pub scheduled: Option<ScheduledId>,
+    pub level: Level,
+    pub start: Moment,
+    pub end: Moment,
+    /// The length of the next break, in minutes.
+    pub pick: u8,
+    /// How long the next wait is, in seconds.
+    pub wait: i64,
+    pub step: Step,
+    /// A wait can come during a break, so a break is not a step.
+    pub on_break: Option<Span>,
+}
+
+#[derive(Clone, Copy)]
+pub enum Step {
+    Running,
+    Waiting(Asked, Span),
+    /// The wait is over, and the person has this long to choose.
+    Ready(Asked, Span),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Asked {
+    Break,
+    Stop,
+}
+
+#[derive(Clone, Copy)]
+pub struct Span {
+    pub from: Moment,
+    pub until: Moment,
+}
+
+impl Running {
+    pub fn tone(&self) -> Tone {
+        match self.on_break {
+            Some(_) => Tone::on_break(),
+            None => self.level.tone(),
+        }
+    }
+
+    /// What the timer and the ring count down.
+    pub fn span(&self) -> Span {
+        match (self.step, self.on_break) {
+            (Step::Waiting(_, span) | Step::Ready(_, span), _) => span,
+            (Step::Running, Some(span)) => span,
+            (Step::Running, None) => Span {
+                from: self.start,
+                until: self.end,
+            },
+        }
+    }
+}
+
+/// What the buttons on a block card ask for.
+#[derive(Clone, Copy)]
+pub enum Act {
+    /// A length for the next break, in minutes.
+    Pick(u8),
+    Ask(Asked),
+    /// Back to the block, or to the break.
+    Keep,
+    TakeBreak,
+    EndBreak,
+    Stop,
+    /// To stop a Locked block with the emergency pass.
+    AskPass,
+}
+
+/// Everything the window shows.
+#[derive(Default)]
+pub struct Data {
+    pub lists: Vec<List>,
+    pub scheduled: Vec<Scheduled>,
+    /// None while Embargo still looks for them.
+    pub apps: Vec<App>,
+    pub now: Moment,
+    pub running: Vec<Running>,
+    /// The emergency pass is not used yet.
+    pub pass: bool,
+    /// When a used pass comes back.
+    pub next_pass: Moment,
+}
+
+impl Data {
+    pub fn list(&self, id: ListId) -> Option<&List> {
+        self.lists.iter().find(|list| list.id == id)
+    }
+
+    pub fn scheduled(&self, id: ScheduledId) -> Option<&Scheduled> {
+        self.scheduled.iter().find(|block| block.id == id)
+    }
+
+    /// The scheduled blocks with this list.
+    pub fn users(&self, list: ListId) -> impl Iterator<Item = &Scheduled> {
+        self.scheduled
+            .iter()
+            .filter(move |block| block.list == list)
+    }
+
+    /// The name of an app, or the address of a site.
+    pub fn name<'a>(&'a self, item: &'a Item) -> &'a str {
+        match item {
+            Item::App(id) => {
+                let app = self.apps.iter().find(|app| app.id == *id);
+                app.map_or(id, |app| &app.name)
+            }
+            Item::Site(address) => address,
+        }
+    }
+
+    /// The blocks on Hard or Locked that hold this list: nothing may go
+    /// out of it.
+    pub fn holders(&self, list: ListId) -> impl Iterator<Item = &Running> {
+        self.strict().filter(move |block| block.list == list)
+    }
+
+    /// The block on Hard or Locked that this scheduled block started: it may
+    /// only get stricter.
+    pub fn holder(&self, scheduled: ScheduledId) -> Option<&Running> {
+        self.strict()
+            .find(|block| block.scheduled == Some(scheduled))
+    }
+
+    fn strict(&self) -> impl Iterator<Item = &Running> {
+        self.running
+            .iter()
+            .filter(|block| block.level != Level::Easy)
+    }
+}

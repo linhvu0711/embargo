@@ -1,0 +1,343 @@
+//! Every screen in one fixed state each, for `scripts/pictures.sh`. The data
+//! is the prototype's, and stays when the app's sample data goes.
+
+use embargo_app::dialogs::Dialog;
+use embargo_app::model::{
+    App, Asked, BlockId, Data, Item, Level, List, ListId, Running, Scheduled, ScheduledId, Span,
+    Step,
+};
+use embargo_app::time::{Moment, TimeOfDay};
+use embargo_app::window::{self, Page, Sheet, Window};
+use rune::{AppSpec, TextEdit};
+
+/// A name, which `docs/prototype/states.js` has too, and how to get there.
+type Scene = (&'static str, fn(&mut Window));
+
+static SCENES: &[Scene] = &[
+    ("easy", |window| social(window, Level::Easy)),
+    ("hard", focus),
+    ("locked", |window| social(window, Level::Locked)),
+    ("pass-used", |window| {
+        social(window, Level::Locked);
+        window.data.pass = false;
+    }),
+    ("wait-break", |window| wait(focus, window, Asked::Break)),
+    ("ready-break", |window| ready(focus, window, Asked::Break)),
+    ("wait-stop", |window| wait(focus, window, Asked::Stop)),
+    ("ready-stop", |window| ready(focus, window, Asked::Stop)),
+    ("break-easy", |window| {
+        social(window, Level::Easy);
+        on_break(window);
+    }),
+    ("break-hard", focus_on_break),
+    ("break-wait-stop", |window| {
+        wait(focus_on_break, window, Asked::Stop);
+    }),
+    ("break-ready-stop", |window| {
+        ready(focus_on_break, window, Asked::Stop);
+    }),
+    ("two", two),
+    ("three", three),
+    ("rows-wait-break", |window| {
+        wait(three, window, Asked::Break)
+    }),
+    ("rows-ready-break", |window| {
+        ready(three, window, Asked::Break)
+    }),
+    ("rows-wait-stop", |window| wait(three, window, Asked::Stop)),
+    ("rows-ready-stop", |window| {
+        ready(three, window, Asked::Stop)
+    }),
+    ("rows-break-hard", three_on_break),
+    ("rows-break-wait-stop", |window| {
+        wait(three_on_break, window, Asked::Stop);
+    }),
+    ("rows-break-ready-stop", |window| {
+        ready(three_on_break, window, Asked::Stop);
+    }),
+    ("rows-break-easy", |window| {
+        two(window);
+        let now = window.data.now;
+        window.data.running[1].on_break = Some(Span {
+            from: now,
+            until: now + 5 * 60,
+        });
+    }),
+    ("rows-pass-used", |window| {
+        three(window);
+        window.data.pass = false;
+    }),
+    ("idle", |_| ()),
+    ("idle-locked", |window| {
+        window.quick.minutes = 120;
+        window.quick.level = Level::Locked;
+    }),
+    ("nothing", nothing),
+    ("lists", |window| window.page = Page::Lists),
+    ("lists-empty", |window| {
+        nothing(window);
+        window.page = Page::Lists;
+    }),
+    ("settings", |window| window.page = Page::Settings),
+    ("start", Window::open_start),
+    ("start-other", Window::open_own_length),
+    ("start-no-lists", |window| {
+        nothing(window);
+        window.open_start();
+    }),
+    ("list-menu", |window| {
+        window.open_start();
+        window.list_menu = true;
+    }),
+    ("block-new", |window| window.open_block(ScheduledId::NEW)),
+    ("block-new-no-lists", |window| {
+        nothing(window);
+        window.open_block(ScheduledId::NEW);
+    }),
+    ("block-edit", |window| window.open_block(ScheduledId(1))),
+    ("block-edit-held", |window| {
+        focus(window);
+        window.open_block(ScheduledId(2));
+    }),
+    ("list-new", |window| window.open_list(ListId::NEW)),
+    ("list-edit", |window| window.open_list(ListId(1))),
+    ("list-edit-held", |window| {
+        focus(window);
+        window.open_list(ListId(1));
+    }),
+    ("search", |window| search(window, "ne")),
+    ("search-site", |window| {
+        search(window, "https://github.com/rust")
+    }),
+    ("search-had", |window| search(window, "zalo")),
+    ("search-nothing", |window| search(window, "qq")),
+    ("apps-loading", |window| {
+        search(window, "");
+        window.data.apps.clear();
+    }),
+    ("pass", |window| {
+        social(window, Level::Locked);
+        window.dialog = Some(Dialog::Pass(BlockId(1)));
+    }),
+    ("discard", |window| {
+        window.open_list(ListId(2));
+        if let Some(Sheet::List(form)) = window.sheets.last_mut() {
+            form.name = TextEdit::new("News sites");
+        }
+        window.dialog = Some(Dialog::Discard);
+    }),
+    ("delete-block", |window| {
+        window.open_block(ScheduledId(1));
+        window.ask_to_delete();
+    }),
+    ("delete-list", |window| {
+        window.open_list(ListId(2));
+        window.ask_to_delete();
+    }),
+    ("list-in-use", |window| {
+        window.open_list(ListId(1));
+        window.ask_to_delete();
+    }),
+    ("list-in-use-once", |window| {
+        window.open_list(ListId(3));
+        window.ask_to_delete();
+    }),
+];
+
+fn main() {
+    let spec = AppSpec {
+        scenes: SCENES,
+        poll: None,
+        ..window::spec()
+    };
+    spec.with_init(|| Window::new(data(), None)).run();
+}
+
+fn nothing(window: &mut Window) {
+    window.data.lists.clear();
+    window.data.scheduled.clear();
+}
+
+/// These words in the form of the list `Social`.
+fn search(window: &mut Window, words: &str) {
+    window.open_list(ListId(1));
+    if let Some(Sheet::List(form)) = window.sheets.last_mut() {
+        form.search = TextEdit::new(words);
+        form.search.focused = true;
+        form.found = Some(0);
+    }
+}
+
+/// The block `Social`, at 12:20:14.
+fn social(window: &mut Window, level: Level) {
+    window.data.now = at(12, 20) + 14;
+    window.data.running = vec![running(1, "Social", 1, level, at(12, 0), at(14, 0))];
+}
+
+/// The block `Afternoon focus`, at 14:36:12.
+fn focus(window: &mut Window) {
+    window.data.now = at(14, 36) + 12;
+    window.data.running = vec![running(
+        2,
+        "Afternoon focus",
+        1,
+        Level::Hard,
+        at(13, 0),
+        at(17, 0),
+    )];
+    window.data.running[0].scheduled = Some(ScheduledId(2));
+}
+
+fn two(window: &mut Window) {
+    focus(window);
+    let news = running(3, "News", 2, Level::Easy, at(14, 30), at(15, 30));
+    window.data.running.push(news);
+}
+
+fn three(window: &mut Window) {
+    two(window);
+    let evenings = running(4, "Evenings", 3, Level::Locked, at(14, 0), at(16, 0));
+    window.data.running.insert(1, evenings);
+}
+
+fn three_on_break(window: &mut Window) {
+    three(window);
+    on_break(window);
+}
+
+/// Three seconds into a break of five minutes.
+fn on_break(window: &mut Window) {
+    let now = window.data.now;
+    window.data.running[0].on_break = Some(Span {
+        from: now + -3,
+        until: now + (5 * 60 - 3),
+    });
+}
+
+fn focus_on_break(window: &mut Window) {
+    focus(window);
+    on_break(window);
+}
+
+fn wait(block: fn(&mut Window), window: &mut Window, asked: Asked) {
+    block(window);
+    let now = window.data.now;
+    let span = Span {
+        from: now,
+        until: now + 30,
+    };
+    window.data.running[0].step = Step::Waiting(asked, span);
+}
+
+/// The wait before it took 30 seconds.
+fn ready(block: fn(&mut Window), window: &mut Window, asked: Asked) {
+    block(window);
+    let now = window.data.now + 30;
+    window.data.now = now;
+    let span = Span {
+        from: now,
+        until: now + 2 * 60,
+    };
+    window.data.running[0].step = Step::Ready(asked, span);
+}
+
+/// On Wednesday 30 December 2026.
+fn at(hour: u16, minute: u16) -> Moment {
+    Moment::new(20_817, TimeOfDay(hour * 60 + minute))
+}
+
+fn running(id: u32, name: &str, list: u32, level: Level, start: Moment, end: Moment) -> Running {
+    Running {
+        id: BlockId(id),
+        name: name.into(),
+        list: ListId(list),
+        scheduled: None,
+        level,
+        start,
+        end,
+        pick: 5,
+        wait: 30,
+        step: Step::Running,
+        on_break: None,
+    }
+}
+
+fn data() -> Data {
+    let apps = ["Discord", "Zalo", "Messages", "News", "Mail", "Spark", "TV"];
+    Data {
+        lists: vec![
+            list(
+                1,
+                "Social",
+                "Discord Zalo Messages youtube.com x.com instagram.com facebook.com reddit.com",
+            ),
+            list(
+                2,
+                "News",
+                "News news.ycombinator.com reddit.com vnexpress.net theverge.com",
+            ),
+            list(3, "Evenings", "Mail Spark TV youtube.com netflix.com"),
+        ],
+        scheduled: vec![
+            scheduled(1, "Morning work", 1, &[0, 1, 2, 3, 4], 9, 12, Level::Hard),
+            scheduled(2, "Afternoon focus", 1, &[0, 2, 4], 13, 17, Level::Hard),
+            scheduled(
+                3,
+                "Wind-down",
+                3,
+                &[0, 1, 2, 3, 4, 5, 6],
+                22,
+                7,
+                Level::Locked,
+            ),
+        ],
+        apps: apps
+            .map(|name| App {
+                id: name.into(),
+                name: name.into(),
+                icon: None,
+            })
+            .into(),
+        now: at(12, 55) + 20,
+        running: Vec::new(),
+        pass: true,
+        next_pass: at(0, 0) + 7 * 24 * 60 * 60,
+    }
+}
+
+/// An item with a dot in it is a site.
+fn list(id: u32, name: &str, items: &str) -> List {
+    let item = |word: &str| {
+        if word.contains('.') {
+            Item::Site(word.into())
+        } else {
+            Item::App(word.into())
+        }
+    };
+    List {
+        id: ListId(id),
+        name: name.into(),
+        items: items.split(' ').map(item).collect(),
+    }
+}
+
+fn scheduled(
+    id: u32,
+    name: &str,
+    list: u32,
+    days: &[usize],
+    start: u16,
+    end: u16,
+    level: Level,
+) -> Scheduled {
+    Scheduled {
+        id: ScheduledId(id),
+        name: name.into(),
+        list: ListId(list),
+        days: std::array::from_fn(|day| days.contains(&day)),
+        start: TimeOfDay(start * 60),
+        end: TimeOfDay(end * 60),
+        level,
+        on: true,
+    }
+}

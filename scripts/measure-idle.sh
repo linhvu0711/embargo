@@ -22,7 +22,8 @@ finish() {
   rm -rf "$home"
 }
 trap finish EXIT
-open --env "HOME=$home" target/Embargo.app
+# has-window.sh waits for the block screen, so no other window may be open.
+open --env "HOME=$home" target/Embargo.app --args --no-window
 embargo() { HOME="$home" target/Embargo.app/Contents/MacOS/embargo "$@" > /dev/null; }
 embargo list new Idle --app Calculator --site youtube.com
 embargo start Idle 1h easy
