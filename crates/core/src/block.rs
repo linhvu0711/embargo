@@ -83,12 +83,106 @@ impl FromStr for Length {
     }
 }
 
+/// How long a break lasts, in minutes: 5 to 30, in steps of 5.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BreakLength(u32);
+
+impl BreakLength {
+    pub(crate) fn new(minutes: u32) -> Result<Self, Refusal> {
+        if (5..=30).contains(&minutes) && minutes.is_multiple_of(5) {
+            Ok(Self(minutes))
+        } else {
+            Err(Refusal::BadBreak)
+        }
+    }
+
+    fn seconds(self) -> i64 {
+        i64::from(self.0) * 60
+    }
+}
+
+/// What a person can ask of a running block.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Wish {
+    Break,
+    Stop,
+}
+
+/// A wish that waits on Hard. The person must ask again once it is ready.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Ask {
+    wish: Wish,
+    ready: Timestamp,
+}
+
+pub(crate) enum Answer {
+    Now,
+    Wait { seconds: i64 },
+}
+
+/// How long an ask stays ready, in seconds.
+const ASK_LIMIT: i64 = 2 * 60;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Block {
     pub(crate) id: BlockId,
     pub(crate) of: Source,
     /// A moment on the clock, so sleep and a restart change nothing.
     pub(crate) ends: Timestamp,
+    /// How many breaks it had.
+    breaks: u8,
+    ask: Option<Ask>,
+    pub(crate) break_ends: Option<Timestamp>,
+}
+
+impl Block {
+    pub(crate) fn new(id: BlockId, of: Source, ends: Timestamp) -> Self {
+        Self {
+            id,
+            of,
+            ends,
+            breaks: 0,
+            ask: None,
+            break_ends: None,
+        }
+    }
+
+    /// Ends the break and the ask that ran out.
+    pub(crate) fn tick(&mut self, now: Timestamp) {
+        self.break_ends = self.break_ends.filter(|ends| now < *ends);
+        self.ask = self.ask.filter(|ask| now < ask.ready.after(ASK_LIMIT));
+    }
+
+    /// On Hard the first ask starts a wait, and the same one after it is
+    /// granted.
+    pub(crate) fn ask_for(&mut self, wish: Wish, level: Level, now: Timestamp) -> Answer {
+        if level == Level::Easy {
+            return Answer::Now;
+        }
+        let asked = self.ask.filter(|ask| ask.wish == wish);
+        let ready = asked.map_or_else(|| now.after(self.wait()), |ask| ask.ready);
+        if ready <= now {
+            return Answer::Now;
+        }
+        self.ask = Some(Ask { wish, ready });
+        Answer::Wait {
+            seconds: ready.0 - now.0,
+        }
+    }
+
+    /// 30 seconds, twice as long after each break, and 8 minutes at most.
+    fn wait(&self) -> i64 {
+        30 << self.breaks.min(4)
+    }
+
+    pub(crate) fn take_break(&mut self, length: BreakLength, now: Timestamp) -> Timestamp {
+        let ends = now.after(length.seconds()).min(self.ends);
+        self.breaks = self.breaks.saturating_add(1);
+        self.ask = None;
+        self.break_ends = Some(ends);
+        ends
+    }
 }
 
 /// What a block was made from. It names its list and never copies it, so a
@@ -107,4 +201,5 @@ pub struct Running {
     pub level: Level,
     pub seconds_left: i64,
     pub until: When,
+    pub break_until: Option<When>,
 }

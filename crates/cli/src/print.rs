@@ -1,6 +1,6 @@
 //! The words each answer is printed in.
 
-use embargo_core::{List, Reply, Running, Status};
+use embargo_core::{List, Refusal, Reply, Running, Status};
 
 pub fn text(reply: &Reply) -> String {
     match reply {
@@ -12,12 +12,19 @@ pub fn text(reply: &Reply) -> String {
         Reply::Deleted(name) => format!("Deleted {name}."),
         Reply::Status(all) => status(all),
         Reply::Started(block) => running(block),
+        Reply::Wait { name, seconds } => format!(
+            "{name} is on Hard. Wait {}, then run the same command again within 2 minutes.",
+            wait(*seconds)
+        ),
+        Reply::OnBreak { name, until } => format!("{name} is on a break until {until}."),
+        Reply::BreakEnded(name) => format!("The break is over. {name} blocks again."),
+        Reply::Stopped(name) => format!("Stopped {name}."),
     }
 }
 
 fn status(status: &Status) -> String {
     if status.running.is_empty() {
-        return "No block is running. Start one with: embargo start <LIST> <LENGTH> <LEVEL>".into();
+        return Refusal::NothingRuns.to_string();
     }
     status
         .running
@@ -28,14 +35,26 @@ fn status(status: &Status) -> String {
 }
 
 fn running(block: &Running) -> String {
+    let on_break = match &block.break_until {
+        Some(until) => format!(", on a break until {until}"),
+        None => String::new(),
+    };
     format!(
-        "{}  {}, {}: {} left, until {}.",
+        "{}  {}, {}: {} left, until {}{on_break}.",
         block.id,
         block.name,
         block.level,
         left(block.seconds_left),
         block.until
     )
+}
+
+fn wait(seconds: i64) -> String {
+    match (seconds / 60, seconds % 60) {
+        (0, seconds) => format!("{seconds} s"),
+        (minutes, 0) => format!("{minutes} min"),
+        (minutes, seconds) => format!("{minutes} min {seconds} s"),
+    }
 }
 
 /// Whole minutes, rounded up, and seconds only under a minute.

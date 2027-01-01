@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 
-use crate::block::{Block, Source};
+use crate::block::{Answer, Block, BreakLength, Source, Wish};
 use crate::list::{never_blocked, same};
 use crate::{
     App, BlockId, Held, Length, Level, List, ListId, Mac, Refusal, Reply, Request, Running, Site,
@@ -51,12 +51,18 @@ impl State {
     /// any gap.
     pub fn tick(&mut self, now: Timestamp, _mac: &dyn Mac) {
         self.here.blocks.retain(|block| now < block.ends);
+        for block in &mut self.here.blocks {
+            block.tick(now);
+        }
     }
 
-    /// What every running block together holds.
+    /// What the running blocks together hold. One on a break holds nothing.
     pub fn held(&self) -> Held {
         let mut held = Held::default();
         for block in &self.here.blocks {
+            if block.break_ends.is_some() {
+                continue;
+            }
             let list = self.setup.list_of(block);
             held.apps.extend(list.apps.iter().map(|app| app.id.clone()));
             held.sites
@@ -152,16 +158,105 @@ impl State {
                 let list = self.setup.list(&list)?.id;
                 let length: Length = length.parse()?;
                 let level = level.parse()?;
-                let block = Block {
-                    id: BlockId(self.setup.new_id()),
-                    of: Source::Instant { list, level },
-                    ends: now.after(length.seconds()),
-                };
+                let block = Block::new(
+                    BlockId(self.setup.new_id()),
+                    Source::Instant { list, level },
+                    now.after(length.seconds()),
+                );
                 let shown = self.setup.show(&block, now, mac);
                 self.here.blocks.push(block);
                 Ok(Reply::Started(shown))
             }
+            Request::Break { minutes, block } => {
+                let length = BreakLength::new(minutes)?;
+                let place = self.place_of(block.as_deref())?;
+                if let Some(wait) = self.wait_for(Wish::Break, place, now, mac)? {
+                    return Ok(wait);
+                }
+                let ends = self.here.blocks[place].take_break(length, now);
+                Ok(Reply::OnBreak {
+                    name: self.name_at(place),
+                    until: When::new(ends, now, mac),
+                })
+            }
+            Request::EndBreak { block } => {
+                let place = self.place_of(block.as_deref())?;
+                let name = self.name_at(place);
+                match self.here.blocks[place].break_ends.take() {
+                    Some(_) => Ok(Reply::BreakEnded(name)),
+                    None => Err(Refusal::NoBreak(name)),
+                }
+            }
+            Request::Stop { block } => {
+                let place = self.place_of(block.as_deref())?;
+                if let Some(wait) = self.wait_for(Wish::Stop, place, now, mac)? {
+                    return Ok(wait);
+                }
+                let name = self.name_at(place);
+                self.here.blocks.remove(place);
+                Ok(Reply::Stopped(name))
+            }
         }
+    }
+}
+
+impl State {
+    /// The running block a person means: by its name in any case, else by
+    /// its number, or the only one when they said nothing.
+    fn place_of(&self, text: Option<&str>) -> Result<usize, Refusal> {
+        let blocks = &self.here.blocks;
+        if blocks.is_empty() {
+            return Err(Refusal::NothingRuns);
+        }
+        let text = text.map(str::trim);
+        let places = |is: &dyn Fn(&Block) -> bool| -> Vec<usize> {
+            (0..blocks.len())
+                .filter(|place| is(&blocks[*place]))
+                .collect()
+        };
+        let mut meant =
+            places(&|block| text.is_none_or(|text| same(&self.setup.list_of(block).name, text)));
+        if meant.is_empty() {
+            let number = text.and_then(|text| text.parse::<u64>().ok());
+            meant = places(&|block| number == Some(block.id.0));
+        }
+        match meant[..] {
+            [] => Err(Refusal::NoSuchBlock(text.unwrap_or_default().into())),
+            [place] => Ok(place),
+            _ => Err(Refusal::WhichBlock(
+                meant
+                    .into_iter()
+                    .map(|place| (blocks[place].id, self.name_at(place)))
+                    .collect(),
+            )),
+        }
+    }
+
+    fn name_at(&self, place: usize) -> String {
+        self.setup.list_of(&self.here.blocks[place]).name.clone()
+    }
+
+    /// The reply when the person has to wait first.
+    fn wait_for(
+        &mut self,
+        wish: Wish,
+        place: usize,
+        now: Timestamp,
+        mac: &dyn Mac,
+    ) -> Result<Option<Reply>, Refusal> {
+        let name = self.name_at(place);
+        let level = self.setup.level_of(&self.here.blocks[place]);
+        let block = &mut self.here.blocks[place];
+        if level == Level::Locked {
+            return Err(Refusal::Locked {
+                name,
+                until: When::new(block.ends, now, mac),
+            });
+        }
+        Ok(match block.ask_for(wish, level, now) {
+            Answer::Now => None,
+            Answer::Wait { seconds } => Some(Reply::Wait { name, seconds }),
+        })
     }
 }
 
@@ -212,6 +307,7 @@ impl Setup {
             level: self.level_of(block),
             seconds_left: block.ends.0 - now.0,
             until: When::new(block.ends, now, mac),
+            break_until: block.break_ends.map(|ends| When::new(ends, now, mac)),
         }
     }
 
@@ -230,7 +326,7 @@ fn find<'a, T>(
 ) -> Option<&'a T> {
     let text = text.trim();
     all.iter().find(|one| same(name(one), text)).or_else(|| {
-        let number = text.parse().ok()?;
+        let number: u64 = text.parse().ok()?;
         all.iter().find(|one| id(one) == number)
     })
 }
@@ -344,12 +440,21 @@ mod tests {
         }
     }
 
+    fn take_break(minutes: u32, block: &str) -> Request {
+        Request::Break {
+            minutes,
+            block: Some(block.into()),
+        }
+    }
+
     #[test]
     fn refuses_what_cant_work_and_changes_nothing() {
         // Given
         let mut state = State::default();
         let social = new_list("Social", &[], &["youtube.com"]);
-        state.answer(social, at(0, 9, 0), &TestMac).unwrap();
+        for request in [social, start("Social", "1h", "easy")] {
+            state.answer(request, at(0, 9, 0), &TestMac).unwrap();
+        }
         let cant_block = |name: &str| Refusal::CantBlock(name.into());
         let table = [
             (new_list(" ", &["Slack"], &[]), Refusal::NoName),
@@ -389,6 +494,9 @@ mod tests {
             ),
             (start("Social", "4m", "easy"), Refusal::BadLength),
             (start("Social", "1441m", "easy"), Refusal::BadLength),
+            (take_break(4, "Social"), Refusal::BadBreak),
+            (take_break(7, "Social"), Refusal::BadBreak),
+            (take_break(35, "Social"), Refusal::BadBreak),
         ];
         for (request, expected) in table {
             let before = state.clone();
@@ -404,32 +512,127 @@ mod tests {
     fn blocks_what_each_running_block_holds_until_it_ends() {
         // Given
         let mut state = State::default();
-        for (when, request) in [
-            (
-                at(0, 9, 0),
-                new_list("Social", &["Slack"], &["youtube.com"]),
-            ),
-            (at(0, 9, 0), new_list("Video", &[], &["youtube.com"])),
-            (at(0, 14, 0), start("Social", "2h", "easy")),
-            (at(0, 14, 30), start("Video", "1h", "locked")),
+        for request in [
+            new_list("Social", &["Slack"], &["youtube.com"]),
+            new_list("Video", &[], &["youtube.com"]),
         ] {
-            state.answer(request, when, &TestMac).unwrap();
+            state.answer(request, at(0, 9, 0), &TestMac).unwrap();
         }
-        let slack = "com.tinyspeck.slackmacgap";
-        let table: [(_, &[&str], &[&str]); 5] = [
-            (at(0, 14, 30), &[slack], &["youtube.com"]),
-            (at(0, 15, 29), &[slack], &["youtube.com"]),
-            (at(0, 15, 30), &[slack], &["youtube.com"]),
-            (at(0, 15, 59), &[slack], &["youtube.com"]),
-            (at(0, 16, 0), &[], &[]),
+        let slack: &[&str] = &["com.tinyspeck.slackmacgap"];
+        let youtube: &[&str] = &["youtube.com"];
+        let table = [
+            (
+                at(0, 14, 0),
+                Some(start("Social", "2h", "easy")),
+                slack,
+                youtube,
+            ),
+            (
+                at(0, 14, 30),
+                Some(start("Video", "1h", "locked")),
+                slack,
+                youtube,
+            ),
+            (at(0, 14, 40), Some(take_break(15, "Social")), &[], youtube),
+            (at(0, 14, 54), None, &[], youtube),
+            (at(0, 14, 55), None, slack, youtube),
+            (at(0, 15, 30), None, slack, youtube),
+            (at(0, 15, 59), None, slack, youtube),
+            (at(0, 16, 0), None, &[], &[]),
         ];
-        for (when, apps, sites) in table {
+        for (when, request, apps, sites) in table {
             // When
-            state.tick(when, &TestMac);
+            match request {
+                Some(request) => drop(state.answer(request, when, &TestMac).unwrap()),
+                None => state.tick(when, &TestMac),
+            }
             // Then
             let held = state.held();
             assert_eq!(held.apps, apps, "{when:?}");
             assert_eq!(held.sites, sites, "{when:?}");
+        }
+    }
+
+    #[test]
+    fn waits_longer_after_each_break_on_hard() {
+        // Given
+        #[derive(Clone, Copy, Debug)]
+        enum Ask {
+            Break,
+            EndBreak,
+            Stop,
+        }
+        use Ask::*;
+        const DONE: i64 = 0;
+        /// The level, then when each request comes, what it is, how long the
+        /// answer says to wait, and whether everything is open after it.
+        type Run = (&'static str, &'static [(i64, Ask, i64, bool)]);
+        let runs: [Run; 5] = [
+            (
+                "hard",
+                &[
+                    (0, Break, 30, false),
+                    (29, Break, 1, false),
+                    (30, Break, DONE, true),
+                    (40, Stop, 60, true),
+                    (100, Stop, DONE, true),
+                ],
+            ),
+            (
+                "hard",
+                &[
+                    (0, Break, 30, false),
+                    (30, Break, DONE, true),
+                    (31, EndBreak, DONE, false),
+                    (31, Break, 60, false),
+                    (91, Break, DONE, true),
+                    (92, EndBreak, DONE, false),
+                    (92, Break, 120, false),
+                    (212, Break, DONE, true),
+                    (213, EndBreak, DONE, false),
+                    (213, Break, 240, false),
+                    (453, Break, DONE, true),
+                    (454, EndBreak, DONE, false),
+                    (454, Break, 480, false),
+                    (934, Break, DONE, true),
+                    (935, EndBreak, DONE, false),
+                    (935, Break, 480, false),
+                ],
+            ),
+            ("hard", &[(0, Break, 30, false), (149, Break, DONE, true)]),
+            ("hard", &[(0, Break, 30, false), (150, Break, 30, false)]),
+            ("easy", &[(0, Break, DONE, true), (0, Stop, DONE, true)]),
+        ];
+        for (level, asks) in runs {
+            let begin = at(0, 14, 0);
+            let mut state = State::default();
+            for request in [
+                new_list("Social", &["Slack"], &[]),
+                start("Social", "24h", level),
+            ] {
+                state.answer(request, begin, &TestMac).unwrap();
+            }
+            for (seconds, ask, wait, open) in asks {
+                let request = match ask {
+                    Break => take_break(5, "Social"),
+                    EndBreak => Request::EndBreak { block: None },
+                    Stop => Request::Stop { block: None },
+                };
+                // When
+                // Saved and read again, as when the app restarts.
+                let saved = serde_json::to_string(&state).unwrap();
+                state = serde_json::from_str(&saved).unwrap();
+                let reply = state
+                    .answer(request, begin.after(*seconds), &TestMac)
+                    .unwrap();
+                // Then
+                let waited = match reply {
+                    Reply::Wait { seconds, .. } => seconds,
+                    _ => DONE,
+                };
+                let is_open = state.held() == Held::default();
+                assert_eq!((waited, is_open), (*wait, *open), "{ask:?} at {seconds} s");
+            }
         }
     }
 }

@@ -9,7 +9,7 @@ use core::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{List, Running};
+use crate::{BlockId, List, Running, When};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Request {
@@ -39,6 +39,17 @@ pub enum Request {
         length: String,
         level: String,
     },
+    /// `block` is a name or a number. None is needed while one block runs.
+    Break {
+        minutes: u32,
+        block: Option<String>,
+    },
+    EndBreak {
+        block: Option<String>,
+    },
+    Stop {
+        block: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -49,6 +60,17 @@ pub enum Reply {
     Deleted(String),
     Status(Status),
     Started(Running),
+    /// Nothing was done yet: the same request works after the wait.
+    Wait {
+        name: String,
+        seconds: i64,
+    },
+    OnBreak {
+        name: String,
+        until: When,
+    },
+    BreakEnded(String),
+    Stopped(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -74,6 +96,16 @@ pub enum Refusal {
     },
     BadLevel,
     BadLength,
+    BadBreak,
+    NothingRuns,
+    NoSuchBlock(String),
+    /// More than one block can be meant.
+    WhichBlock(Vec<(BlockId, String)>),
+    NoBreak(String),
+    Locked {
+        name: String,
+        until: When,
+    },
     /// The change couldn't be written to the disk.
     NotSaved,
 }
@@ -104,6 +136,28 @@ impl fmt::Display for Refusal {
             Self::BadLength => {
                 f.write_str("The length is 5 minutes to 24 hours, such as 25m, 2h or 1h30m.")
             }
+            Self::BadBreak => f.write_str("A break is 5, 10, 15, 20, 25 or 30 minutes."),
+            Self::NothingRuns => f.write_str(
+                "No block is running. Start one with: embargo start <LIST> <LENGTH> <LEVEL>",
+            ),
+            Self::NoSuchBlock(text) => write!(
+                f,
+                "No running block \"{text}\". See them with: embargo status"
+            ),
+            Self::WhichBlock(blocks) => {
+                f.write_str("More than one block is running. Add the number of one:")?;
+                for (n, (id, name)) in blocks.iter().enumerate() {
+                    let comma = if n == 0 { "" } else { "," };
+                    write!(f, "{comma} {id} for {name}")?;
+                }
+                f.write_str(".")
+            }
+            Self::NoBreak(name) => write!(f, "{name} isn't on a break."),
+            Self::Locked { name, until } => write!(
+                f,
+                "{name} is Locked until {until}. Only the emergency pass ends it, \
+                 and that is only in the Embargo app."
+            ),
             Self::NotSaved => f.write_str("Embargo couldn't save, so nothing changed."),
         }
     }

@@ -28,6 +28,16 @@ enum Command {
         /// easy, hard or locked
         level: String,
     },
+    /// Open what a block holds for 5 to 30 minutes
+    Break {
+        minutes: u32,
+        /// Its name or number. Needed when more than one block runs
+        block: Option<String>,
+    },
+    /// End a break early
+    EndBreak { block: Option<String> },
+    /// Stop a block
+    Stop { block: Option<String> },
     /// The lists of apps and sites that blocks use
     #[command(flatten_help = true)]
     List {
@@ -81,6 +91,9 @@ impl From<Command> for Request {
                 length,
                 level,
             },
+            Command::Break { minutes, block } => Self::Break { minutes, block },
+            Command::EndBreak { block } => Self::EndBreak { block },
+            Command::Stop { block } => Self::Stop { block },
             Command::List { command } => command.into(),
         }
     }
