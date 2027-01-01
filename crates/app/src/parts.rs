@@ -651,7 +651,8 @@ pub fn slider<S: 'static>(
         .hover_scale(1.1)
         .box_shadow(look::cast(3.0, 8.0, Color::BLACK.alpha(0.35)))
         .box_shadow(look::edge(4.5, white.alpha(0.35)))
-        .box_shadow(look::edge(3.5, tone.ramp.0));
+        .box_shadow(look::edge(3.5, tone.ramp.0))
+        .focus_ring(3.0, 3.5, white);
     let bar = || el().h(14.0).radius(7.0);
     let track = el()
         .key("length")
@@ -660,6 +661,7 @@ pub fn slider<S: 'static>(
         .range_value(minutes.into(), SHORTEST.into(), LONGEST.into())
         .range_step(STEP.into())
         .a11y_value(format!("{minutes} minutes"))
+        .no_focus_ring()
         .on_drag(move |state: &mut S, drag: &mut Drag, tx: &mut Tx| {
             let part = (drag.x - BEFORE) / (drag.w - BEFORE - AFTER);
             let steps = part.clamp(0.0, 1.0) * f32::from((LONGEST - SHORTEST) / STEP);
