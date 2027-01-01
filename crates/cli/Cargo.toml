@@ -14,6 +14,9 @@ path = "src/main.rs"
 clap = { version = "4.6.10", features = ["derive"] }
 embargo-core.workspace = true
 embargo-engine.workspace = true
+rmcp = { version = "3.17.1", default-features = false, features = ["macros", "server", "transport-io"] }
+serde.workspace = true
+tokio = { version = "1.55.1", features = ["macros", "rt"] }
 
 [lints.rust]
 unsafe_code = "forbid"
