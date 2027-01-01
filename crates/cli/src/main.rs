@@ -229,7 +229,7 @@ fn main() -> ExitCode {
             println!("{}", print::text(&reply));
             return ExitCode::SUCCESS;
         }
-        Ok(Err(refusal)) => refusal.to_string(),
+        Ok(Err(refusal)) => print::refusal(&refusal),
         Err(problem) => problem,
     };
     eprintln!("{problem}");

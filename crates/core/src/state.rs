@@ -861,14 +861,23 @@ mod tests {
             ),
             (new_list("Work", &["Embargo"], &[]), cant_block("Embargo")),
             (change_social(&[], &["youtube.com"]), Refusal::NoItems),
-            (start("Social", "4m", "easy"), Refusal::BadLength),
-            (start("Social", "1441m", "easy"), Refusal::BadLength),
-            (take_break(4, "Social"), Refusal::BadBreak),
-            (take_break(7, "Social"), Refusal::BadBreak),
-            (take_break(35, "Social"), Refusal::BadBreak),
+            (
+                start("Social", "4m", "easy"),
+                Refusal::BadLength("4m".into()),
+            ),
+            (
+                start("Social", "1441m", "easy"),
+                Refusal::BadLength("1441m".into()),
+            ),
+            (take_break(4, "Social"), Refusal::BadBreak(4)),
+            (take_break(7, "Social"), Refusal::BadBreak(7)),
+            (take_break(35, "Social"), Refusal::BadBreak(35)),
             (work(" ", "tue", "17:00"), Refusal::NoName),
             (work("Run", "", "17:00"), Refusal::NoDay),
-            (work("Run", "tue", "09:00"), Refusal::SameTime),
+            (
+                work("Run", "tue", "09:00"),
+                Refusal::SameTime("09:00".parse().unwrap()),
+            ),
             (
                 Request::DeleteList {
                     list: "Social".into(),

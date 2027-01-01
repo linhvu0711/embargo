@@ -29,11 +29,23 @@ pub fn text(reply: &Reply) -> String {
     }
 }
 
+/// With the command that helps, when there is one.
+pub fn refusal(refusal: &Refusal) -> String {
+    let hint = match refusal {
+        Refusal::NoSuchList(_) => " See them with: embargo list show",
+        Refusal::NoSuchScheduled(_) => " See them with: embargo scheduled show",
+        Refusal::NothingRuns => " Start one with: embargo start <LIST> <LENGTH> <LEVEL>",
+        Refusal::NoSuchBlock(_) => " See them with: embargo status",
+        _ => "",
+    };
+    format!("{refusal}{hint}")
+}
+
 fn status(status: &Status) -> String {
     let empty = status
         .running
         .is_empty()
-        .then(|| Refusal::NothingRuns.to_string());
+        .then(|| refusal(&Refusal::NothingRuns));
     let next = status.next.as_ref().map(|next| {
         let at = if next.starts.days_ahead == 0 {
             "at "
