@@ -7,9 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::block::{Answer, Block, BreakLength, Source, Wish};
 use crate::list::{never_blocked, same};
+use crate::scheduled::{ScheduledBlock, ScheduledId};
 use crate::{
-    App, BlockId, Held, Length, Level, List, ListId, Mac, Refusal, Reply, Request, Running, Site,
-    Status, Timestamp, When,
+    App, BlockId, Days, Held, Hours, Length, Level, List, ListId, Mac, Next, Refusal, Reply,
+    Request, Running, Scheduled, Site, Status, Timestamp, When,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -24,12 +25,22 @@ struct Setup {
     /// Every ID comes from this one counter, so none is used twice.
     last_id: u64,
     lists: Vec<List>,
+    scheduled: Vec<ScheduledBlock>,
 }
 
 /// What is true on this Mac alone.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Here {
     blocks: Vec<Block>,
+    stopped: Vec<Stopped>,
+}
+
+/// A scheduled block that the person stopped. It doesn't start again before
+/// these hours are over.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Stopped {
+    id: ScheduledId,
+    until: Timestamp,
 }
 
 impl State {
@@ -49,10 +60,31 @@ impl State {
 
     /// Does what time alone brings. Called often, and it catches up after
     /// any gap.
-    pub fn tick(&mut self, now: Timestamp, _mac: &dyn Mac) {
+    pub fn tick(&mut self, now: Timestamp, mac: &dyn Mac) {
         self.here.blocks.retain(|block| now < block.ends);
         for block in &mut self.here.blocks {
             block.tick(now);
+        }
+        self.here.stopped.retain(|stopped| now < stopped.until);
+        self.start_due(now, mac);
+    }
+
+    /// Starts each scheduled block that is in its hours.
+    fn start_due(&mut self, now: Timestamp, mac: &dyn Mac) {
+        for scheduled in &self.setup.scheduled {
+            let id = scheduled.id;
+            let runs = self.here.blocks.iter().any(|block| block.is_from(id));
+            let stopped = self.here.stopped.iter().any(|stopped| stopped.id == id);
+            if runs || stopped {
+                continue;
+            }
+            if let Some(ends) = scheduled.ends(now, mac) {
+                self.setup.last_id += 1;
+                let number = BlockId(self.setup.last_id);
+                self.here
+                    .blocks
+                    .push(Block::new(number, Source::Scheduled(id), ends));
+            }
         }
     }
 
@@ -76,10 +108,16 @@ impl State {
     /// Whether everything that a block names is there. Only a file that
     /// Embargo didn't write can fail this.
     pub fn is_sound(&self) -> bool {
-        self.here.blocks.iter().all(|block| {
-            let Source::Instant { list, .. } = block.of;
-            self.setup.lists.iter().any(|one| one.id == list)
-        })
+        let has_list = |id| self.setup.lists.iter().any(|list| list.id == id);
+        let has_scheduled = |id| self.setup.scheduled.iter().any(|block| block.id == id);
+        self.setup
+            .scheduled
+            .iter()
+            .all(|scheduled| has_list(scheduled.list))
+            && self.here.blocks.iter().all(|block| match block.of {
+                Source::Instant { list, .. } => has_list(list),
+                Source::Scheduled(id) => has_scheduled(id),
+            })
     }
 
     fn carry_out(
@@ -135,6 +173,14 @@ impl State {
             }
             Request::DeleteList { list } => {
                 let List { id, name, .. } = self.setup.list(&list)?.clone();
+                let users = self.setup.scheduled.iter();
+                let by: Vec<String> = users
+                    .filter(|scheduled| scheduled.list == id)
+                    .map(|scheduled| scheduled.name.clone())
+                    .collect();
+                if !by.is_empty() {
+                    return Err(Refusal::ListInUse { list: name, by });
+                }
                 let setup = &self.setup;
                 self.here
                     .blocks
@@ -149,6 +195,7 @@ impl State {
                     .iter()
                     .map(|block| self.setup.show(block, now, mac))
                     .collect(),
+                next: self.next(now, mac),
             })),
             Request::Start {
                 list,
@@ -193,8 +240,84 @@ impl State {
                     return Ok(wait);
                 }
                 let name = self.name_at(place);
-                self.here.blocks.remove(place);
+                self.end_early(place);
                 Ok(Reply::Stopped(name))
+            }
+            Request::ScheduledBlocks => Ok(Reply::ScheduledBlocks(
+                self.setup
+                    .scheduled
+                    .iter()
+                    .map(|scheduled| self.setup.show_scheduled(scheduled))
+                    .collect(),
+            )),
+            Request::ShowScheduled { block } => {
+                let scheduled = self.setup.scheduled(&block)?;
+                Ok(Reply::ScheduledBlock(self.setup.show_scheduled(scheduled)))
+            }
+            Request::NewScheduled {
+                name,
+                list,
+                days,
+                start,
+                end,
+                level,
+            } => {
+                let scheduled = ScheduledBlock {
+                    id: ScheduledId(self.setup.new_id()),
+                    name,
+                    list: self.setup.list(&list)?.id,
+                    days: days.as_deref().unwrap_or_default().parse()?,
+                    hours: Hours::new(start.parse()?, end.parse()?)?,
+                    level: level.parse()?,
+                    on: true,
+                };
+                self.put_scheduled(scheduled, now, mac)
+            }
+            Request::ChangeScheduled {
+                block,
+                name,
+                list,
+                days,
+                start,
+                end,
+                level,
+            } => {
+                let mut scheduled = self.setup.scheduled(&block)?.clone();
+                if let Some(name) = name {
+                    scheduled.name = name;
+                }
+                if let Some(list) = list {
+                    scheduled.list = self.setup.list(&list)?.id;
+                }
+                if let Some(days) = days {
+                    scheduled.days = days.parse::<Days>()?;
+                }
+                let Hours {
+                    start: from,
+                    end: to,
+                } = scheduled.hours;
+                scheduled.hours = Hours::new(
+                    start.map_or(Ok(from), |start| start.parse())?,
+                    end.map_or(Ok(to), |end| end.parse())?,
+                )?;
+                if let Some(level) = level {
+                    scheduled.level = level.parse()?;
+                }
+                self.put_scheduled(scheduled, now, mac)
+            }
+            Request::SwitchScheduled { block, on } => {
+                let mut scheduled = self.setup.scheduled(&block)?.clone();
+                scheduled.on = on;
+                // Switching it on also takes back an early stop.
+                self.here.stopped.retain(|one| one.id != scheduled.id);
+                self.put_scheduled(scheduled, now, mac)
+            }
+            Request::DeleteScheduled { block } => {
+                let ScheduledBlock { id, name, .. } = self.setup.scheduled(&block)?.clone();
+                self.setup.scheduled.retain(|one| one.id != id);
+                self.here.blocks.retain(|block| !block.is_from(id));
+                self.here.stopped.retain(|one| one.id != id);
+                Ok(Reply::Deleted(name))
             }
         }
     }
@@ -215,7 +338,7 @@ impl State {
                 .collect()
         };
         let mut meant =
-            places(&|block| text.is_none_or(|text| same(&self.setup.list_of(block).name, text)));
+            places(&|block| text.is_none_or(|text| same(self.setup.name_of(block), text)));
         if meant.is_empty() {
             let number = text.and_then(|text| text.parse::<u64>().ok());
             meant = places(&|block| number == Some(block.id.0));
@@ -233,7 +356,78 @@ impl State {
     }
 
     fn name_at(&self, place: usize) -> String {
-        self.setup.list_of(&self.here.blocks[place]).name.clone()
+        self.setup.name_of(&self.here.blocks[place]).into()
+    }
+
+    fn end_early(&mut self, place: usize) {
+        let block = self.here.blocks.remove(place);
+        if let Source::Scheduled(id) = block.of {
+            self.here.stopped.push(Stopped {
+                id,
+                until: block.ends,
+            });
+        }
+    }
+
+    /// New and changed scheduled blocks all come in here.
+    fn put_scheduled(
+        &mut self,
+        mut scheduled: ScheduledBlock,
+        now: Timestamp,
+        mac: &dyn Mac,
+    ) -> Result<Reply, Refusal> {
+        let id = scheduled.id;
+        scheduled.name = check_name(
+            &scheduled.name,
+            self.setup
+                .scheduled
+                .iter()
+                .filter(|other| other.id != id)
+                .map(|other| &other.name),
+        )?;
+        let shown = self.setup.show_scheduled(&scheduled);
+        // A block that runs, or that was stopped, goes on to the new end.
+        match scheduled.ends(now, mac) {
+            Some(ends) => {
+                for block in &mut self.here.blocks {
+                    if block.is_from(id) {
+                        block.ends = ends;
+                    }
+                }
+                for stopped in &mut self.here.stopped {
+                    if stopped.id == id {
+                        stopped.until = ends;
+                    }
+                }
+            }
+            None => {
+                self.here.blocks.retain(|block| !block.is_from(id));
+                self.here.stopped.retain(|stopped| stopped.id != id);
+            }
+        }
+        match self.setup.scheduled.iter_mut().find(|one| one.id == id) {
+            Some(old) => *old = scheduled,
+            None => self.setup.scheduled.push(scheduled),
+        }
+        self.start_due(now, mac);
+        Ok(Reply::ScheduledBlock(shown))
+    }
+
+    fn next(&self, now: Timestamp, mac: &dyn Mac) -> Option<Next> {
+        let waits = |one: &&ScheduledBlock| {
+            one.on && !self.here.blocks.iter().any(|block| block.is_from(one.id))
+        };
+        let (starts, name) = self
+            .setup
+            .scheduled
+            .iter()
+            .filter(waits)
+            .filter_map(|one| Some((one.hours.next(&one.days, now, mac)?, &one.name)))
+            .min_by_key(|(starts, _)| *starts)?;
+        Some(Next {
+            name: name.clone(),
+            starts: When::new(starts, now, mac),
+        })
     }
 
     /// The reply when the person has to wait first.
@@ -288,22 +482,55 @@ impl Setup {
     }
 
     fn list_of(&self, block: &Block) -> &List {
-        let Source::Instant { list, .. } = block.of;
-        self.lists
-            .iter()
-            .find(|one| one.id == list)
-            .expect("a list goes only together with its blocks")
+        self.list_by_id(match block.of {
+            Source::Instant { list, .. } => list,
+            Source::Scheduled(id) => self.scheduled_by_id(id).list,
+        })
     }
 
     fn level_of(&self, block: &Block) -> Level {
-        let Source::Instant { level, .. } = block.of;
-        level
+        match block.of {
+            Source::Instant { level, .. } => level,
+            Source::Scheduled(id) => self.scheduled_by_id(id).level,
+        }
+    }
+
+    fn name_of(&self, block: &Block) -> &str {
+        match block.of {
+            Source::Instant { list, .. } => &self.list_by_id(list).name,
+            Source::Scheduled(id) => &self.scheduled_by_id(id).name,
+        }
+    }
+
+    fn list_by_id(&self, id: ListId) -> &List {
+        self.lists
+            .iter()
+            .find(|list| list.id == id)
+            .expect("a list goes only after all that use it")
+    }
+
+    fn scheduled_by_id(&self, id: ScheduledId) -> &ScheduledBlock {
+        self.scheduled
+            .iter()
+            .find(|scheduled| scheduled.id == id)
+            .expect("a scheduled block goes together with its running one")
+    }
+
+    fn show_scheduled(&self, scheduled: &ScheduledBlock) -> Scheduled {
+        Scheduled {
+            name: scheduled.name.clone(),
+            list: self.list_by_id(scheduled.list).name.clone(),
+            days: scheduled.days.clone(),
+            hours: scheduled.hours,
+            level: scheduled.level,
+            on: scheduled.on,
+        }
     }
 
     fn show(&self, block: &Block, now: Timestamp, mac: &dyn Mac) -> Running {
         Running {
             id: block.id,
-            name: self.list_of(block).name.clone(),
+            name: self.name_of(block).into(),
             level: self.level_of(block),
             seconds_left: block.ends.0 - now.0,
             until: When::new(block.ends, now, mac),
@@ -315,6 +542,12 @@ impl Setup {
     fn list(&self, text: &str) -> Result<&List, Refusal> {
         find(&self.lists, text, |list| &list.name, |list| list.id.0)
             .ok_or_else(|| Refusal::NoSuchList(text.into()))
+    }
+
+    /// By its name in any case, else by its ID.
+    fn scheduled(&self, text: &str) -> Result<&ScheduledBlock, Refusal> {
+        find(&self.scheduled, text, |one| &one.name, |one| one.id.0)
+            .ok_or_else(|| Refusal::NoSuchScheduled(text.into()))
     }
 }
 
@@ -447,12 +680,53 @@ mod tests {
         }
     }
 
+    fn new_scheduled(
+        name: &str,
+        days: Option<&str>,
+        start: &str,
+        end: &str,
+        level: &str,
+    ) -> Request {
+        Request::NewScheduled {
+            name: name.into(),
+            list: "Social".into(),
+            days: days.map(Into::into),
+            start: start.into(),
+            end: end.into(),
+            level: level.into(),
+        }
+    }
+
+    fn switch(block: &str, on: bool) -> Request {
+        Request::SwitchScheduled {
+            block: block.into(),
+            on,
+        }
+    }
+
+    fn status(state: &mut State, now: Timestamp) -> Status {
+        match state.answer(Request::Status, now, &TestMac) {
+            Ok(Reply::Status(status)) => status,
+            other => panic!("{other:?} is no status"),
+        }
+    }
+
     #[test]
     fn refuses_what_cant_work_and_changes_nothing() {
         // Given
         let mut state = State::default();
         let social = new_list("Social", &[], &["youtube.com"]);
-        for request in [social, start("Social", "1h", "easy")] {
+        let work = |name: &str, days: &str, end: &str| {
+            let days = Some(days).filter(|days| !days.is_empty());
+            new_scheduled(name, days, "09:00", end, "easy")
+        };
+        for request in [
+            social,
+            start("Social", "1h", "easy"),
+            work("Work", "tue", "17:00"),
+            work("Gym", "tue", "17:00"),
+            switch("Gym", false),
+        ] {
             state.answer(request, at(0, 9, 0), &TestMac).unwrap();
         }
         let cant_block = |name: &str| Refusal::CantBlock(name.into());
@@ -497,6 +771,18 @@ mod tests {
             (take_break(4, "Social"), Refusal::BadBreak),
             (take_break(7, "Social"), Refusal::BadBreak),
             (take_break(35, "Social"), Refusal::BadBreak),
+            (work(" ", "tue", "17:00"), Refusal::NoName),
+            (work("Run", "", "17:00"), Refusal::NoDay),
+            (work("Run", "tue", "09:00"), Refusal::SameTime),
+            (
+                Request::DeleteList {
+                    list: "Social".into(),
+                },
+                Refusal::ListInUse {
+                    list: "Social".into(),
+                    by: vec!["Work".into(), "Gym".into()],
+                },
+            ),
         ];
         for (request, expected) in table {
             let before = state.clone();
@@ -633,6 +919,90 @@ mod tests {
                 let is_open = state.held() == Held::default();
                 assert_eq!((waited, is_open), (*wait, *open), "{ask:?} at {seconds} s");
             }
+        }
+    }
+
+    #[test]
+    fn runs_a_scheduled_block_in_its_hours() {
+        // Given
+        let day = ("mon", "09:00", "17:00");
+        let night = ("sat", "22:00", "07:00");
+        let short = ("sat", "22:00", "01:30");
+        let table = [
+            (day, at(0, 8, 59), None),
+            (day, at(0, 9, 0), Some(at(0, 17, 0))),
+            (day, at(0, 16, 59), Some(at(0, 17, 0))),
+            (day, at(0, 17, 0), None),
+            (day, at(1, 12, 0), None),
+            // The clocks go forward in this night.
+            (night, at(5, 22, 0), Some(at(6, 7, 0))),
+            (night, at(6, 6, 59), Some(at(6, 7, 0))),
+            (night, at(6, 7, 0), None),
+            (short, at(6, 1, 29), Some(at(6, 1, 30))),
+        ];
+        let change = |days: Option<&str>, start: Option<&str>| Request::ChangeScheduled {
+            block: "Work".into(),
+            name: None,
+            list: None,
+            days: days.map(Into::into),
+            start: start.map(Into::into),
+            end: None,
+            level: None,
+        };
+        for ((days, start, end), now, ends) in table {
+            let made = |days, start| new_scheduled("Work", Some(days), start, end, "easy");
+            let ways = [
+                vec![made(days, start)],
+                vec![
+                    made(days, start),
+                    switch("Work", false),
+                    switch("Work", true),
+                ],
+                vec![made("wed", start), change(Some(days), None)],
+                vec![made(days, "08:00"), change(None, Some(start))],
+            ];
+            for way in ways {
+                let mut state = State::default();
+                let social = new_list("Social", &["Slack"], &[]);
+                state.answer(social, now, &TestMac).unwrap();
+                // When
+                for request in way.clone() {
+                    state.answer(request, now, &TestMac).unwrap();
+                }
+                // Then
+                let running = status(&mut state, now).running;
+                let until = running.first().map(|block| block.until.at);
+                assert_eq!(until, ends, "{now:?} after {way:?}");
+                state.answer(switch("Work", false), now, &TestMac).unwrap();
+                let off = status(&mut state, now);
+                assert_eq!((off.running, off.next), (vec![], None), "{now:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn comes_back_at_its_next_time_after_an_early_stop() {
+        // Given
+        let mut state = State::default();
+        for (now, request) in [
+            (at(0, 9, 0), new_list("Social", &["Slack"], &[])),
+            (
+                at(0, 9, 0),
+                new_scheduled("Work", Some("every-day"), "09:00", "17:00", "easy"),
+            ),
+            (at(0, 10, 0), Request::Stop { block: None }),
+        ] {
+            state.answer(request, now, &TestMac).unwrap();
+        }
+        for (now, runs) in [
+            (at(0, 10, 1), false),
+            (at(0, 16, 59), false),
+            (at(1, 9, 0), true),
+        ] {
+            // When
+            state.tick(now, &TestMac);
+            // Then
+            assert_eq!(state.held() != Held::default(), runs, "{now:?}");
         }
     }
 }

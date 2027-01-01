@@ -1,13 +1,13 @@
 //! The words each answer is printed in.
 
-use embargo_core::{List, Refusal, Reply, Running, Status};
+use embargo_core::{List, Refusal, Reply, Running, Scheduled, Status};
 
 pub fn text(reply: &Reply) -> String {
     match reply {
         Reply::Lists(lists) if lists.is_empty() => {
             "No lists yet. Make one with: embargo list new <NAME> --app <APP> --site <SITE>".into()
         }
-        Reply::Lists(lists) => lists.iter().map(list).collect::<Vec<_>>().join("\n"),
+        Reply::Lists(lists) => lines(lists.iter().map(list)),
         Reply::List(one) => list(one),
         Reply::Deleted(name) => format!("Deleted {name}."),
         Reply::Status(all) => status(all),
@@ -19,19 +19,52 @@ pub fn text(reply: &Reply) -> String {
         Reply::OnBreak { name, until } => format!("{name} is on a break until {until}."),
         Reply::BreakEnded(name) => format!("The break is over. {name} blocks again."),
         Reply::Stopped(name) => format!("Stopped {name}."),
+        Reply::ScheduledBlocks(blocks) if blocks.is_empty() => {
+            "No scheduled blocks yet. Make one with: embargo scheduled new <NAME> --list <LIST> \
+             --days <DAYS> --start <TIME> --end <TIME> --level <LEVEL>"
+                .into()
+        }
+        Reply::ScheduledBlocks(blocks) => lines(blocks.iter().map(scheduled)),
+        Reply::ScheduledBlock(block) => scheduled(block),
     }
 }
 
 fn status(status: &Status) -> String {
-    if status.running.is_empty() {
-        return Refusal::NothingRuns.to_string();
-    }
-    status
+    let empty = status
         .running
-        .iter()
-        .map(running)
-        .collect::<Vec<_>>()
-        .join("\n")
+        .is_empty()
+        .then(|| Refusal::NothingRuns.to_string());
+    let next = status.next.as_ref().map(|next| {
+        let at = if next.starts.days_ahead == 0 {
+            "at "
+        } else {
+            ""
+        };
+        format!("Next: {} starts {at}{}.", next.name, next.starts)
+    });
+    lines(
+        empty
+            .into_iter()
+            .chain(status.running.iter().map(running))
+            .chain(next),
+    )
+}
+
+fn lines(lines: impl Iterator<Item = String>) -> String {
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+fn scheduled(block: &Scheduled) -> String {
+    format!(
+        "{}: {} {} from {} to {}, {}{}.",
+        block.name,
+        block.list,
+        block.days,
+        block.hours.start,
+        block.hours.end,
+        block.level,
+        if block.on { "" } else { ", off" }
+    )
 }
 
 fn running(block: &Running) -> String {

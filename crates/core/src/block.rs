@@ -6,6 +6,7 @@ use core::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::scheduled::ScheduledId;
 use crate::{ListId, Refusal, Timestamp, When};
 
 /// Shown by `embargo status`, for two blocks that share a name.
@@ -137,6 +138,10 @@ pub(crate) struct Block {
 }
 
 impl Block {
+    pub(crate) fn is_from(&self, scheduled: ScheduledId) -> bool {
+        self.of == Source::Scheduled(scheduled)
+    }
+
     pub(crate) fn new(id: BlockId, of: Source, ends: Timestamp) -> Self {
         Self {
             id,
@@ -185,12 +190,13 @@ impl Block {
     }
 }
 
-/// What a block was made from. It names its list and never copies it, so a
-/// change to the list counts at once.
+/// What a block was made from. It names its list or its scheduled block and
+/// never copies them, so a change to either counts at once.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Source {
     Instant { list: ListId, level: Level },
+    Scheduled(ScheduledId),
 }
 
 /// A running block as the person sees it.

@@ -44,6 +44,12 @@ enum Command {
         #[command(subcommand)]
         command: ListCommand,
     },
+    /// The blocks that start and end by themselves
+    #[command(flatten_help = true)]
+    Scheduled {
+        #[command(subcommand)]
+        command: ScheduledCommand,
+    },
 }
 
 #[derive(Subcommand)]
@@ -78,6 +84,52 @@ enum ListCommand {
     Delete { list: String },
 }
 
+#[derive(Subcommand)]
+enum ScheduledCommand {
+    /// Show one scheduled block, or all of them
+    Show { name: Option<String> },
+    /// Schedule a block
+    New {
+        name: String,
+        #[arg(long)]
+        list: String,
+        /// weekdays, weekends, every-day, or days such as mon,wed,fri
+        #[arg(long)]
+        days: Option<String>,
+        /// A time such as 09:30
+        #[arg(long, value_name = "TIME")]
+        start: String,
+        /// On the next day when it is earlier than the start
+        #[arg(long, value_name = "TIME")]
+        end: String,
+        /// easy, hard or locked
+        #[arg(long)]
+        level: String,
+    },
+    /// Change a scheduled block
+    Change {
+        block: String,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        list: Option<String>,
+        #[arg(long)]
+        days: Option<String>,
+        #[arg(long, value_name = "TIME")]
+        start: Option<String>,
+        #[arg(long, value_name = "TIME")]
+        end: Option<String>,
+        #[arg(long)]
+        level: Option<String>,
+    },
+    /// Switch a scheduled block on
+    On { block: String },
+    /// Switch a scheduled block off
+    Off { block: String },
+    /// Delete a scheduled block
+    Delete { block: String },
+}
+
 impl From<Command> for Request {
     fn from(command: Command) -> Self {
         match command {
@@ -95,6 +147,7 @@ impl From<Command> for Request {
             Command::EndBreak { block } => Self::EndBreak { block },
             Command::Stop { block } => Self::Stop { block },
             Command::List { command } => command.into(),
+            Command::Scheduled { command } => command.into(),
         }
     }
 }
@@ -121,6 +174,50 @@ impl From<ListCommand> for Request {
                 remove_sites,
             },
             ListCommand::Delete { list } => Self::DeleteList { list },
+        }
+    }
+}
+
+impl From<ScheduledCommand> for Request {
+    fn from(command: ScheduledCommand) -> Self {
+        match command {
+            ScheduledCommand::Show { name: None } => Self::ScheduledBlocks,
+            ScheduledCommand::Show { name: Some(block) } => Self::ShowScheduled { block },
+            ScheduledCommand::New {
+                name,
+                list,
+                days,
+                start,
+                end,
+                level,
+            } => Self::NewScheduled {
+                name,
+                list,
+                days,
+                start,
+                end,
+                level,
+            },
+            ScheduledCommand::Change {
+                block,
+                name,
+                list,
+                days,
+                start,
+                end,
+                level,
+            } => Self::ChangeScheduled {
+                block,
+                name,
+                list,
+                days,
+                start,
+                end,
+                level,
+            },
+            ScheduledCommand::On { block } => Self::SwitchScheduled { block, on: true },
+            ScheduledCommand::Off { block } => Self::SwitchScheduled { block, on: false },
+            ScheduledCommand::Delete { block } => Self::DeleteScheduled { block },
         }
     }
 }

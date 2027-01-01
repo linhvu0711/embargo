@@ -9,7 +9,7 @@ use core::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BlockId, List, Running, When};
+use crate::{BlockId, List, Running, Scheduled, When};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Request {
@@ -50,6 +50,34 @@ pub enum Request {
     Stop {
         block: Option<String>,
     },
+    ScheduledBlocks,
+    ShowScheduled {
+        block: String,
+    },
+    NewScheduled {
+        name: String,
+        list: String,
+        days: Option<String>,
+        start: String,
+        end: String,
+        level: String,
+    },
+    ChangeScheduled {
+        block: String,
+        name: Option<String>,
+        list: Option<String>,
+        days: Option<String>,
+        start: Option<String>,
+        end: Option<String>,
+        level: Option<String>,
+    },
+    SwitchScheduled {
+        block: String,
+        on: bool,
+    },
+    DeleteScheduled {
+        block: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -71,11 +99,21 @@ pub enum Reply {
     },
     BreakEnded(String),
     Stopped(String),
+    ScheduledBlocks(Vec<Scheduled>),
+    ScheduledBlock(Scheduled),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Status {
     pub running: Vec<Running>,
+    pub next: Option<Next>,
+}
+
+/// The scheduled block that starts next.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Next {
+    pub name: String,
+    pub starts: When,
 }
 
 /// Why nothing was done. Shown to the person as one line that says what to
@@ -94,6 +132,15 @@ pub enum Refusal {
         item: String,
         list: String,
     },
+    ListInUse {
+        list: String,
+        by: Vec<String>,
+    },
+    NoSuchScheduled(String),
+    NoDay,
+    BadDays,
+    BadTime,
+    SameTime,
     BadLevel,
     BadLength,
     BadBreak,
@@ -132,6 +179,27 @@ impl fmt::Display for Refusal {
             Self::NoSuchList(text) => {
                 write!(f, "No list \"{text}\". See them with: embargo list show")
             }
+            Self::ListInUse { list, by } => {
+                let (uses, them) = match by.len() {
+                    1 => ("uses", "it"),
+                    _ => ("use", "them"),
+                };
+                write!(
+                    f,
+                    "{} {uses} {list}. Give {them} another list or delete {them} first.",
+                    by.join(" and ")
+                )
+            }
+            Self::NoSuchScheduled(text) => write!(
+                f,
+                "No scheduled block \"{text}\". See them with: embargo scheduled show"
+            ),
+            Self::NoDay => f.write_str("Pick at least one day."),
+            Self::BadDays => {
+                f.write_str("The days are weekdays, weekends, every-day, or such as mon,wed,fri.")
+            }
+            Self::BadTime => f.write_str("Type a time like 09:30."),
+            Self::SameTime => f.write_str("Start and end are the same time."),
             Self::BadLevel => f.write_str("The level is easy, hard or locked."),
             Self::BadLength => {
                 f.write_str("The length is 5 minutes to 24 hours, such as 25m, 2h or 1h30m.")
