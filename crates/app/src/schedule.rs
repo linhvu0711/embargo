@@ -373,7 +373,7 @@ impl BlockForm {
         if start == end {
             return Err("");
         }
-        Ok(Scheduled {
+        let block = Scheduled {
             id: self.id,
             name: name.into(),
             list,
@@ -382,7 +382,13 @@ impl BlockForm {
             end,
             level: self.level,
             on: data.scheduled(self.id).is_none_or(|block| block.on),
-        })
+        };
+        // While it runs on Hard or Locked, its end can only move later.
+        let sooner = |run: &Running| block.span(run.start.day()).until < run.end;
+        if data.holder(self.id).is_some_and(sooner) {
+            return Err("");
+        }
+        Ok(block)
     }
 }
 
