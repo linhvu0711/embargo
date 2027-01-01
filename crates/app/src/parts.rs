@@ -387,10 +387,14 @@ pub fn short_field(look: &Look, typed: &TextEdit, name: &str) -> El {
 /// A field with a red line in it when a person has to change what it holds.
 pub fn red_when(wrong: bool, look: &Look, field: El) -> El {
     if wrong {
-        field.box_shadow(Shadow {
+        let line = Shadow {
             inset: true,
             ..look::edge(2.0, look.red)
-        })
+        };
+        // The line that shows where the person types is red too.
+        field
+            .box_shadow(line)
+            .focus_within_ring(2.0, -2.0, look.red)
     } else {
         field
     }
