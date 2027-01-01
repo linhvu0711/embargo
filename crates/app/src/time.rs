@@ -6,6 +6,16 @@ use std::ops::{Add, Sub};
 const MINUTE: i64 = 60;
 const DAY: i64 = 24 * 60 * MINUTE;
 
+const WEEKDAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+
 const MONTHS: [&str; 12] = [
     "January",
     "February",
@@ -45,6 +55,15 @@ impl Moment {
         self.0.div_euclid(DAY)
     }
 
+    /// "today", "tomorrow" or "Friday"
+    pub fn day_word(self, now: Self) -> &'static str {
+        match self.day() - now.day() {
+            0 => "today",
+            1 => "tomorrow",
+            _ => WEEKDAYS[weekday(self.day())],
+        }
+    }
+
     /// "14:36"
     pub fn clock(self) -> String {
         TimeOfDay((self.0.rem_euclid(DAY) / MINUTE) as u16).to_string()
@@ -76,6 +95,37 @@ impl Sub for Moment {
     /// The seconds from `earlier` on.
     fn sub(self, earlier: Self) -> i64 {
         self.0 - earlier.0
+    }
+}
+
+/// Of a day counted from the start of 1970, a Thursday. Monday is 0.
+pub fn weekday(day: i64) -> usize {
+    (day + 3).rem_euclid(7) as usize
+}
+
+/// "Every day", "Weekdays" or "Mon, Wed, Fri". Nothing for no day.
+pub fn days_word(days: [bool; 7]) -> String {
+    match days {
+        [true, true, true, true, true, true, true] => "Every day".into(),
+        [true, true, true, true, true, false, false] => "Weekdays".into(),
+        [false, false, false, false, false, true, true] => "Weekends".into(),
+        _ => {
+            let names = WEEKDAYS.iter().zip(days);
+            let names: Vec<_> = names
+                .filter(|(_, on)| *on)
+                .map(|(day, _)| &day[..3])
+                .collect();
+            names.join(", ")
+        }
+    }
+}
+
+/// "25 min" or "2 h"
+pub fn length(minutes: u16) -> String {
+    if minutes < 60 {
+        format!("{minutes} min")
+    } else {
+        format!("{} h", minutes / 60)
     }
 }
 

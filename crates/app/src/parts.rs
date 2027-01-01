@@ -1,9 +1,16 @@
 //! The small parts every screen is made of. Each gives back an element, and
 //! the caller says what a press does.
 
-use rune::{Color, Cx, Drag, El, HelpLook, Icon, Tx, col, el, icon, row, text};
+use std::f32::consts::PI;
 
+use rune::{
+    Align, BackdropBlur, Color, Cx, Drag, El, HasPopup, HelpLook, Icon, ScrollSpec, Side, Tx, col,
+    el, icon, row, text,
+};
+
+use crate::icons;
 use crate::look::{self, Look, Ramp, Tone};
+use crate::model::Level;
 
 /// Seconds the pointer rests on an icon before its words show.
 const TIP_DELAY: f64 = 0.35;
@@ -42,14 +49,47 @@ pub fn segmented(look: &Look, name: &str) -> El {
 
 /// A choice that is only an icon.
 pub fn icon_segment(look: &Look, picture: &'static Icon, name: &str, on: bool) -> El {
-    icon_tip(segment(look, on), name).w(42.0).child(
+    icon_tip(blank_segment(look, on), name).w(42.0).child(
         icon(picture, 17.0)
             .color(if on { look.text } else { look.text2 })
             .group_color(look.text),
     )
 }
 
-fn segment(look: &Look, on: bool) -> El {
+pub fn segment(look: &Look, words: &str, on: bool) -> El {
+    let color = if on { look.text } else { look.text2 };
+    blank_segment(look, on).grow(1.0).px(11.0).child(
+        text(words)
+            .font(look::font(13.0, 600.0, 20.0))
+            .color(color)
+            .group_color(look.text),
+    )
+}
+
+/// A chosen level has its own color.
+pub fn level_segment(look: &Look, level: Level, on: bool) -> El {
+    let tone = level.tone();
+    let (segment, color, hover, mark) = if on {
+        let segment =
+            blank_segment(look, on).linear_gradient(PI, Ramp(tone.ramp.0, tone.button).stops(1.0));
+        (segment, Color::WHITE, Color::WHITE, Color::WHITE)
+    } else {
+        let mark = tone.tint[usize::from(look.dark)];
+        (blank_segment(look, on), look.text2, look.text, mark)
+    };
+    segment
+        .grow(1.0)
+        .px(11.0)
+        .child(icon(level.icon(), 15.0).color(mark))
+        .child(
+            text(level.name())
+                .font(look::font(13.0, 600.0, 20.0))
+                .color(color)
+                .group_color(hover),
+        )
+}
+
+fn blank_segment(look: &Look, on: bool) -> El {
     let part = row()
         .role("radio")
         .checked(on)
@@ -123,6 +163,8 @@ pub enum Kind {
     Plain,
     /// The one most people want.
     Main,
+    /// Starts a block on this level.
+    Level(Tone),
     /// On a block card, the one most people want.
     White(Tone),
     /// On a block card.
@@ -143,6 +185,119 @@ pub fn icon_button(look: &Look, kind: Kind, picture: &'static Icon, name: &str) 
     icon_tip(button, name)
         .w(34.0)
         .child(icon(picture, 16.0).color(color))
+}
+
+/// The large button at the end of a form.
+pub fn large_button(look: &Look, kind: Kind, picture: &'static Icon, words: &str) -> El {
+    let (button, color) = face(look, kind);
+    button
+        .h(42.0)
+        .px(22.0)
+        .radius(21.0)
+        .child(icon(picture, 18.0).color(color))
+        .child(text(words).font(look::font(14.5, 600.0, 20.0)).color(color))
+}
+
+/// The button that opens a menu, with what is chosen on it.
+pub fn select(look: &Look, chosen: El, open: bool) -> El {
+    let (button, _) = face(look, Kind::Plain);
+    button
+        .has_popup(HasPopup::Listbox)
+        .expanded(open)
+        .min_w(170.0)
+        .pl(14.0)
+        .pr(12.0)
+        .justify_between()
+        .child(chosen.shrink())
+        .child(icon(&icons::DOWN, 14.0).color(look.text2))
+}
+
+/// A menu under the button with this key. It is at least this wide.
+pub fn menu(look: &Look, button: &str, width: f32) -> El {
+    look.float(col())
+        .role("listbox")
+        .anchored(button, Side::Bottom, Align::End, 5.0)
+        .focus_return(button)
+        .focus_group()
+        .min_w(width)
+        .max_h(248.0)
+        .padding(6.0)
+        .radius(15.0)
+        .fill(look.glass)
+        .backdrop_blur(BackdropBlur::new(30.0).saturate(1.5))
+        .scroll(ScrollSpec::default())
+}
+
+/// A line of a menu.
+pub fn option(look: &Look, pictures: El, words: &str, on: bool) -> El {
+    let check = icon(&icons::CHECK, 14.0)
+        .color(look.text)
+        .group_color(look.ink_text);
+    row()
+        .role("option")
+        .a11y_selected(on)
+        .hover_group()
+        .h(36.0)
+        .pl(8.0)
+        .pr(12.0)
+        .gap(9.0)
+        .items_center()
+        .radius(10.0)
+        .hover_fill(look.ink)
+        .child(el().w(14.0).children(on.then_some(check)))
+        .child(pictures)
+        .child(
+            text(words)
+                .font(look::font(13.0, 500.0, 20.0))
+                .group_color(look.ink_text)
+                .nowrap(),
+        )
+}
+
+pub fn switch(look: &Look, name: &str, on: bool) -> El {
+    el().role("switch")
+        .label(name)
+        .checked(on)
+        .size(44.0, 26.0)
+        .radius(13.0)
+        .fill(if on { look.on } else { look.off })
+        .child(
+            el().absolute(2.0, 2.0)
+                .size(22.0, 22.0)
+                .radius(11.0)
+                .fill(Color::WHITE)
+                .offset(if on { 18.0 } else { 0.0 }, 0.0)
+                .box_shadow(look::cast(1.0, 3.0, Color::BLACK.alpha(0.3))),
+        )
+}
+
+/// A few words in a small grey pill.
+pub fn tag(look: &Look, words: &str) -> El {
+    pill(look.fill).child(tag_words(words, look.text2))
+}
+
+/// The pill of a block that runs, in its color.
+pub fn running_tag(tone: &Tone, words: &str) -> El {
+    pill(tone.ramp.0)
+        .child(el().size(6.0, 6.0).radius(3.0).fill(Color::WHITE))
+        .child(tag_words(words, Color::WHITE))
+}
+
+fn pill(color: Color) -> El {
+    row()
+        .h(22.0)
+        .px(9.0)
+        .gap(5.0)
+        .items_center()
+        .radius(11.0)
+        .fill(color)
+}
+
+fn tag_words(words: &str, color: Color) -> El {
+    text(words)
+        .font(look::font(11.5, 600.0, 20.0))
+        .color(color)
+        .nowrap()
 }
 
 /// A button that does nothing now, and looks it.
@@ -171,6 +326,14 @@ fn face(look: &Look, kind: Kind) -> (El, Color) {
         Kind::Main => (
             button.fill(look.ink).hover_fill(look.ink_hover),
             look.ink_text,
+        ),
+        Kind::Level(tone) => (
+            button
+                .linear_gradient(PI, Ramp(tone.ramp.0, tone.button).stops(1.0))
+                .hover_brightness(1.07)
+                .box_shadow(look::shine(Color::WHITE.alpha(0.4)))
+                .box_shadow(look::cast(4.0, 14.0, tone.ramp.0.alpha(0.38))),
+            Color::WHITE,
         ),
         Kind::White(tone) => (
             button

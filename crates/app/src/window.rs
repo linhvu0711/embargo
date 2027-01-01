@@ -4,7 +4,7 @@ use rune::{AppSpec, Current, Cx, El, Icon, ScrollSpec, Tx, WakeKey, col, el, ico
 
 use crate::appearance::{Appearance, Saved};
 use crate::look::{self, Look};
-use crate::model::{Act, BlockId, Data, ListId};
+use crate::model::{Act, BlockId, Data, Level, List, ListId, ScheduledId};
 use crate::sample;
 use crate::{blocks, icons, lists, parts, settings};
 
@@ -47,10 +47,31 @@ impl Page {
     }
 }
 
+/// What the start card on the Blocks page would start.
+pub struct Quick {
+    /// None for the first list.
+    list: Option<ListId>,
+    pub minutes: u16,
+    pub level: Level,
+}
+
+impl Default for Quick {
+    fn default() -> Self {
+        Self {
+            list: None,
+            minutes: 60,
+            level: Level::Easy,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Window {
     pub page: Page,
     pub data: Data,
+    pub quick: Quick,
+    /// The menu of the button that picks a list is open.
+    pub list_menu: bool,
     pub(crate) appearance: Appearance,
     /// The list card under the pointer.
     pub(crate) pointed_list: Option<ListId>,
@@ -71,6 +92,27 @@ impl Window {
 
     pub(crate) fn act(&mut self, block: BlockId, act: Act) {
         sample::running::act(&mut self.data, block, act);
+    }
+
+    pub(crate) fn switch(&mut self, scheduled: ScheduledId) {
+        sample::lists::switch(&mut self.data, scheduled);
+    }
+
+    pub(crate) fn quick_list(&self) -> Option<&List> {
+        let chosen = self.quick.list.and_then(|id| self.data.list(id));
+        chosen.or(self.data.lists.first())
+    }
+
+    pub(crate) fn pick_list(&mut self, list: ListId) {
+        self.list_menu = false;
+        self.quick.list = Some(list);
+    }
+
+    pub(crate) fn start_quick(&mut self) {
+        let Quick { minutes, level, .. } = self.quick;
+        if let Some(list) = self.quick_list().map(|list| list.id) {
+            sample::running::start_block(&mut self.data, list, minutes, level);
+        }
     }
 
     pub(crate) fn set_appearance(&mut self, choice: Appearance, tx: &mut Tx) {
@@ -126,6 +168,10 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
             Page::Lists => lists::page(window, look),
             Page::Settings => settings::page(window, look),
         })
+        .children(window.list_menu.then(|| {
+            let chosen = window.quick_list().map(|list| list.id);
+            lists::menu(window, look, cx, blocks::LIST, chosen)
+        }))
 }
 
 /// The title of a page, the button beside it, and what scrolls below.
@@ -160,7 +206,9 @@ fn side(window: &Window, look: &Look) -> El {
     col()
         .w(SIDE_WIDTH)
         .pt(51.0)
-        .px(12.0)
+        .pl(12.0)
+        // One more for the line.
+        .pr(13.0)
         .gap(3.0)
         .fill(look.side)
         .border_sides([0.0, 1.0, 0.0, 0.0], look.edge)

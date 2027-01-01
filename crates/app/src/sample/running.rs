@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-use crate::model::{Act, Asked, BlockId, Data, Level, Running, ScheduledId, Span, Step};
+use crate::model::{Act, Asked, BlockId, Data, Level, ListId, Running, ScheduledId, Span, Step};
 use crate::sample::lists;
 use crate::time::{Moment, TimeOfDay};
 
@@ -19,23 +19,64 @@ const LONGEST_WAIT: i64 = 8 * 60;
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 pub fn start(data: &mut Data) {
-    let today = |hour: u16| Moment::new(TODAY, TimeOfDay(hour * 60));
     data.now = START;
     data.pass = true;
     data.next_pass = Moment::new(TODAY + 7, TimeOfDay(0));
-    data.running = vec![Running {
-        id: BlockId(1),
-        name: "Afternoon focus".into(),
-        list: lists::SOCIAL,
-        scheduled: Some(ScheduledId(2)),
-        level: Level::Hard,
-        start: today(13),
-        end: today(17),
+    start_due(data, lists::AFTERNOON);
+}
+
+pub fn start_block(data: &mut Data, list: ListId, minutes: u16, level: Level) {
+    let span = Span {
+        from: data.now,
+        until: data.now + i64::from(minutes) * 60,
+    };
+    let name = data.list(list).map(|list| list.name.clone());
+    add(data, name.unwrap_or_default(), list, None, level, span);
+}
+
+/// Starts a scheduled block whose time it is.
+pub fn start_due(data: &mut Data, id: ScheduledId) {
+    let now = data.now;
+    let Some(block) = data.scheduled.iter().find(|block| block.id == id) else {
+        return;
+    };
+    let runs = data.running.iter().any(|run| run.scheduled == Some(id));
+    let due = [now.day(), now.day() - 1]
+        .into_iter()
+        .filter_map(|day| block.run(day))
+        .find(|span| span.from <= now && now < span.until);
+    if let Some(span) = due
+        && block.on
+        && !runs
+    {
+        let (name, list, level) = (block.name.clone(), block.list, block.level);
+        add(data, name, list, Some(id), level, span);
+    }
+}
+
+fn add(
+    data: &mut Data,
+    name: String,
+    list: ListId,
+    scheduled: Option<ScheduledId>,
+    level: Level,
+    span: Span,
+) {
+    let last = data.running.iter().map(|block| block.id.0).max();
+    let block = Running {
+        id: BlockId(last.unwrap_or(0) + 1),
+        name,
+        list,
+        scheduled,
+        level,
+        start: span.from,
+        end: span.until,
         pick: 5,
         wait: FIRST_WAIT,
         step: Step::Running,
         on_break: None,
-    }];
+    };
+    data.running.insert(0, block);
 }
 
 /// How long the second that runs now still takes.

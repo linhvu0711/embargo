@@ -70,3 +70,12 @@ pub static CUP: Icon = icon!(
     r#"<path fill="currentColor" stroke="none" d="M4 8.500h12.500v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16.5 10.300h1a2.7 2.7 0 0 1 0 5.400h-1.200M8 3.200v2.300M12.3 3.200v2.3" stroke-width="2"/>"#
 );
 pub static BACK: Icon = icon!("back", r#"<path d="M14.5 6l-6 6 6 6"/>"#);
+pub static PLAY: Icon = icon!(
+    "play",
+    r#"<path fill="currentColor" stroke="none" d="M7.5 5.300v13.400a1.2 1.2 0 0 0 1.8 1l11-6.700a1.2 1.2 0 0 0 0-2l-11-6.700a1.2 1.2 0 0 0-1.8 1z"/>"#
+);
+pub static DOWN: Icon = icon!("down", r#"<path d="M7 10l5 5 5-5" stroke-width="2.3"/>"#);
+pub static CHECK: Icon = icon!(
+    "check",
+    r#"<path d="M5 12.500l4.5 4.500L19 7.5" stroke-width="2.5"/>"#
+);

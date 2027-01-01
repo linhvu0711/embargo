@@ -1,6 +1,7 @@
 //! The apps, lists and scheduled blocks of the prototype, until #7.
 
-use crate::model::{App, Item, Level, List, ListId, Scheduled, ScheduledId};
+use crate::model::{App, Data, Item, Level, List, ListId, Scheduled, ScheduledId};
+use crate::sample::running;
 use crate::time::TimeOfDay;
 
 /// Bundle ID and name.
@@ -29,9 +30,12 @@ const APPS: [(&str, &str); 22] = [
     ("net.imput.helium", "Helium"),
 ];
 
-pub const SOCIAL: ListId = ListId(1);
+const SOCIAL: ListId = ListId(1);
 const NEWS: ListId = ListId(2);
 const EVENINGS: ListId = ListId(3);
+
+/// It runs when the sample clock starts.
+pub const AFTERNOON: ScheduledId = ScheduledId(2);
 
 pub fn apps() -> Vec<App> {
     APPS.map(|(id, name)| App {
@@ -79,7 +83,7 @@ pub fn lists() -> Vec<List> {
 pub fn scheduled() -> Vec<Scheduled> {
     vec![
         scheduled_block(
-            1,
+            ScheduledId(1),
             "Morning work",
             SOCIAL,
             [true, true, true, true, true, false, false],
@@ -87,15 +91,35 @@ pub fn scheduled() -> Vec<Scheduled> {
             Level::Hard,
         ),
         scheduled_block(
-            2,
+            AFTERNOON,
             "Afternoon focus",
             SOCIAL,
             [true, false, true, false, true, false, false],
             (13, 17),
             Level::Hard,
         ),
-        scheduled_block(3, "Wind-down", EVENINGS, [true; 7], (22, 7), Level::Locked),
+        scheduled_block(
+            ScheduledId(3),
+            "Wind-down",
+            EVENINGS,
+            [true; 7],
+            (22, 7),
+            Level::Locked,
+        ),
     ]
+}
+
+/// Off also stops the block it started.
+pub fn switch(data: &mut Data, id: ScheduledId) {
+    let Some(block) = data.scheduled.iter_mut().find(|block| block.id == id) else {
+        return;
+    };
+    block.on = !block.on;
+    if block.on {
+        running::start_due(data, id);
+    } else {
+        data.running.retain(|run| run.scheduled != Some(id));
+    }
 }
 
 fn list(id: ListId, name: &str, apps: &[&str], sites: &[&str]) -> List {
@@ -110,7 +134,7 @@ fn list(id: ListId, name: &str, apps: &[&str], sites: &[&str]) -> List {
 
 /// `hours` are when it starts and ends.
 fn scheduled_block(
-    id: u32,
+    id: ScheduledId,
     name: &str,
     list: ListId,
     days: [bool; 7],
@@ -118,7 +142,7 @@ fn scheduled_block(
     level: Level,
 ) -> Scheduled {
     Scheduled {
-        id: ScheduledId(id),
+        id,
         name: name.into(),
         list,
         days,

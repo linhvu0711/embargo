@@ -5,7 +5,7 @@ use rune::{Icon, Pixels};
 
 use crate::icons;
 use crate::look::Tone;
-use crate::time::{Moment, TimeOfDay};
+use crate::time::{Moment, TimeOfDay, weekday};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct ListId(pub u32);
@@ -66,11 +66,21 @@ pub enum Level {
 }
 
 impl Level {
+    pub const ALL: [Self; 3] = [Self::Easy, Self::Hard, Self::Locked];
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Easy => "Easy",
             Self::Hard => "Hard",
             Self::Locked => "Locked",
+        }
+    }
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Easy => "Take a break or stop whenever you like.",
+            Self::Hard => "Wait 30 seconds first. The wait doubles after each break.",
+            Self::Locked => "No breaks, and you can’t stop it early.",
         }
     }
 
@@ -103,6 +113,25 @@ pub struct Scheduled {
     pub end: TimeOfDay,
     pub level: Level,
     pub on: bool,
+}
+
+impl Scheduled {
+    /// When it runs, if it starts on this day.
+    pub fn run(&self, day: i64) -> Option<Span> {
+        let overnight = i64::from(self.end <= self.start);
+        self.days[weekday(day)].then(|| Span {
+            from: Moment::new(day, self.start),
+            until: Moment::new(day + overnight, self.end),
+        })
+    }
+
+    /// Nothing when it has no day.
+    pub fn next_start(&self, now: Moment) -> Option<Moment> {
+        (now.day()..=now.day() + 7)
+            .filter_map(|day| self.run(day))
+            .map(|span| span.from)
+            .find(|from| *from > now)
+    }
 }
 
 /// A block that runs now.
@@ -196,5 +225,24 @@ pub struct Data {
 impl Data {
     pub fn list(&self, id: ListId) -> Option<&List> {
         self.lists.iter().find(|list| list.id == id)
+    }
+
+    /// The blocks on Hard or Locked that hold this list: nothing may go
+    /// out of it.
+    pub fn holders(&self, list: ListId) -> impl Iterator<Item = &Running> {
+        self.strict().filter(move |block| block.list == list)
+    }
+
+    /// The block on Hard or Locked that this scheduled block started: it may
+    /// only get stricter.
+    pub fn holder(&self, scheduled: ScheduledId) -> Option<&Running> {
+        self.strict()
+            .find(|block| block.scheduled == Some(scheduled))
+    }
+
+    fn strict(&self) -> impl Iterator<Item = &Running> {
+        self.running
+            .iter()
+            .filter(|block| block.level != Level::Easy)
     }
 }

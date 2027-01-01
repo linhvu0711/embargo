@@ -7,13 +7,15 @@ use crate::look::{cast, font};
 use crate::model::{App, Item};
 
 /// How wide a picture is with the clear space around it, without it, and how
-/// large its letter is. One that floats has a deep shadow.
+/// large its letter is. One that floats has a deep shadow. A letter with no
+/// color is white.
 #[derive(Clone, Copy)]
 pub struct Size {
     outer: f32,
     inner: f32,
     letter: f32,
     floats: bool,
+    color: Option<Color>,
 }
 
 pub const LARGE: Size = Size {
@@ -21,18 +23,34 @@ pub const LARGE: Size = Size {
     inner: 38.0,
     letter: 18.0,
     floats: false,
+    color: None,
 };
 pub const MIDDLE: Size = Size {
     outer: 34.0,
     inner: 28.0,
     letter: 14.0,
     floats: false,
+    color: None,
+};
+pub const SMALL: Size = Size {
+    outer: 24.0,
+    inner: 20.0,
+    letter: 10.5,
+    floats: false,
+    color: None,
 };
 
 impl Size {
     pub const fn floating(self) -> Self {
         Self {
             floats: true,
+            ..self
+        }
+    }
+
+    pub const fn with_letters(self, color: Color) -> Self {
+        Self {
+            color: Some(color),
             ..self
         }
     }
@@ -110,7 +128,7 @@ fn letter(name: &str, size: Size) -> El {
         .child(
             text(first)
                 .font(font(size.letter, 700.0, size.letter))
-                .color(Color::WHITE),
+                .color(size.color.unwrap_or(Color::WHITE)),
         )
 }
 

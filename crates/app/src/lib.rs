@@ -11,6 +11,7 @@ pub mod model;
 pub mod parts;
 mod ring;
 pub mod sample;
+mod schedule;
 mod settings;
 pub mod time;
 pub mod window;

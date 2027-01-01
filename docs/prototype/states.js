@@ -10,10 +10,10 @@ addEventListener('load', () => {
     set('block', level)
     set('step', step)
   }
-  // The panel has no wait for a stop, so press the button for it.
-  const askToStop = (step) => {
-    block('hard', step)
-    document.querySelector('[data-a=end]').click()
+  // The panel has no wait for a stop, so press the button: `break` or `end`.
+  const ask = (button, level, step) => {
+    block(level, step)
+    document.querySelector(`[data-a=${button}]`).click()
   }
   const waitIsOver = () => {
     passed += 30000
@@ -27,19 +27,54 @@ addEventListener('load', () => {
       set('pass', 'used')
     },
     'wait-break': () => block('hard', 'waiting'),
-    'ready-break': () => block('hard', 'ready'),
-    'wait-stop': () => askToStop('running'),
+    'ready-break'() {
+      ask('break', 'hard', 'running')
+      waitIsOver()
+    },
+    'wait-stop': () => ask('end', 'hard', 'running'),
     'ready-stop'() {
-      askToStop('running')
+      ask('end', 'hard', 'running')
       waitIsOver()
     },
     'break-easy': () => block('easy', 'on a break'),
     'break-hard': () => block('hard', 'on a break'),
-    'break-wait-stop': () => askToStop('on a break'),
+    'break-wait-stop': () => ask('end', 'hard', 'on a break'),
     'break-ready-stop'() {
-      askToStop('on a break')
+      ask('end', 'hard', 'on a break')
       waitIsOver()
     },
+    two: () => block('two'),
+    three: () => block('three'),
+    'rows-wait-break': () => block('three', 'waiting'),
+    'rows-ready-break'() {
+      ask('break', 'three', 'running')
+      waitIsOver()
+    },
+    'rows-wait-stop': () => ask('end', 'three', 'running'),
+    'rows-ready-stop'() {
+      ask('end', 'three', 'running')
+      waitIsOver()
+    },
+    'rows-break-hard': () => block('three', 'on a break'),
+    'rows-break-wait-stop': () => ask('end', 'three', 'on a break'),
+    'rows-break-ready-stop'() {
+      ask('end', 'three', 'on a break')
+      waitIsOver()
+    },
+    'rows-break-easy'() {
+      block('two')
+      document.querySelectorAll('[data-a=break]')[1].click()
+    },
+    'rows-pass-used'() {
+      block('three')
+      set('pass', 'used')
+    },
+    idle() {},
+    'idle-locked'() {
+      document.querySelector('[data-a=q-len][data-v="120"]').click()
+      document.querySelector('[data-a=q-level][data-v=locked]').click()
+    },
+    nothing: () => set('data', 'empty'),
     lists() {
       set('page', 'lists')
     },

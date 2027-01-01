@@ -20,6 +20,10 @@ const LONG: i64 = 10 * 60 * 60;
 /// How high a card usually is. Its light is an oval of its size, and no one
 /// sees it when that is a little off.
 const LARGE_HEIGHT: f32 = 346.0;
+const SMALL_HEIGHT: f32 = 123.0;
+/// A narrower row has no chip: the ring shows the level already, and the name
+/// gets the room.
+const ROOM_FOR_CHIP: f32 = 664.0;
 
 const SCENE: f32 = 236.0;
 const CIRCLES: [(f32, f32); 2] = [(352.0, 0.14), (512.0, 0.09)];
@@ -106,6 +110,7 @@ pub fn large(data: &Data, block: &Running, look: &Look, width: f32) -> El {
         .radius(16.0)
         .fill(Color::BLACK.alpha(SHADE));
     ground(&tone, 22.0, [width, LARGE_HEIGHT])
+        .key(format!("block-{}", block.id.0))
         .box_shadow(look::cast(10.0, 30.0, tone.ramp.1.alpha(0.28)))
         .child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -113,6 +118,53 @@ pub fn large(data: &Data, block: &Running, look: &Look, width: f32) -> El {
                 .children(circles),
         )
         .child(col().padding(16.0).child(top).child(scene).child(strip))
+}
+
+/// One of two or three blocks that run at the same time.
+pub fn small(data: &Data, block: &Running, look: &Look, width: f32) -> El {
+    let tone = block.tone();
+    let roomy = width >= ROOM_FOR_CHIP;
+    let picture = match block.on_break {
+        Some(_) => &icons::CUP,
+        None => block.level.icon(),
+    };
+    let side = 88.0;
+    let name = row()
+        .gap(8.0)
+        .items_center()
+        .child(
+            words(&block.name)
+                .font(title(14.0, 700.0, 20.0))
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        )
+        .children(roomy.then(|| chip(block.level)));
+    let time = col()
+        .gap(6.0)
+        .child(timer(data, block, if roomy { 34.0 } else { 31.0 }))
+        .child(
+            words(&about_time(block))
+                .font(font(12.5, 400.0, 20.0))
+                .opacity(0.92),
+        );
+    let content = row()
+        .grow(1.0)
+        .px(16.0)
+        .py(14.0)
+        .gap(18.0)
+        .items_center()
+        .child(
+            el().size(side, side)
+                .child(wall(data, block, side, 0.15))
+                .child(middle(icon(picture, 26.0).color(WHITE))),
+        )
+        .child(col().grow(1.0).min_w(0.0).gap(9.0).child(name).child(time))
+        .child(controls(data, block, look, true).w(300.0));
+    ground(&tone, 18.0, [width, SMALL_HEIGHT])
+        .key(format!("block-{}", block.id.0))
+        .box_shadow(look::cast(6.0, 18.0, tone.ramp.1.alpha(0.25)))
+        .child(content)
 }
 
 /// The colors behind a card.
@@ -189,10 +241,10 @@ fn about_time(block: &Running) -> String {
 /// buttons are under the words.
 fn controls(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
     let main = Kind::White(block.tone());
-    let button = |kind, picture, words: &str, act| {
+    let button = |key, kind, picture, words: &str, act| {
         let id = block.id;
         let button = parts::button(look, kind, picture, words)
-            .key(words)
+            .key(key)
             .on_press(move |window: &mut Window, _: &mut Tx| window.act(id, act));
         if narrow {
             button.grow(1.0).px(8.0)
@@ -204,8 +256,8 @@ fn controls(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
         Some(_) => "Back to my break",
         None => "Keep going",
     };
-    let keep = button(main, None, back, Act::Keep);
-    let stop = |act| button(Kind::Clear, Some(&icons::STOP), "Stop block", act);
+    let keep = button("keep", main, None, back, Act::Keep);
+    let stop = |act| button("stop", Kind::Clear, Some(&icons::STOP), "Stop block", act);
     let minutes = block.pick;
     let (about, buttons) = match (block.step, block.on_break) {
         (Step::Waiting(asked, _), on_break) => {
@@ -227,6 +279,7 @@ fn controls(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
                 Asked::Break => (
                     "Still want a break?",
                     button(
+                        "take",
                         Kind::Clear,
                         Some(&icons::CUP),
                         &format!("Take {minutes} minutes"),
@@ -240,7 +293,7 @@ fn controls(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
         (Step::Running, Some(span)) => {
             let cost = (block.level == Level::Hard)
                 .then(|| format!("Stopping takes {}.", a_wait(block.wait)));
-            let end = button(main, Some(&icons::BACK), "End break", Act::EndBreak);
+            let end = button("end", main, Some(&icons::BACK), "End break", Act::EndBreak);
             (
                 say(&format!("Blocked again at {}", span.until.clock()), cost),
                 vec![end, stop(Act::Ask(Asked::Stop))],
@@ -258,7 +311,7 @@ fn controls(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
         }
         (Step::Running, None) => {
             let take = format!("Take {minutes} min");
-            let take = button(main, None, &take, Act::Ask(Asked::Break));
+            let take = button("ask", main, None, &take, Act::Ask(Asked::Break));
             (
                 break_length(block),
                 vec![take.min_w(128.0), stop(Act::Ask(Asked::Stop))],
@@ -267,6 +320,7 @@ fn controls(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
     };
     let buttons = row().gap(8.0).children(buttons);
     if narrow {
+        let about = row().min_h(30.0).items_center().child(about.grow(1.0));
         col().gap(10.0).child(about).child(buttons)
     } else {
         row()

@@ -35,6 +35,46 @@ static SCENES: &[Scene] = &[
     ("break-ready-stop", |window| {
         ready(focus_on_break, window, Asked::Stop);
     }),
+    ("two", two),
+    ("three", three),
+    ("rows-wait-break", |window| {
+        wait(three, window, Asked::Break)
+    }),
+    ("rows-ready-break", |window| {
+        ready(three, window, Asked::Break)
+    }),
+    ("rows-wait-stop", |window| wait(three, window, Asked::Stop)),
+    ("rows-ready-stop", |window| {
+        ready(three, window, Asked::Stop)
+    }),
+    ("rows-break-hard", three_on_break),
+    ("rows-break-wait-stop", |window| {
+        wait(three_on_break, window, Asked::Stop);
+    }),
+    ("rows-break-ready-stop", |window| {
+        ready(three_on_break, window, Asked::Stop);
+    }),
+    ("rows-break-easy", |window| {
+        two(window);
+        let now = window.data.now;
+        window.data.running[1].on_break = Some(Span {
+            from: now,
+            until: now + 5 * 60,
+        });
+    }),
+    ("rows-pass-used", |window| {
+        three(window);
+        window.data.pass = false;
+    }),
+    ("idle", |_| ()),
+    ("idle-locked", |window| {
+        window.quick.minutes = 120;
+        window.quick.level = Level::Locked;
+    }),
+    ("nothing", |window| {
+        window.data.lists.clear();
+        window.data.scheduled.clear();
+    }),
     ("lists", |window| window.page = Page::Lists),
     ("lists-empty", |window| {
         window.data.lists.clear();
@@ -70,6 +110,24 @@ fn focus(window: &mut Window) {
         at(13, 0),
         at(17, 0),
     )];
+    window.data.running[0].scheduled = Some(ScheduledId(2));
+}
+
+fn two(window: &mut Window) {
+    focus(window);
+    let news = running(3, "News", 2, Level::Easy, at(14, 30), at(15, 30));
+    window.data.running.push(news);
+}
+
+fn three(window: &mut Window) {
+    two(window);
+    let evenings = running(4, "Evenings", 3, Level::Locked, at(14, 0), at(16, 0));
+    window.data.running.insert(1, evenings);
+}
+
+fn three_on_break(window: &mut Window) {
+    three(window);
+    on_break(window);
 }
 
 /// Three seconds into a break of five minutes.
@@ -96,9 +154,11 @@ fn wait(block: fn(&mut Window), window: &mut Window, asked: Asked) {
     window.data.running[0].step = Step::Waiting(asked, span);
 }
 
+/// The wait before it took 30 seconds.
 fn ready(block: fn(&mut Window), window: &mut Window, asked: Asked) {
     block(window);
-    let now = window.data.now;
+    let now = window.data.now + 30;
+    window.data.now = now;
     let span = Span {
         from: now,
         until: now + 2 * 60,

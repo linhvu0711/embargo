@@ -1,11 +1,11 @@
 //! The Lists page.
 
-use rune::{El, Tx, col, el, icon, row, text};
+use rune::{Cx, El, Tx, col, el, icon, row, text};
 
 use crate::icons;
 use crate::look::{Look, Ramp, cast, edge, font, shade, title};
 use crate::marks::{self, item_icon};
-use crate::model::{Data, List};
+use crate::model::{Data, List, ListId};
 use crate::parts::{self, Kind};
 use crate::window::{self, Window};
 
@@ -33,6 +33,60 @@ pub fn page(window: &Window, look: &Look) -> El {
     window::page("Lists", Some(new), grid)
 }
 
+/// The button that picks a list. It opens the menu below.
+pub fn select(window: &Window, look: &Look, key: &str, chosen: Option<&List>) -> El {
+    let chosen = match chosen {
+        Some(list) => row()
+            .gap(9.0)
+            .items_center()
+            .child(pictures(list, &window.data, 3, marks::SMALL))
+            .child(
+                text(list.name.as_str())
+                    .font(font(13.0, 600.0, 20.0))
+                    .shrink()
+                    .truncate(),
+            ),
+        None => text("Pick a list")
+            .font(font(13.0, 600.0, 20.0))
+            .color(look.text2),
+    };
+    parts::select(look, chosen, window.list_menu)
+        .key(key)
+        .on_press(|window: &mut Window| window.list_menu = true)
+}
+
+/// Every list, under the button with this key.
+pub fn menu(
+    window: &Window,
+    look: &Look,
+    cx: &Cx<Window>,
+    key: &str,
+    chosen: Option<ListId>,
+) -> El {
+    let [width, _] = cx.layout_size(key).unwrap_or_default();
+    let options = window.data.lists.iter().map(|list| {
+        let id = list.id;
+        let pictures = pictures(list, &window.data, 3, marks::SMALL);
+        parts::option(look, pictures, &list.name, chosen == Some(id))
+            .key(format!("option-{}", id.0))
+            .on_press(move |window: &mut Window| window.pick_list(id))
+    });
+    parts::menu(look, key, width)
+        .label("Lists")
+        .modal(true, |window: &mut Window| window.list_menu = false)
+        .children(options)
+}
+
+/// The first few items of a list.
+pub fn pictures(list: &List, data: &Data, count: usize, size: marks::Size) -> El {
+    let pictures = list
+        .items
+        .iter()
+        .take(count)
+        .map(|item| item_icon(item, &data.apps, size));
+    marks::stack(pictures, 7.0)
+}
+
 fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
     let id = list.id;
     let counts = list.counts();
@@ -55,6 +109,10 @@ fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
     };
     let small = |words: &str| text(words).font(font(12.5, 400.0, 18.0)).color(look.text2);
 
+    let in_use = data
+        .holders(id)
+        .next()
+        .map(|block| parts::running_tag(&block.tone(), "In use"));
     let mut top = row()
         .gap(8.0)
         .items_center()
@@ -82,9 +140,18 @@ fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
             col()
                 .gap(3.0)
                 .child(
-                    text(list.name.as_str())
-                        .font(title(17.0, 700.0, 22.0))
-                        .truncate(),
+                    row()
+                        .gap(8.0)
+                        .h(22.0)
+                        .items_center()
+                        .child(
+                            text(list.name.as_str())
+                                .font(title(17.0, 700.0, 22.0))
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .truncate(),
+                        )
+                        .children(in_use),
                 )
                 .child(small(&counts))
                 .child(
