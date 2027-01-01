@@ -1,7 +1,7 @@
 //! The apps, lists and scheduled blocks of the prototype, until #7.
 
+use super::running;
 use crate::model::{App, Data, Item, Level, List, ListId, Scheduled, ScheduledId};
-use crate::sample::running;
 use crate::time::TimeOfDay;
 
 /// Bundle ID and name.
@@ -148,6 +148,18 @@ pub fn save_block(data: &mut Data, mut block: Scheduled) {
         None if moved => running::start_due(data, id),
         None => (),
     }
+}
+
+/// The blocks that run with it stop too.
+pub fn delete_list(data: &mut Data, id: ListId) {
+    data.lists.retain(|list| list.id != id);
+    data.running.retain(|run| run.list != id);
+}
+
+/// The block it started stops too.
+pub fn delete_block(data: &mut Data, id: ScheduledId) {
+    data.scheduled.retain(|block| block.id != id);
+    data.running.retain(|run| run.scheduled != Some(id));
 }
 
 /// Off also stops the block it started.

@@ -4,8 +4,8 @@
 use std::f32::consts::PI;
 
 use rune::{
-    Align, BackdropBlur, Color, Cx, Drag, El, HasPopup, HelpLook, Icon, ScrollSpec, Side, TextEdit,
-    Tx, col, el, icon, row, text, text_input,
+    Align, BackdropBlur, Color, Curve, Cx, Drag, Easing, El, HasPopup, HelpLook, Icon, ScrollSpec,
+    Side, TextEdit, Transition, Tx, col, el, icon, row, text, text_input,
 };
 
 use crate::icons;
@@ -245,9 +245,18 @@ pub fn menu(look: &Look, button: &str, width: f32) -> El {
         .focus_group()
 }
 
+/// How a sheet or a menu opens: it grows from a little below its size. Rune
+/// leaves the growth out with Reduce Motion on.
+pub fn growing(part: El, from: f32) -> El {
+    part.transition(Transition::scale(from)).transition_motion(
+        Curve::tween(0.18, Easing::cubic(0.2, 0.9, 0.3, 1.0)),
+        Curve::tween(0.14, Easing::EASE_OUT),
+    )
+}
+
 /// The box of a menu, under the control with this key.
 pub fn choices(look: &Look, control: &str) -> El {
-    look.float(col())
+    growing(look.float(col()), 0.97)
         .role("listbox")
         .anchored(control, Side::Bottom, Align::End, 5.0)
         .max_h(248.0)

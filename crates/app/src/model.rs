@@ -221,6 +221,8 @@ pub enum Act {
     TakeBreak,
     EndBreak,
     Stop,
+    /// To stop a Locked block with the emergency pass.
+    AskPass,
 }
 
 /// Everything the window shows.
@@ -245,6 +247,13 @@ impl Data {
 
     pub fn scheduled(&self, id: ScheduledId) -> Option<&Scheduled> {
         self.scheduled.iter().find(|block| block.id == id)
+    }
+
+    /// The scheduled blocks with this list.
+    pub fn users(&self, list: ListId) -> impl Iterator<Item = &Scheduled> {
+        self.scheduled
+            .iter()
+            .filter(move |block| block.list == list)
     }
 
     /// The name of an app, or the address of a site.

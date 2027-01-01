@@ -306,7 +306,7 @@ fn controls(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
             });
             (
                 say(&format!("No breaks until {}.", block.end.clock()), used),
-                vec![parts::off_when(!data.pass, stop(Act::Stop))],
+                vec![parts::off_when(!data.pass, stop(Act::AskPass))],
             )
         }
         (Step::Running, None) => {

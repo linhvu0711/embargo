@@ -79,8 +79,12 @@ impl Moment {
         match self.day() - now.day() {
             0 => "today",
             1 => "tomorrow",
-            _ => WEEKDAYS[weekday(self.day())],
+            _ => self.weekday(),
         }
+    }
+
+    pub fn weekday(self) -> &'static str {
+        WEEKDAYS[weekday(self.day())]
     }
 
     /// "14:36"

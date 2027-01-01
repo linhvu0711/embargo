@@ -124,6 +124,16 @@ addEventListener('load', () => {
       set('apps', 'loading')
       search('')
     },
+    pass: () => open('emergency pass', 'locked'),
+    discard: () => open('discard changes'),
+    'delete-block': () => open('delete block'),
+    'delete-list': () => open('delete list'),
+    'list-in-use': () => open('list in use'),
+    'list-in-use-once'() {
+      set('page', 'lists')
+      document.querySelector('[data-a=edit-list][data-v=evenings]').click()
+      document.querySelector('[data-a=del-list]').click()
+    },
   }
   set('theme', theme)
   set('block', 'none')

@@ -119,7 +119,15 @@ impl Window {
     }
 
     pub(crate) fn act(&mut self, block: BlockId, act: Act) {
-        sample::running::act(&mut self.data, block, act);
+        match act {
+            Act::AskPass => self.dialog = Some(Dialog::Pass(block)),
+            _ => sample::running::act(&mut self.data, block, act),
+        }
+    }
+
+    pub(crate) fn use_pass(&mut self) {
+        sample::running::use_pass(&mut self.data);
+        self.dialog = None;
     }
 
     pub(crate) fn switch(&mut self, scheduled: ScheduledId) {
@@ -218,6 +226,37 @@ impl Window {
         }
     }
 
+    /// What the open form is about.
+    pub fn ask_to_delete(&mut self) {
+        self.dialog = match self.sheets.last() {
+            Some(Sheet::Block(form)) => Some(Dialog::DeleteBlock(form.id)),
+            Some(Sheet::List(form)) if self.data.users(form.id).next().is_some() => {
+                Some(Dialog::ListInUse(form.id))
+            }
+            Some(Sheet::List(form)) => Some(Dialog::DeleteList(form.id)),
+            _ => None,
+        };
+    }
+
+    pub(crate) fn delete_block(&mut self, id: ScheduledId) {
+        sample::lists::delete_block(&mut self.data, id);
+        self.close_sheet();
+    }
+
+    pub(crate) fn delete_list(&mut self, id: ListId) {
+        sample::lists::delete_list(&mut self.data, id);
+        self.close_sheet();
+    }
+
+    /// Opens the form for `only`, when there is one.
+    pub(crate) fn show_scheduled(&mut self, only: Option<ScheduledId>) {
+        self.close_sheet();
+        self.page = Page::Blocks;
+        if let Some(id) = only {
+            self.open_block(id);
+        }
+    }
+
     pub(crate) fn save_list(&mut self) {
         if let Some(Sheet::List(form)) = self.sheets.last()
             && let Ok(list) = form.list()
@@ -257,12 +296,19 @@ fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
         return false;
     }
     tx.wake_after_key(SECOND, sample::running::rest_of_second());
-    sample::running::tick(&mut window.data)
+    let changed = sample::running::tick(&mut window.data);
+    if let Some(Dialog::Pass(id)) = window.dialog
+        && window.data.running.iter().all(|block| block.id != id)
+    {
+        window.dialog = None;
+    }
+    changed
 }
 
 pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
     let look = &Look::new(window.appearance.is_dark(cx.system_dark()));
     cx.foreground(look.text);
+    cx.web_focus();
     cx.focus_ring(3.0, 2.0, look.focus.alpha(0.6));
     parts::tips(look, cx);
     let width = cx.window_width() - SIDE_WIDTH - 2.0 * MARGIN;
@@ -304,7 +350,7 @@ fn above(look: &Look, sheet: El) -> El {
         .padding(14.0)
         .center()
         .fill(look.scrim)
-        .child(sheet.modal(true, Window::dismiss))
+        .child(parts::growing(sheet, 0.95).modal(true, Window::dismiss))
 }
 
 const SHEET_WIDTH: f32 = 540.0;

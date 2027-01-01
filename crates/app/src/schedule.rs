@@ -311,7 +311,7 @@ fn draw(bar: &Bar, look: &Look, width: f32) -> El {
 }
 
 pub struct BlockForm {
-    id: ScheduledId,
+    pub(crate) id: ScheduledId,
     pub name: TextEdit,
     pub list: Option<ListId>,
     days: [bool; 7],
@@ -485,7 +485,10 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
     });
     let body = col().children(note).child(what).child(when).child(levels);
 
-    let delete = old.map(|_| parts::off_when(held, parts::delete_button(look)));
+    let delete = old.map(|_| {
+        let delete = parts::delete_button(look).on_press(Window::ask_to_delete);
+        parts::off_when(held, delete)
+    });
     let save = parts::button(look, Kind::Main, None, "Save")
         .key("save")
         .on_press(Window::save_block);

@@ -1,6 +1,7 @@
 //! Every screen in one fixed state each, for `scripts/pictures.sh`. The data
 //! is the prototype's, and stays when the app's sample data goes.
 
+use embargo_app::dialogs::Dialog;
 use embargo_app::model::{
     App, Asked, BlockId, Data, Item, Level, List, ListId, Running, Scheduled, ScheduledId, Span,
     Step,
@@ -113,6 +114,33 @@ static SCENES: &[Scene] = &[
     ("apps-loading", |window| {
         search(window, "");
         window.data.apps.clear();
+    }),
+    ("pass", |window| {
+        social(window, Level::Locked);
+        window.dialog = Some(Dialog::Pass(BlockId(1)));
+    }),
+    ("discard", |window| {
+        window.open_list(ListId(2));
+        if let Some(Sheet::List(form)) = window.sheets.last_mut() {
+            form.name = TextEdit::new("News sites");
+        }
+        window.dialog = Some(Dialog::Discard);
+    }),
+    ("delete-block", |window| {
+        window.open_block(ScheduledId(1));
+        window.ask_to_delete();
+    }),
+    ("delete-list", |window| {
+        window.open_list(ListId(2));
+        window.ask_to_delete();
+    }),
+    ("list-in-use", |window| {
+        window.open_list(ListId(1));
+        window.ask_to_delete();
+    }),
+    ("list-in-use-once", |window| {
+        window.open_list(ListId(3));
+        window.ask_to_delete();
     }),
 ];
 

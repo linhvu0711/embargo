@@ -37,6 +37,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..Chrome::DEFAULT
         })
         .color_scheme(scheme)
+        // Else Tab stops only at text fields on a Mac with its first settings.
+        .tab_visits_controls(true)
         .windowless_if(move |why| quiet || why.is_login_item())
         .accessory()
         .keep_running()

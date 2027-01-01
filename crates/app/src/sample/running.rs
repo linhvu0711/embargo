@@ -3,8 +3,8 @@
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
+use super::lists;
 use crate::model::{Act, Asked, BlockId, Data, Level, ListId, Running, ScheduledId, Span, Step};
-use crate::sample::lists;
 use crate::time::{Moment, TimeOfDay};
 
 /// Wednesday 30 December 2026.
@@ -132,7 +132,15 @@ pub fn act(data: &mut Data, id: BlockId, act: Act) {
         Act::TakeBreak => take_break(block, now),
         Act::EndBreak => block.on_break = None,
         Act::Stop => drop(data, id),
+        // The window asks first, and then uses the pass.
+        Act::AskPass => (),
     }
+}
+
+/// Ends every Locked block.
+pub fn use_pass(data: &mut Data) {
+    data.running.retain(|block| block.level != Level::Locked);
+    data.pass = false;
 }
 
 fn take_break(block: &mut Running, now: Moment) {

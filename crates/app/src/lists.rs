@@ -147,12 +147,7 @@ fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
         .take(PICTURES)
         .map(|item| item_icon(item, &data.apps, marks::LARGE));
     let more = list.items.len().saturating_sub(PICTURES);
-    let names: Vec<_> = data
-        .scheduled
-        .iter()
-        .filter(|block| block.list == id)
-        .map(|block| block.name.as_str())
-        .collect();
+    let names: Vec<_> = data.users(id).map(|block| block.name.as_str()).collect();
     let when = if names.is_empty() {
         "Not scheduled".into()
     } else {
@@ -224,7 +219,7 @@ fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
 }
 
 pub struct ListForm {
-    id: ListId,
+    pub(crate) id: ListId,
     pub name: TextEdit,
     items: Vec<Item>,
     pub search: TextEdit,
@@ -426,7 +421,8 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
     let missing = form.list().err();
     let delete = old.map(|_| {
         let held = !holders.is_empty();
-        parts::off_when(held, parts::delete_button(look))
+        let delete = parts::delete_button(look).on_press(Window::ask_to_delete);
+        parts::off_when(held, delete)
     });
     let save = parts::button(look, Kind::Main, None, "Save")
         .key("save")
