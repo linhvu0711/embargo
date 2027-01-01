@@ -53,7 +53,9 @@ impl BlockPage {
                 for stream in listener.incoming().flatten() {
                     let server = server.clone();
                     // A browser that gets no answer asks again.
-                    let _ = thread::Builder::new().spawn(move || server.answer(stream));
+                    let _ = thread::Builder::new()
+                        .name("block page answer".into())
+                        .spawn(move || server.answer(stream));
                 }
             })?;
         Ok(page)

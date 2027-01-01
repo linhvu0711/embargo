@@ -10,10 +10,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 times=()
-case "${1:-}" in
-  --times) times=(--times); shift ;;
-  -*) sed -n '3,5p' "$0" >&2; exit 64 ;;
-esac
+if [ "${1:-}" = --times ]; then
+  times=(--times)
+  shift
+fi
+for name in "$@"; do
+  grep -qxF "        name: \"$name\"," crates/mac/src/browsers.rs || { sed -n '3,5p' scripts/check-browsers.sh >&2; exit 64; }
+done
 
 # With Embargo's own ID and certificate, the check shares its permissions.
 # The whole workspace, so it uses the libraries the app was built with.
@@ -45,21 +48,31 @@ new_private_window() {
 
 "$check/Contents/MacOS/EmbargoCheck" --list > "$work/browsers"
 while IFS=$'\t' read -r id name <&3; do
-  rm -f "$work"/result.* "$work/errors"
-  open -n -W --stderr "$work/errors" "$check" --args "$id" "$work/result.txt" ${times[@]+"${times[@]}"} &
+  run="$(mktemp -d "$work/run.XXXXXX")"
+  mkfifo "$run/asks" "$run/answers"
+  exec 4<> "$run/asks" 5<> "$run/answers"
+  {
+    open -n -W --stderr "$run/errors" "$check" --args "$id" "$run" ${times[@]+"${times[@]}"} || true
+    echo ended >&4
+  } &
   # One browser takes about 30 seconds, and 20 lost tries take 200.
-  end=$((SECONDS + 300))
-  while kill -0 $! 2> /dev/null; do
-    [ "$SECONDS" -lt "$end" ] || pkill -x EmbargoCheck || true
-    if [ -e "$work/result.keys" ]; then
-      new_private_window || touch "$work/result.refused"
-      rm "$work/result.keys"
+  limit=300
+  end=$((SECONDS + limit))
+  ask=
+  while [ "$ask" != ended ]; do
+    left=$((end - SECONDS))
+    if [ "$left" -le 0 ] || ! read -r -t "$left" ask <&4; then
+      echo "Waited $limit s for the check of $name to end." >&2
+      pkill -x EmbargoCheck || true
+      break
     fi
-    sleep 0.2
+    if [ "$ask" = keys ]; then
+      if new_private_window; then echo pressed; else echo refused; fi >&5
+    fi
   done
-  cat "$work/errors" >&2 || true
-  [ -s "$work/result.txt" ] || echo "$name: the check stopped early: failed" > "$work/result.txt"
-  tee -a "$work/all" < "$work/result.txt"
+  cat "$run/errors" >&2 || true
+  [ -s "$run/result.txt" ] || echo "$name: the check stopped early: failed" > "$run/result.txt"
+  tee -a "$work/all" < "$run/result.txt"
 done 3< "$work/browsers"
 
 for name in "$@"; do

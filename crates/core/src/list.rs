@@ -1,3 +1,5 @@
+//! What is on the blocklist, and whether an app or a page is on it.
+
 use alloc::{string::String, vec, vec::Vec};
 
 /// The apps and sites that are blocked.

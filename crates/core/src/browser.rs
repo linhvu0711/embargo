@@ -1,3 +1,5 @@
+//! When a browser as a whole is blocked, by what it says about its pages.
+
 use core::time::Duration;
 
 /// How long a blocked page may stay, or an answer make no sense, before the

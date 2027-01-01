@@ -1,3 +1,5 @@
+//! What to do about a blocked app that stays on screen.
+
 use core::time::Duration;
 
 /// How long an app gets to hide before it is asked to quit.

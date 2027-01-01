@@ -7,21 +7,22 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SECONDS_MEASURED=30
-limit="${1:-1}"
-[[ "$limit" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { sed -n '3,4p' "$0" >&2; exit 64; }
+limit="${1-1}"
+[[ $# -le 1 && "$limit" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { sed -n '3,4p' scripts/measure-idle.sh >&2; exit 64; }
 
 bash scripts/build-app.sh
-pkill -x Embargo && sleep 1 || true
+pkill -x Embargo || true
+bash scripts/wait-for.sh 10 "the Embargo that was running to quit" bash -c '! pgrep -x Embargo > /dev/null'
 open target/Embargo.app
 trap 'pkill -x Embargo || true' EXIT
-sleep 2
 
 # The block screen has been up once, as it has on most days.
 open -a Calculator
-sleep 5
+bash scripts/wait-for.sh 30 "the block screen over Calculator" bash scripts/has-window.sh Embargo
 pkill -x Calculator
+bash scripts/wait-for.sh 10 "the block screen to close" bash -c 'bash scripts/has-window.sh Embargo; [ $? -eq 1 ]'
 open -a Safari https://example.com/
-sleep 5
+bash scripts/wait-for.sh 60 "a window of Safari" bash scripts/has-window.sh Safari
 
 pid="$(pgrep -x Embargo)"
 # ps gives hours, minutes and seconds with colons between.

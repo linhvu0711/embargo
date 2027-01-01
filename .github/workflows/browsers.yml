@@ -10,6 +10,8 @@ on:
       - scripts/allow-browsers.sh
       - scripts/check-browsers.sh
       - scripts/first-start.sh
+      - scripts/has-window.sh
+      - scripts/wait-for.sh
       - .github/workflows/browsers.yml
   workflow_dispatch:
 
