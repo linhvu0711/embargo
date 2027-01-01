@@ -1,6 +1,6 @@
 //! The Lists page, the form for a list, and the button that picks one.
 
-use embargo_core::Request;
+use embargo_core::{NEVER_BLOCKED, Refusal, Request, Site};
 use rune::{
     AutoComplete, Cx, El, HasPopup, Key, KeyEvent, LoopSpec, ScrollSpec, TextEdit, Tx, col, el,
     icon, row, text,
@@ -39,19 +39,6 @@ const SITES: [&str; 14] = [
 ];
 /// How many a search shows.
 const RESULTS: usize = 6;
-
-/// Apps a person looks for and can't block, and why.
-const NEVER: [(&str, &str); 3] = [
-    (
-        "finder",
-        "Finder can't be blocked. You need it to use your Mac.",
-    ),
-    (
-        "system settings",
-        "System Settings can't be blocked. You need it to use your Mac.",
-    ),
-    ("embargo", "Embargo can't be blocked."),
-];
 
 pub fn page(window: &Window, look: &Look) -> El {
     let data = &window.data;
@@ -221,6 +208,16 @@ fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
     }
 }
 
+/// Why a search has nothing to add.
+enum Nothing {
+    /// The name of the app.
+    CantBlock(&'static str),
+    Had(Item),
+    /// An app can still come.
+    Looking,
+    NotFound,
+}
+
 pub struct ListForm {
     pub(crate) id: ListId,
     /// The name and the items when the form opened.
@@ -261,13 +258,16 @@ impl ListForm {
 
     /// What to ask for, or what is still missing. Only what the person
     /// changed, since the command can change the list at the same time.
-    pub(crate) fn request(&self, data: &Data) -> Result<Request, &'static str> {
+    pub(crate) fn request(&self, data: &Data) -> Result<Request, Line> {
         let name = self.name.text.trim();
         if name.is_empty() {
-            return Err("Give it a name.");
+            return Err(Line::missing("Give it a name."));
+        }
+        if let Some(refusal) = self.not_found(data) {
+            return Err(Line::missing(refusal.to_string()));
         }
         if self.items.is_empty() {
-            return Err("Add at least one app or site.");
+            return Err(Line::missing("Add at least one app or site."));
         }
         if self.is_new() {
             let (apps, sites) = apart(self.items.iter());
@@ -288,10 +288,24 @@ impl ListForm {
         })
     }
 
+    /// Typed words that lead to no item, which a person may take for one that
+    /// is on the list.
+    fn not_found(&self, data: &Data) -> Option<Refusal> {
+        if self.search.text.trim().is_empty() {
+            return None;
+        }
+        match self.results(data) {
+            Err(Nothing::CantBlock(name)) => Some(Refusal::CantBlock(name.into())),
+            Err(Nothing::NotFound) => self.search.text.parse::<Site>().err(),
+            _ => None,
+        }
+    }
+
     /// The items to add, or why there is none.
-    fn results(&self, data: &Data) -> Result<Vec<Item>, String> {
+    fn results(&self, data: &Data) -> Result<Vec<Item>, Nothing> {
         let words = self.search.text.trim().to_lowercase();
-        let site = as_site(&words);
+        let site = words.parse::<Site>().ok();
+        let site = site.map(|site| Item::Site(site.to_string()));
         let apps = data
             .apps
             .iter()
@@ -310,12 +324,14 @@ impl ListForm {
         if !new.is_empty() {
             return Ok(new);
         }
-        let never = NEVER.iter().find(|(name, _)| name.starts_with(&words));
-        Err(match (never, had.first()) {
-            (Some((_, why)), _) if words.len() > 2 => (*why).into(),
-            (_, Some(item)) => format!("{} is already in this list.", data.name(item)),
-            _ if data.looking => String::new(),
-            _ => "Nothing found. For a site, type its address, like youtube.com.".into(),
+        let never = NEVER_BLOCKED
+            .iter()
+            .find(|(_, name)| name.to_lowercase().starts_with(&words));
+        Err(match (never, had.into_iter().next()) {
+            (Some((_, name)), _) if words.len() > 2 => Nothing::CantBlock(name),
+            (_, Some(item)) => Nothing::Had(item),
+            _ if data.looking => Nothing::Looking,
+            _ => Nothing::NotFound,
         })
     }
 
@@ -372,21 +388,6 @@ fn apart<'a>(items: impl IntoIterator<Item = &'a Item>) -> (Vec<String>, Vec<Str
         }
     }
     (apps, sites)
-}
-
-/// "https://www.youtube.com/watch" is the site "youtube.com".
-fn as_site(typed: &str) -> Option<Item> {
-    let address = typed.split_once("://").map_or(typed, |(_, rest)| rest);
-    let address = address.strip_prefix("www.").unwrap_or(address);
-    let address = address.split(['/', '?', '#', ':']).next()?;
-    let (name, end) = address.rsplit_once('.')?;
-    let allowed = |letter: char| letter.is_ascii_alphanumeric() || letter == '-';
-    let fits = name
-        .split('.')
-        .all(|part| !part.is_empty() && part.chars().all(allowed))
-        && end.len() >= 2
-        && end.chars().all(|letter| letter.is_ascii_alphabetic());
-    fits.then(|| Item::Site(address.into()))
 }
 
 fn result_key(line: usize) -> String {
@@ -482,8 +483,8 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
         .on_press(Window::save_list);
     let foot = Foot {
         delete,
-        line: missing.map(Line::missing),
         save: Some(parts::off_when(missing.is_some(), save)),
+        line: missing,
     };
     let title = if form.is_new() {
         "New list"
@@ -601,7 +602,17 @@ fn beside_results() -> El {
 fn results(form: &ListForm, lit: usize, data: &Data, look: &Look) -> El {
     let (items, words) = match form.results(data) {
         Ok(items) => (items, String::new()),
-        Err(words) => (Vec::new(), words),
+        Err(nothing) => {
+            let words = match nothing {
+                Nothing::CantBlock(name) => Refusal::CantBlock(name.into()).to_string(),
+                Nothing::Had(item) => format!("{} is already in this list.", data.name(&item)),
+                Nothing::Looking => String::new(),
+                Nothing::NotFound => {
+                    "Nothing found. For a site, type its address, like youtube.com.".into()
+                }
+            };
+            (Vec::new(), words)
+        }
     };
     let lines = items.into_iter().enumerate().map(|(n, item)| {
         let kind = match item {

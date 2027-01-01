@@ -561,6 +561,7 @@ pub(crate) struct Foot {
 }
 
 /// A few words at the end of a form.
+#[derive(Debug)]
 pub(crate) struct Line {
     pub words: String,
     /// Something went wrong, so it is red.
@@ -573,6 +574,13 @@ impl Line {
         Self {
             words: words.into(),
             red: false,
+        }
+    }
+
+    pub fn wrong(words: impl Into<String>) -> Self {
+        Self {
+            words: words.into(),
+            red: true,
         }
     }
 
@@ -591,14 +599,17 @@ impl Line {
 
 /// Why Embargo refused, when it did.
 fn refusal(window: &Window) -> Option<Line> {
-    let words = window.refused.clone()?;
-    Some(Line { words, red: true })
+    window.refused.clone().map(Line::wrong)
 }
 
 pub(crate) fn sheet(window: &Window, look: &Look, name: &str, form: El, foot: Foot) -> El {
     let line = refusal(window).or(foot.line).map(|line| {
         let role = if line.red { "alert" } else { "status" };
-        line.draw(look).role(role).align(Align::End)
+        line.draw(look)
+            .role(role)
+            .align(Align::End)
+            .min_w(0.0)
+            .shrink()
     });
     let cancel = parts::button(look, Kind::Plain, None, "Cancel").key("cancel");
     let foot = row()
