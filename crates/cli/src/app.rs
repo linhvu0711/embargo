@@ -1,5 +1,6 @@
 //! Asks the Embargo app, and opens it first when it is closed.
 
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -7,6 +8,7 @@ use std::{env, io, thread};
 
 use embargo_core::{Refusal, Reply, Request};
 
+use crate::layout;
 use crate::print::{self, Reader};
 
 const LIMIT: Duration = Duration::from_secs(10);
@@ -15,17 +17,19 @@ const PAUSE: Duration = Duration::from_millis(100);
 /// Both are words for the reader. The error is a refusal, or why no answer
 /// came.
 pub fn answer(request: &Request, reader: Reader) -> Result<String, String> {
-    match ask(request)? {
-        Ok(reply) => Ok(print::text(&reply, reader)),
-        Err(refusal) => Err(print::refusal(&refusal, reader)),
-    }
+    let problem = match ask(request, reader) {
+        Ok(Ok(reply)) => return Ok(print::text(request, &reply, reader)),
+        Ok(Err(refusal)) => print::refusal(&refusal, reader),
+        Err(problem) => problem,
+    };
+    Err(print::failed(&problem))
 }
 
 /// The outer error says why no answer came.
-fn ask(request: &Request) -> Result<Result<Reply, Refusal>, String> {
+fn ask(request: &Request, reader: Reader) -> Result<Result<Reply, Refusal>, String> {
     let end = Instant::now() + LIMIT;
     let folder = embargo_engine::folder().ok_or("Embargo can't find your home folder.")?;
-    let mut opened = false;
+    let mut opening = None;
     loop {
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -37,11 +41,36 @@ fn ask(request: &Request) -> Result<Result<Reply, Refusal>, String> {
             Err(error) if took_too_long(&error) => return Err(not_open()),
             Err(error) => return Err(format!("Embargo gave no answer: {error}")),
         }
-        if !opened {
+        if opening.is_none() {
+            opening = Some(Opening::show(reader));
             open().ok_or_else(not_open)?;
-            opened = true;
         }
         thread::sleep(PAUSE);
+    }
+}
+
+/// The line in Terminal while Embargo opens. It goes when this is dropped.
+struct Opening {
+    line: Option<String>,
+}
+
+impl Opening {
+    fn show(reader: Reader) -> Self {
+        let seen = matches!(reader, Reader::Terminal { .. }) && io::stderr().is_terminal();
+        let line = seen.then(print::opening);
+        if let Some(line) = &line {
+            anstream::eprint!("{line}");
+        }
+        Self { line }
+    }
+}
+
+impl Drop for Opening {
+    fn drop(&mut self) {
+        if let Some(line) = &self.line {
+            // Spaces and no colour code, so NO_COLOR gets none at all.
+            eprint!("\r{}\r", " ".repeat(layout::width(line)));
+        }
     }
 }
 

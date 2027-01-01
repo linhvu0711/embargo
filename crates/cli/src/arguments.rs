@@ -8,6 +8,7 @@ use serde::Deserialize;
 #[derive(Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Start {
+    /// The list to block
     list: String,
     /// 5 minutes to 24 hours, such as 25m, 2h or 1h30m
     length: String,
@@ -34,6 +35,7 @@ impl From<Start> for Request {
 #[derive(Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Break {
+    /// 5, 10, 15, 20, 25 or 30
     minutes: u32,
     /// Its name or number. Needed when more than one block runs
     block: Option<String>,
@@ -74,6 +76,7 @@ impl From<Stop> for Request {
 #[derive(Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListShow {
+    /// The list to show. All of them when left out
     name: Option<String>,
 }
 
@@ -89,6 +92,7 @@ impl From<ListShow> for Request {
 #[derive(Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListNew {
+    /// What to call it
     name: String,
     /// An app's name or bundle ID. Repeat it for more
     #[arg(long = "app", value_name = "APP")]
@@ -109,18 +113,24 @@ impl From<ListNew> for Request {
 #[derive(Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListChange {
+    /// The list to change
     list: String,
+    /// Its new name
     #[arg(long)]
     name: Option<String>,
+    /// An app to add. Repeat it for more
     #[arg(long = "add-app", value_name = "APP")]
     #[serde(default)]
     add_apps: Vec<String>,
+    /// A site to add. Repeat it for more
     #[arg(long = "add-site", value_name = "SITE")]
     #[serde(default)]
     add_sites: Vec<String>,
+    /// An app to remove. Repeat it for more
     #[arg(long = "remove-app", value_name = "APP")]
     #[serde(default)]
     remove_apps: Vec<String>,
+    /// A site to remove. Repeat it for more
     #[arg(long = "remove-site", value_name = "SITE")]
     #[serde(default)]
     remove_sites: Vec<String>,
@@ -151,6 +161,7 @@ impl From<ListChange> for Request {
 #[derive(Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListDelete {
+    /// The list to delete
     list: String,
 }
 
@@ -163,6 +174,7 @@ impl From<ListDelete> for Request {
 #[derive(Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduledShow {
+    /// The block to show. All of them when left out
     name: Option<String>,
 }
 
@@ -178,10 +190,12 @@ impl From<ScheduledShow> for Request {
 #[derive(Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduledNew {
+    /// What to call it
     name: String,
+    /// The list to block
     #[arg(long)]
     list: String,
-    /// weekdays, weekends, every-day, or days such as mon,wed,fri
+    /// weekdays, weekends, every-day or days such as mon,wed,fri
     #[arg(long)]
     days: Option<String>,
     /// A time such as 09:30
@@ -220,17 +234,24 @@ impl From<ScheduledNew> for Request {
 #[derive(Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduledChange {
+    /// The block to change
     block: String,
+    /// Its new name
     #[arg(long)]
     name: Option<String>,
+    /// Another list to block
     #[arg(long)]
     list: Option<String>,
+    /// weekdays, weekends, every-day or days such as mon,wed,fri
     #[arg(long)]
     days: Option<String>,
+    /// A time such as 09:30
     #[arg(long, value_name = "TIME")]
     start: Option<String>,
+    /// On the next day when it is earlier than the start
     #[arg(long, value_name = "TIME")]
     end: Option<String>,
+    /// easy, hard or locked
     #[arg(long)]
     level: Option<String>,
 }
@@ -262,6 +283,7 @@ impl From<ScheduledChange> for Request {
 #[derive(Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduledOn {
+    /// The block to switch on
     block: String,
 }
 
@@ -274,6 +296,7 @@ impl From<ScheduledOn> for Request {
 #[derive(Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduledOff {
+    /// The block to switch off
     block: String,
 }
 
@@ -286,6 +309,7 @@ impl From<ScheduledOff> for Request {
 #[derive(Args, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduledDelete {
+    /// The block to delete
     block: String,
 }
 

@@ -3,13 +3,16 @@
 
 mod app;
 mod arguments;
+mod layout;
 mod mcp;
 mod print;
 
+use std::io;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use embargo_core::Request;
+use terminal_size::{Width, terminal_size_of};
 
 use arguments::{
     Break, EndBreak, ListChange, ListDelete, ListNew, ListShow, ScheduledChange, ScheduledDelete,
@@ -19,7 +22,7 @@ use print::Reader;
 
 /// Block apps and sites on this Mac.
 #[derive(Parser)]
-#[command(name = "embargo", flatten_help = true)]
+#[command(name = "embargo")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -46,13 +49,11 @@ enum Ask {
     /// Stop a block
     Stop(Stop),
     /// The lists of apps and sites that blocks use
-    #[command(flatten_help = true)]
     List {
         #[command(subcommand)]
         command: ListCommand,
     },
     /// The blocks that start and end by themselves
-    #[command(flatten_help = true)]
     Scheduled {
         #[command(subcommand)]
         command: ScheduledCommand,
@@ -113,9 +114,16 @@ impl From<Ask> for Request {
     }
 }
 
+/// Only the answer's own stream counts, since it can go to a file while errors
+/// go to the window.
+fn terminal() -> Reader {
+    let columns = terminal_size_of(io::stdout()).map(|(Width(columns), _)| columns.into());
+    Reader::Terminal { columns }
+}
+
 fn main() -> ExitCode {
     let answer = match Cli::parse().command {
-        Command::Ask(ask) => app::answer(&ask.into(), Reader::Terminal),
+        Command::Ask(ask) => app::answer(&ask.into(), terminal()),
         Command::Mcp => {
             return match mcp::run() {
                 Ok(()) => ExitCode::SUCCESS,
@@ -128,11 +136,11 @@ fn main() -> ExitCode {
     };
     match answer {
         Ok(words) => {
-            println!("{words}");
+            anstream::println!("{words}");
             ExitCode::SUCCESS
         }
         Err(problem) => {
-            eprintln!("{problem}");
+            anstream::eprintln!("{problem}");
             ExitCode::FAILURE
         }
     }

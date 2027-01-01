@@ -5,6 +5,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::{env, fs, io};
 
+use anstream::adapter::strip_str;
 use embargo_core::Request;
 use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::handler::server::wrapper::Parameters;
@@ -183,9 +184,14 @@ async fn answer(request: impl Into<Request>) -> CallToolResult {
     let request = request.into();
     let asked = tokio::task::spawn_blocking(move || app::answer(&request, Reader::AiApp));
     match asked.await.expect("asking never panics") {
-        Ok(words) => CallToolResult::success(vec![ContentBlock::text(words)]),
-        Err(problem) => failed(problem),
+        Ok(words) => CallToolResult::success(vec![ContentBlock::text(plain(&words))]),
+        Err(problem) => failed(plain(&problem)),
     }
+}
+
+/// An AI app shows colour codes as text.
+fn plain(words: &str) -> String {
+    strip_str(words).to_string()
 }
 
 fn failed(problem: String) -> CallToolResult {
