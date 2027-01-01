@@ -47,7 +47,8 @@ if [ $# -gt 0 ]; then
   mkdir "$new/Contents/Resources"
   cp "$@" "$new/Contents/Resources/"
 fi
-# The version number is typed in here until #11.
+version="$(cargo pkgid --locked -p embargo-app)"
+version="${version##*[#@]}"
 cat > "$new/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -58,8 +59,8 @@ cat > "$new/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>$id</string>
   <key>CFBundleName</key><string>$name</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.0.1</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSUIElement</key><$agent/>
   <key>NSAppleEventsUsageDescription</key><string>Embargo looks at the open tabs to block the sites on your list.</string>
