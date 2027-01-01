@@ -93,14 +93,6 @@ pub static BROWSERS: &[Browser] = &[
         tabs: CHROMIUM,
     },
     Browser {
-        bundle_id: "com.ardia.browser",
-        name: "Ardia",
-        tabs: Tabs::Can {
-            tab: *b"DiaT",
-            address: *b"URL ",
-        },
-    },
-    Browser {
         bundle_id: "org.mozilla.firefox",
         name: "Firefox",
         tabs: Tabs::Cannot,
@@ -237,9 +229,6 @@ impl Watcher {
         let open = self.target.get(&addresses, EVENT_LIMIT)?;
         let open = open.map(|list| list.texts()).unwrap_or_default();
         self.swapped.retain(|page, _| open.contains(page));
-        if open.is_empty() && self.windows_have_no_id()? {
-            return Ok(Answer::Broken);
-        }
         let mut answer = Answer::Clean;
         for page in &open {
             let Some(site) = self.list.site(page) else {
@@ -263,13 +252,5 @@ impl Watcher {
             }
         }
         Ok(answer)
-    }
-
-    /// Ardia sometimes gives its windows no ID and no tabs. A window that never
-    /// has tabs, such as the settings, has an ID.
-    fn windows_have_no_id(&self) -> Result<bool, Failure> {
-        let ids = Descriptor::windows().property(*b"ID  ");
-        let ids = self.target.get(&ids, EVENT_LIMIT)?;
-        Ok(ids.is_some_and(|ids| ids.items().iter().any(|id| id.texts().is_empty())))
     }
 }

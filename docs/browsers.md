@@ -12,7 +12,6 @@ What Embargo does when a page on a blocked site is open. [ADR 0002](adr/0002-ask
 | Vivaldi | Swaps the page | Passes every case on macOS 26 and 27, 2026-12-31 |
 | Arc | Blocks the whole browser | Homebrew no longer installs it, so the check can't run in it |
 | Helium | Swaps the page | Passes every case on macOS 26 and 27, 2026-12-31 |
-| Ardia | Swaps the page, or blocks the whole browser | Passes every case on macOS 26 and 27, 2026-12-31. On macOS 27 a blocked page stays for about 0.7 seconds, where the other browsers take about 0.2. It sometimes starts without telling Embargo about its tabs, and Embargo then blocks all of it |
 | Firefox | Blocks the whole browser | Firefox gives no way to ask which site is open |
 
 Embargo doesn't see a browser that isn't in this table.

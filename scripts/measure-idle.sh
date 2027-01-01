@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Measure what Embargo uses while nothing blocked is open. Exits 1 at 1% of a
-# CPU core or 80 MB of memory, or more.
+# Measure what Embargo uses while nothing blocked is open.
+# usage: measure-idle.sh [percent]
+#   percent  of a CPU core that is too much, 1 when left out
+# Exits 1 at that much CPU or 80 MB of memory, or more.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SECONDS_MEASURED=30
+limit="${1:-1}"
+[[ "$limit" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { sed -n '3,4p' "$0" >&2; exit 64; }
 
 bash scripts/build-app.sh
 pkill -x Embargo && sleep 1 || true
@@ -27,9 +31,9 @@ sleep "$SECONDS_MEASURED"
 after="$(cpu_seconds)"
 bytes="$(footprint -f bytes "$pid" | awk '/Footprint:/ { for (i = 1; i < NF; i++) if ($i == "Footprint:") print $(i + 1); exit }')"
 
-awk -v before="$before" -v after="$after" -v seconds="$SECONDS_MEASURED" -v bytes="$bytes" 'BEGIN {
+awk -v before="$before" -v after="$after" -v seconds="$SECONDS_MEASURED" -v bytes="$bytes" -v limit="$limit" 'BEGIN {
   cpu = (after - before) / seconds * 100
   memory = bytes / 1000000
-  printf "Idle: %.2f%% of one CPU core, %.1f MB of memory\n", cpu, memory
-  exit !(bytes > 0 && cpu < 1 && memory < 80)
+  printf "Idle: %.2f%% of one CPU core, %.1f MB of memory. Too much: %s%%, 80 MB\n", cpu, memory, limit
+  exit !(bytes > 0 && cpu < limit && memory < 80)
 }' | tee "${GITHUB_STEP_SUMMARY:-/dev/null}"
