@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Open youtube.com in every browser on this Mac and say where Embargo swaps it.
+# Open youtube.com in the browsers on this Mac and say where Embargo swaps it.
 # usage: check-browsers.sh [--times] [browser]...
 #   --times  also measure 20 swaps in each browser that passes every case
-#   browser  one that must have a result, such as Chrome
+#   browser  one to test, such as Chrome. With none, every browser on this Mac
 # Exits 1 when a case failed, a browser was too slow or one has no result, and
 # 3 when none failed but macOS didn't allow one. The screen isn't yours for a
 # few minutes.
@@ -47,7 +47,9 @@ new_private_window() {
 }
 
 "$check/Contents/MacOS/EmbargoCheck" --list > "$work/browsers"
+: > "$work/all"
 while IFS=$'\t' read -r id name <&3; do
+  [ $# -eq 0 ] || [[ " $* " = *" $name "* ]] || continue
   run="$(mktemp -d "$work/run.XXXXXX")"
   mkfifo "$run/asks" "$run/answers"
   exec 4<> "$run/asks" 5<> "$run/answers"
