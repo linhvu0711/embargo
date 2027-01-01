@@ -153,6 +153,11 @@ pub enum Refusal {
         name: String,
         until: When,
     },
+    NoLocked,
+    /// The emergency pass was used less than 7 days ago.
+    PassUsed {
+        again: When,
+    },
     /// The change would make a running Hard or Locked block weaker.
     OnlyStricter {
         name: String,
@@ -232,6 +237,10 @@ impl fmt::Display for Refusal {
                 "{name} is Locked until {until}. Only the emergency pass ends it, \
                  and that is only in the Embargo app."
             ),
+            Self::NoLocked => f.write_str("No Locked block is running."),
+            Self::PassUsed { again } => {
+                write!(f, "The emergency pass was used. Next one: {again}.")
+            }
             Self::OnlyStricter { name, level, until } => write!(
                 f,
                 "{name} runs on {level} until {until}. \

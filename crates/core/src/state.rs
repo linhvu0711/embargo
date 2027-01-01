@@ -33,7 +33,12 @@ struct Setup {
 struct Here {
     blocks: Vec<Block>,
     stopped: Vec<Stopped>,
+    /// When the emergency pass was last used.
+    pass_used: Option<Timestamp>,
 }
+
+/// How long after the emergency pass the next one comes, in seconds.
+const PASS_AGAIN: i64 = 7 * 24 * 60 * 60;
 
 /// A scheduled block that the person stopped. It doesn't start again before
 /// these hours are over.
@@ -56,6 +61,30 @@ impl State {
         let reply = next.carry_out(request, now, mac)?;
         *self = next;
         Ok(reply)
+    }
+
+    /// The emergency pass: ends every Locked block. It is no `Request`, so the
+    /// command can't send it. #6 brings its button.
+    pub fn use_pass(&mut self, now: Timestamp, mac: &dyn Mac) -> Result<(), Refusal> {
+        self.tick(now, mac);
+        let again = self.here.pass_used.map(|used| used.after(PASS_AGAIN));
+        if let Some(again) = again.filter(|again| now < *again) {
+            return Err(Refusal::PassUsed {
+                again: When::new(again, now, mac),
+            });
+        }
+        let locked = |state: &Self| {
+            let is_locked = |block| state.setup.level_of(block) == Level::Locked;
+            state.here.blocks.iter().position(is_locked)
+        };
+        if locked(self).is_none() {
+            return Err(Refusal::NoLocked);
+        }
+        while let Some(place) = locked(self) {
+            self.end_early(place);
+        }
+        self.here.pass_used = Some(now);
+        Ok(())
     }
 
     /// Does what time alone brings. Called often, and it catches up after
@@ -1139,6 +1168,45 @@ mod tests {
         // Then
         let running = status(&mut state, at(0, 8, 0)).running;
         assert_eq!(running[0].until.at, at(0, 17, 0));
+    }
+
+    #[test]
+    fn ends_every_locked_block_with_one_pass_in_7_days() {
+        // Given
+        let monday = at(-7, 10, 0);
+        let mut state = State::default();
+        for request in [
+            new_list("Social", &["Slack"], &[]),
+            new_list("Video", &[], &["youtube.com"]),
+        ] {
+            state.answer(request, monday, &TestMac).unwrap();
+        }
+        assert_eq!(state.use_pass(monday, &TestMac), Err(Refusal::NoLocked));
+        for request in [
+            new_scheduled("Work", Some("every-day"), "09:00", "17:00", "locked"),
+            start("Social", "24h", "locked"),
+            start("Video", "24h", "hard"),
+        ] {
+            state.answer(request, monday, &TestMac).unwrap();
+        }
+        let again = When::new(at(0, 10, 0), at(0, 9, 59), &TestMac);
+        let used = Refusal::PassUsed { again };
+        for (now, pass, after) in [
+            (monday, Some(Ok(())), &["Video"][..]),
+            (at(-6, 9, 0), None, &["Video", "Work"]),
+            (at(0, 10, 0).after(-1), Some(Err(used)), &["Work"]),
+            (at(0, 10, 0), Some(Ok(())), &[]),
+        ] {
+            // When
+            state.tick(now, &TestMac);
+            let answer = pass.is_some().then(|| state.use_pass(now, &TestMac));
+            state.tick(now, &TestMac);
+            // Then
+            assert_eq!(answer, pass, "{now:?}");
+            let running = status(&mut state, now).running;
+            let names: Vec<&str> = running.iter().map(|block| block.name.as_str()).collect();
+            assert_eq!(names, after, "{now:?}");
+        }
     }
 
     #[test]
