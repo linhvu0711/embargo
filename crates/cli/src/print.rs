@@ -1,11 +1,28 @@
-//! The words each answer is printed in.
+//! The words and colours each answer is printed in.
 
-use embargo_core::{Damaged, List, Refusal, Reply, Running, Scheduled, Status};
+use anstyle::{AnsiColor, Style};
+use embargo_core::{Damaged, Level, List, Refusal, Reply, Running, Scheduled, Status};
+
+use crate::layout::{self, Row, paint};
+
+const GREEN: Style = AnsiColor::Green.on_default();
+const YELLOW: Style = AnsiColor::Yellow.on_default();
+const RED: Style = AnsiColor::Red.on_default();
+const BLUE: Style = AnsiColor::Blue.on_default();
+const GREY: Style = AnsiColor::BrightBlack.on_default();
+const BOLD: Style = Style::new().bold();
+
+/// How many steps the bar of the time left has.
+const STEPS: i64 = 10;
 
 /// Who reads the answer. Each one is told how to go on in its own way.
 #[derive(Clone, Copy)]
 pub enum Reader {
-    Terminal,
+    Terminal {
+        /// The width of the window. `None` when the answer goes to a file or
+        /// another program.
+        columns: Option<usize>,
+    },
     AiApp,
 }
 
@@ -13,8 +30,15 @@ impl Reader {
     /// What helps the person in Terminal, or the AI app.
     fn pick(self, terminal: &'static str, ai_app: &'static str) -> &'static str {
         match self {
-            Self::Terminal => terminal,
+            Self::Terminal { .. } => terminal,
             Self::AiApp => ai_app,
+        }
+    }
+
+    fn columns(self) -> Option<usize> {
+        match self {
+            Self::Terminal { columns } => columns,
+            Self::AiApp => None,
         }
     }
 }
@@ -26,13 +50,20 @@ pub fn text(reply: &Reply, reader: Reader) -> String {
                 ": embargo list new <NAME> --app <APP> --site <SITE>",
                 " the tool list_new.",
             );
-            format!("No lists yet. Make one with{how}")
+            format!("No lists yet.\n{}", hint("Make one", how))
         }
         Reply::Lists(lists) => lines(lists.iter().map(list)),
         Reply::List(one) => list(one),
         Reply::Deleted(name) => format!("Deleted {name}."),
         Reply::Status(all) => status(all, reader),
-        Reply::Started(block) => running(block),
+        Reply::Started(block) => format!(
+            "{} Started {}  {}  {}, until {}",
+            paint(GREEN, "✔"),
+            paint(BOLD, &block.name),
+            level(block.level),
+            left(block.seconds_left),
+            block.until
+        ),
         Reply::Wait { name, seconds } => format!(
             "{name} is on Hard. Wait {}, then {} again within 2 minutes.",
             wait(*seconds),
@@ -47,7 +78,7 @@ pub fn text(reply: &Reply, reader: Reader) -> String {
                  --end <TIME> --level <LEVEL>",
                 " the tool scheduled_new.",
             );
-            format!("No scheduled blocks yet. Make one with{how}")
+            format!("No scheduled blocks yet.\n{}", hint("Make one", how))
         }
         Reply::ScheduledBlocks(blocks) => lines(blocks.iter().map(scheduled)),
         Reply::ScheduledBlock(block) => scheduled(block),
@@ -77,26 +108,36 @@ pub fn refusal(refusal: &Refusal, reader: Reader) -> String {
         ),
         _ => return refusal.to_string(),
     };
-    format!("{refusal} {see} with{how}")
+    format!("{refusal}\n{}", hint(see, how))
+}
+
+/// What helps, on a line of its own.
+fn hint(what: &str, how: &str) -> String {
+    paint(GREY, format!("  {what} with{how}"))
 }
 
 fn status(status: &Status, reader: Reader) -> String {
-    let empty = status
-        .running
-        .is_empty()
-        .then(|| refusal(&Refusal::NothingRuns, reader));
+    let blocks = if status.running.is_empty() {
+        refusal(&Refusal::NothingRuns, reader)
+    } else {
+        running(&status.running, reader)
+    };
     let next = status.next.as_ref().map(|next| {
         let at = if next.starts.days_ahead == 0 {
             "at "
         } else {
             ""
         };
-        format!("Next: {} starts {at}{}.", next.name, next.starts)
+        format!(
+            "{}  {}  {at}{}",
+            paint(BOLD, "Next"),
+            next.name,
+            next.starts
+        )
     });
-    lines(
+    parts(
         (status.damaged.as_ref().map(damaged).into_iter())
-            .chain(empty)
-            .chain(status.running.iter().map(running))
+            .chain([blocks])
             .chain(next),
     )
 }
@@ -108,9 +149,27 @@ fn damaged(damaged: &Damaged) -> String {
         "started empty"
     };
     format!(
-        "Embargo couldn't read its saved file, so it {went_on}. The old file is {}.",
+        "{} Embargo couldn't read its saved file, so it {went_on}. The old file is {}.",
+        paint(YELLOW, "!"),
         damaged.kept_as
     )
+}
+
+/// With an empty line between them.
+fn parts(parts: impl Iterator<Item = String>) -> String {
+    parts.collect::<Vec<_>>().join("\n\n")
+}
+
+fn count(number: usize, one: &str) -> String {
+    let many = if number == 1 { "" } else { "s" };
+    paint(GREY, format!("{number} {one}{many}"))
+}
+
+fn headings<const N: usize>(words: [&str; N]) -> Row {
+    Row {
+        cells: words.map(|word| paint(GREY, word)).into(),
+        note: None,
+    }
 }
 
 fn lines(lines: impl Iterator<Item = String>) -> String {
@@ -130,18 +189,48 @@ fn scheduled(block: &Scheduled) -> String {
     )
 }
 
-fn running(block: &Running) -> String {
-    let on_break = match &block.break_until {
-        Some(until) => format!(", on a break until {until}"),
-        None => String::new(),
-    };
+fn running(blocks: &[Running], reader: Reader) -> String {
+    let mut rows = vec![headings(["#", "block", "level", "left", "until"])];
+    rows.extend(blocks.iter().map(|block| {
+        let on_break = |until| paint(BLUE, format!("on a break until {until}"));
+        Row {
+            cells: vec![
+                block.id.to_string(),
+                block.name.clone(),
+                level(block.level),
+                format!("{}  {}", bar(block), left(block.seconds_left)),
+                block.until.to_string(),
+            ],
+            note: block.break_until.map(on_break),
+        }
+    }));
+    let table = layout::table(&rows, reader.columns());
+    format!("{table}\n  {}", count(blocks.len(), "block"))
+}
+
+fn level(level: Level) -> String {
+    paint(color(level), format!("● {level}"))
+}
+
+fn color(level: Level) -> Style {
+    match level {
+        Level::Easy => GREEN,
+        Level::Hard => YELLOW,
+        Level::Locked => RED,
+    }
+}
+
+/// The share of its time that is left, rounded up, so a step stays lit until
+/// the block ends.
+fn bar(block: &Running) -> String {
+    // A clock that was set back can put the start after the end.
+    let whole = (block.until.at.0 - block.started.at.0).max(1);
+    let lit = (block.seconds_left * STEPS + whole - 1) / whole;
+    let lit = lit.clamp(1, STEPS) as usize;
     format!(
-        "{}  {}, {}: {} left, until {}{on_break}.",
-        block.id,
-        block.name,
-        block.level,
-        left(block.seconds_left),
-        block.until
+        "{}{}",
+        paint(color(block.level), "▰".repeat(lit)),
+        paint(GREY, "▱".repeat(STEPS as usize - lit))
     )
 }
 
