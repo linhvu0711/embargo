@@ -15,10 +15,12 @@ const PAUSE: Duration = Duration::from_millis(100);
 /// Both are words for the reader. The error is a refusal, or why no answer
 /// came.
 pub fn answer(request: &Request, reader: Reader) -> Result<String, String> {
-    match ask(request)? {
-        Ok(reply) => Ok(print::text(&reply, reader)),
-        Err(refusal) => Err(print::refusal(&refusal, reader)),
-    }
+    let problem = match ask(request) {
+        Ok(Ok(reply)) => return Ok(print::text(request, &reply, reader)),
+        Ok(Err(refusal)) => print::refusal(&refusal, reader),
+        Err(problem) => problem,
+    };
+    Err(print::failed(&problem))
 }
 
 /// The outer error says why no answer came.

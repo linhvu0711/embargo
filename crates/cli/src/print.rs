@@ -3,7 +3,7 @@
 use std::slice;
 
 use anstyle::{AnsiColor, Style};
-use embargo_core::{Damaged, Level, List, Refusal, Reply, Running, Scheduled, Status};
+use embargo_core::{Damaged, Level, List, Refusal, Reply, Request, Running, Scheduled, Status};
 
 use crate::layout::{self, Row, paint};
 
@@ -45,7 +45,7 @@ impl Reader {
     }
 }
 
-pub fn text(reply: &Reply, reader: Reader) -> String {
+pub fn text(request: &Request, reply: &Reply, reader: Reader) -> String {
     match reply {
         Reply::Lists(lists) if lists.is_empty() => {
             let how = reader.pick(
@@ -58,25 +58,31 @@ pub fn text(reply: &Reply, reader: Reader) -> String {
             let groups = lists.iter().map(|one| list(one, reader));
             parts(groups.chain([count(lists.len(), "list")]))
         }
-        Reply::List(one) => list(one, reader),
-        Reply::Deleted(name) => format!("Deleted {name}."),
+        Reply::List(one) => match did(request) {
+            None => list(one, reader),
+            Some(did) => format!("{}\n{}", done(did, &one.name), contents(one, reader)),
+        },
+        Reply::Deleted(name) => done("Deleted", name),
         Reply::Status(all) => status(all, reader),
         Reply::Started(block) => format!(
-            "{} Started {}  {}  {}, until {}",
-            paint(GREEN, "✔"),
-            paint(BOLD, &block.name),
+            "{}  {}  {}, until {}",
+            done("Started", &block.name),
             level(block.level),
             left(block.seconds_left),
             block.until
         ),
-        Reply::Wait { name, seconds } => format!(
-            "{name} is on Hard. Wait {}, then {} again within 2 minutes.",
-            wait(*seconds),
-            reader.pick("run the same command", "ask")
-        ),
-        Reply::OnBreak { name, until } => format!("{name} is on a break until {until}."),
-        Reply::BreakEnded(name) => format!("The break is over. {name} blocks again."),
-        Reply::Stopped(name) => format!("Stopped {name}."),
+        Reply::Wait { name, seconds } => {
+            let how = reader.pick("run the same command", "ask");
+            format!(
+                "{} {name} is on Hard. Wait {}.\n{}",
+                paint(YELLOW, "○"),
+                wait(*seconds),
+                paint(GREY, format!("  Then {how} again within 2 minutes."))
+            )
+        }
+        Reply::OnBreak { name, until } => ok(format!("{name} is on a break until {until}.")),
+        Reply::BreakEnded(name) => ok(format!("The break is over. {name} blocks again.")),
+        Reply::Stopped(name) => done("Stopped", name),
         Reply::ScheduledBlocks(blocks) if blocks.is_empty() => {
             let how = reader.pick(
                 ": embargo scheduled new <NAME> --list <LIST> --days <DAYS> --start <TIME> \
@@ -90,8 +96,44 @@ pub fn text(reply: &Reply, reader: Reader) -> String {
             scheduled(blocks, reader),
             count(blocks.len(), "scheduled block")
         ),
-        Reply::ScheduledBlock(block) => scheduled(slice::from_ref(block), reader),
+        Reply::ScheduledBlock(block) => match did(request) {
+            None => scheduled(slice::from_ref(block), reader),
+            Some(did) => format!(
+                "{}  {}  {}  {}  {}{}",
+                done(did, &block.name),
+                block.list,
+                block.days,
+                hours(block),
+                level(block.level),
+                if block.on { "" } else { "  off" }
+            ),
+        },
     }
+}
+
+/// What was done to the list or scheduled block in the answer. `None` when
+/// the reader only asked to see it.
+fn did(request: &Request) -> Option<&'static str> {
+    match request {
+        Request::NewList { .. } => Some("Made"),
+        Request::NewScheduled { .. } => Some("Scheduled"),
+        Request::ChangeList { .. } | Request::ChangeScheduled { .. } => Some("Changed"),
+        Request::SwitchScheduled { on: true, .. } => Some("Switched on"),
+        Request::SwitchScheduled { on: false, .. } => Some("Switched off"),
+        _ => None,
+    }
+}
+
+fn done(did: &str, name: &str) -> String {
+    ok(format!("{did} {}", paint(BOLD, name)))
+}
+
+fn ok(words: String) -> String {
+    format!("{} {words}", paint(GREEN, "✔"))
+}
+
+pub fn failed(problem: &str) -> String {
+    format!("{} {problem}", paint(RED, "✘"))
 }
 
 pub fn refusal(refusal: &Refusal, reader: Reader) -> String {
