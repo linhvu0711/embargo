@@ -124,6 +124,7 @@ addEventListener('load', () => {
       block('three')
       set('pass', 'used')
     },
+    refused: () => block('hard'), // the prototype never refuses
     idle() {},
     'idle-locked'() {
       document.querySelector('[data-a=q-len][data-v="120"]').click()
@@ -159,6 +160,10 @@ addEventListener('load', () => {
     'updates-unknown': () => settings('not installed'),
     start: () => open('start'),
     'start-other': () => document.querySelector('[data-a=q-other]').click(),
+    'start-bad-length'() {
+      document.querySelector('[data-a=q-other]').click()
+      type(document.querySelector('[data-i=h]'), '25')
+    },
     'start-no-lists'() {
       set('data', 'empty')
       open('start')

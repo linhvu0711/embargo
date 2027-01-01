@@ -3,6 +3,7 @@
 
 use std::f32::consts::PI;
 
+use embargo_core::BreakLength;
 use rune::{
     Align, BackdropBlur, Color, Curve, Cx, Drag, Easing, El, HasPopup, HelpLook, Icon, ScrollSpec,
     Shadow, Side, TextEdit, Transition, Tx, col, el, icon, row, text, text_input,
@@ -673,9 +674,9 @@ fn face(look: &Look, kind: Kind) -> (El, Color) {
 }
 
 /// The lengths of a break, in minutes.
-const SHORTEST: u8 = 5;
-const LONGEST: u8 = 30;
-const STEP: u8 = 5;
+const SHORTEST: u32 = BreakLength::SHORTEST;
+const LONGEST: u32 = BreakLength::LONGEST;
+const STEP: u32 = BreakLength::STEP;
 /// The bar reaches past the middle of the handle at its two ends.
 const BEFORE: f32 = 26.0;
 const AFTER: f32 = 12.0;
@@ -683,12 +684,12 @@ const AFTER: f32 = 12.0;
 /// Picks the length of a break, on a block card.
 pub fn slider<S: 'static>(
     tone: &Tone,
-    minutes: u8,
-    pick: impl Fn(&mut S, u8, &mut Tx) + Copy + 'static,
+    minutes: u32,
+    pick: impl Fn(&mut S, u32, &mut Tx) + Copy + 'static,
 ) -> El {
-    let part = |minutes: u8| f32::from(minutes - SHORTEST) / f32::from(LONGEST - SHORTEST);
+    let part = |minutes: u32| (minutes - SHORTEST) as f32 / (LONGEST - SHORTEST) as f32;
     let white = Color::WHITE;
-    let end = |minutes: u8| {
+    let end = |minutes: u32| {
         text(minutes.to_string())
             .font(look::font(12.0, 700.0, 20.0).features("tnum"))
             .color(white.alpha(0.9))
@@ -702,7 +703,7 @@ pub fn slider<S: 'static>(
             .size(side, side)
             .radius(side / 2.0)
     };
-    let dots = (SHORTEST..=LONGEST).step_by(STEP.into()).map(|dot| {
+    let dots = (SHORTEST..=LONGEST).step_by(STEP as usize).map(|dot| {
         let color = if dot < minutes {
             tone.ramp.0.alpha(0.55)
         } else {
@@ -728,16 +729,12 @@ pub fn slider<S: 'static>(
         .no_focus_ring()
         .on_drag(move |state: &mut S, drag: &mut Drag, tx: &mut Tx| {
             let part = (drag.x - BEFORE) / (drag.w - BEFORE - AFTER);
-            let steps = part.clamp(0.0, 1.0) * f32::from((LONGEST - SHORTEST) / STEP);
-            pick(state, SHORTEST + steps.round() as u8 * STEP, tx);
+            let steps = part.clamp(0.0, 1.0) * ((LONGEST - SHORTEST) / STEP) as f32;
+            pick(state, SHORTEST + steps.round() as u32 * STEP, tx);
         })
         .on_step(move |state: &mut S, steps, tx: &mut Tx| {
-            let minutes = i32::from(minutes) + steps * i32::from(STEP);
-            pick(
-                state,
-                minutes.clamp(SHORTEST.into(), LONGEST.into()) as u8,
-                tx,
-            );
+            let minutes = minutes.saturating_add_signed(steps * STEP as i32);
+            pick(state, minutes.clamp(SHORTEST, LONGEST), tx);
         })
         .grow(1.0)
         .min_w(0.0)

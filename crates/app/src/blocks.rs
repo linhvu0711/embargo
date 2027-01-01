@@ -1,5 +1,6 @@
 //! The Blocks page, and the form that starts a block.
 
+use embargo_core::Length;
 use rune::{El, TextEdit, Tx, col, el, row, text};
 
 use crate::look::{self, Look, Ramp, font, title};
@@ -12,8 +13,6 @@ use crate::{card, icons, lists, schedule};
 
 /// In minutes. The ring is full at the last one.
 const LENGTHS: [u16; 4] = [25, 60, 120, 240];
-const SHORTEST: u16 = 5;
-const LONGEST: u16 = 24 * 60;
 
 const TITLE: &str = "Start a block";
 
@@ -21,8 +20,8 @@ pub struct StartForm {
     pub list: Option<ListId>,
     /// None for a length the person types.
     pub minutes: Option<u16>,
-    hours: TextEdit,
-    rest: TextEdit,
+    pub hours: TextEdit,
+    pub rest: TextEdit,
     pub level: Level,
 }
 
@@ -37,7 +36,7 @@ impl StartForm {
         }
     }
 
-    /// In minutes. None when it is too short or too long, and #6 says so.
+    /// In minutes. None when it is too short or too long.
     fn length(&self) -> Option<u16> {
         let typed = || {
             let number = |field: &TextEdit| match field.text.as_str() {
@@ -48,7 +47,7 @@ impl StartForm {
             hours.checked_add(number(&self.rest)?)
         };
         let minutes = self.minutes.or_else(typed)?;
-        (SHORTEST..=LONGEST).contains(&minutes).then_some(minutes)
+        Length::of_minutes(minutes).map(|_| minutes)
     }
 }
 
@@ -71,11 +70,11 @@ pub fn page(window: &Window, look: &Look, width: f32) -> El {
     let top = match &data.running[..] {
         [] if data.lists.is_empty() => no_lists(look).key("no-lists"),
         [] => start_card(window, look).key("start-card"),
-        [block] => card::large(data, block, look, width),
+        [block] => card::large::<Window>(data, block, look, width),
         blocks => el().gap(10.0).equal_rows(blocks.len()).children(
             blocks
                 .iter()
-                .map(|block| card::small(data, block, look, width)),
+                .map(|block| card::small::<Window>(data, block, look, width)),
         ),
     };
     let body = col()
@@ -149,7 +148,7 @@ fn start_card(window: &Window, look: &Look) -> El {
         .key("start")
         .on_press(move |window: &mut Window| {
             if let Some(list) = window.quick_list() {
-                window.start(list, minutes, level);
+                window.start_block(list, minutes, level);
             }
         });
     let form = col()
@@ -226,7 +225,7 @@ pub(crate) fn sheet(window: &Window, form: &StartForm, look: &Look) -> El {
         .key("start-block")
         .on_press(move |window: &mut Window| {
             if let Some((list, minutes)) = ready {
-                window.start(list, minutes, level);
+                window.start_block(list, minutes, level);
             }
         });
     let foot = Foot {
@@ -274,7 +273,11 @@ pub(crate) fn sheet(window: &Window, form: &StartForm, look: &Look) -> El {
             &about,
             [lengths],
         ))
-        .children(form.minutes.is_none().then(|| own_length(form, look)));
+        .children(
+            form.minutes
+                .is_none()
+                .then(|| own_length(form, length.is_none(), look)),
+        );
     let levels = parts::levels(look, level, Level::Easy, |window: &mut Window, level| {
         if let Some(form) = self::form(window) {
             form.level = level;
@@ -284,7 +287,7 @@ pub(crate) fn sheet(window: &Window, form: &StartForm, look: &Look) -> El {
 }
 
 /// The fields for a length the person types.
-fn own_length(form: &StartForm, look: &Look) -> El {
+fn own_length(form: &StartForm, wrong: bool, look: &Look) -> El {
     let unit = |words: &str| text(words).font(font(13.0, 400.0, 20.0)).color(look.text2);
     let hours = parts::short_field(look, &form.hours, "Hours")
         .key("hours")
@@ -303,6 +306,13 @@ fn own_length(form: &StartForm, look: &Look) -> El {
                 keep_digits(&mut form.rest);
             }
         });
+    let words = wrong.then(|| {
+        text("From 5 minutes to 24 hours.")
+            .role("alert")
+            .font(font(12.0, 500.0, 16.0))
+            .color(look.red)
+            .grow(1.0)
+    });
     row()
         .mt(2.0)
         .px(14.0)
@@ -310,9 +320,10 @@ fn own_length(form: &StartForm, look: &Look) -> El {
         .gap(8.0)
         .items_center()
         .justify_end()
-        .child(hours)
+        .children(words)
+        .child(parts::red_when(wrong, look, hours))
         .child(unit("h"))
-        .child(minutes)
+        .child(parts::red_when(wrong, look, minutes))
         .child(unit("min"))
 }
 

@@ -6,7 +6,7 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 
 use block_screen::BlockScreen;
-use embargo_app::appearance::Saved;
+use embargo_app::appearance;
 use embargo_app::command::{Change, LINK, PROGRAM};
 use embargo_app::view::Rules;
 use embargo_app::window::{self, Ask, Window};
@@ -47,8 +47,6 @@ static UPDATE: Mutex<Update> = Mutex::new(Update::Unknown);
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let quiet = start_is_quiet() || std::env::args().any(|argument| argument == NO_WINDOW);
     let folder = embargo_engine::folder().ok_or("Embargo can't find the person's home folder.")?;
-    let saved = Saved::new(folder.clone());
-    let scheme = saved.read().scheme();
     let mut app = App::new(window::spec())
         // Rune reads the arguments too, and `--no-window` is not one of its own.
         .args([])
@@ -57,7 +55,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             drag_regions: true,
             ..Chrome::DEFAULT
         })
-        .color_scheme(scheme)
         // Else Tab stops only at text fields on a Mac with its first settings.
         .tab_visits_controls(true)
         .windowless_if(move |why| quiet || why.is_login_item())
@@ -105,7 +102,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     })?;
     let rules = InProcess(engine.handle());
-    let app = app.init(move || new_window(rules, saved));
+    let scheme = appearance::scheme(rules.view().appearance);
+    let app = app.color_scheme(scheme).init(|| new_window(rules));
     let icon = TrayIcon::from_png(MENU_BAR_ICON)?.template(true);
     // Only `Quit` until #6 brings the full menu.
     let menu = TraySpec::new("embargo", "Embargo", icon)
@@ -141,10 +139,14 @@ impl Rules for InProcess {
     fn view(&self) -> View {
         self.0.view()
     }
+
+    fn use_pass(&self) -> Result<(), Refusal> {
+        self.0.use_pass()
+    }
 }
 
-fn new_window(rules: InProcess, saved: Saved) -> Window {
-    let mut window = Window::open(rules, saved);
+fn new_window(rules: InProcess) -> Window {
+    let mut window = Window::open(rules);
     window.change_command = Some(change_command);
     window.updates = updates();
     window.on_updates = Some(Box::new(|ask| {

@@ -12,7 +12,7 @@ use embargo_app::model::{
 };
 use embargo_app::time::{Moment, TimeOfDay};
 use embargo_app::window::{self, Page, Sheet, Updates, Window};
-use embargo_core::{Day, Failed, Timestamp, Update, When};
+use embargo_core::{Day, Failed, PASS_AGAIN, Refusal, Timestamp, Update, When};
 use rune::{AppSpec, TextEdit};
 
 /// A name, which `docs/prototype/states.js` has too, and how to get there.
@@ -72,6 +72,11 @@ static SCENES: &[Scene] = &[
         three(window);
         window.data.pass = false;
     }),
+    ("refused", |window| {
+        focus(window);
+        let words = Refusal::NotSaved.to_string();
+        window.data.refused = Some((Some(BlockId(2)), words));
+    }),
     ("idle", |_| ()),
     ("idle-locked", |window| {
         window.quick.minutes = 120;
@@ -121,6 +126,12 @@ static SCENES: &[Scene] = &[
     ("updates-unknown", |window| updates(window, Update::Unknown)),
     ("start", Window::open_start),
     ("start-other", Window::open_own_length),
+    ("start-bad-length", |window| {
+        window.open_own_length();
+        if let Some(Sheet::Start(form)) = window.sheets.last_mut() {
+            form.hours = TextEdit::new("25");
+        }
+    }),
     ("start-no-lists", |window| {
         nothing(window);
         window.open_start();
@@ -470,7 +481,8 @@ fn data() -> Data {
         running: Vec::new(),
         next: Some((ScheduledId(2), at(13, 0))),
         pass: true,
-        next_pass: at(0, 0) + 7 * 24 * 60 * 60,
+        next_pass: at(0, 0) + PASS_AGAIN,
+        ..Data::default()
     }
 }
 

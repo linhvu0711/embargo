@@ -2,23 +2,23 @@
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use embargo_core::{Reply, Request, Update};
+use embargo_core::{Appearance, Reply, Request, Update};
 use rune::{
     Align, AppSpec, Current, Cx, El, Icon, ScrollSpec, Tx, WakeKey, col, el, icon, row, text,
 };
 
-use crate::appearance::{Appearance, Saved};
+use crate::acts::Acts;
 use crate::blocks::StartForm;
 use crate::command::{self, Change, Command};
 use crate::dialogs::{Dialog, dialog};
 use crate::guide::{self, AiApp};
 use crate::lists::ListForm;
 use crate::look::{self, Look};
-use crate::model::{Act, Asked, BlockId, Data, Level, ListId, ScheduledId};
+use crate::model::{BlockId, Data, Level, ListId, ScheduledId};
 use crate::parts::{self, Kind};
 use crate::schedule::BlockForm;
 use crate::view::Rules;
-use crate::{blocks, icons, lists, schedule, settings};
+use crate::{appearance, blocks, icons, lists, schedule, settings};
 
 /// Wix Madefor Display. Its licence goes into the app beside it.
 static FONTS: &[&[u8]] = &[include_bytes!("../assets/WixMadeforDisplay.ttf")];
@@ -140,12 +140,8 @@ pub struct Window {
     pub updates: Updates,
     /// The answer comes in `updates`.
     pub on_updates: Option<Box<dyn Fn(Ask)>>,
-    pub(crate) appearance: Appearance,
     /// The list card under the pointer.
     pub(crate) pointed_list: Option<ListId>,
-    /// Why the last thing a person asked for was not done.
-    refused: Option<String>,
-    saved: Option<Saved>,
     /// None for a window that only draws.
     rules: Option<Box<dyn Rules>>,
     pub command: Command,
@@ -169,12 +165,9 @@ impl Window {
         }
     }
 
-    /// The window of the app. With `saved`, the appearance stays the same
-    /// between two runs.
-    pub fn open(rules: impl Rules + 'static, saved: Saved) -> Self {
+    /// The window of the app.
+    pub fn open(rules: impl Rules + 'static) -> Self {
         let mut window = Self {
-            appearance: saved.read(),
-            saved: Some(saved),
             rules: Some(Box::new(rules)),
             ..Self::default()
         };
@@ -193,59 +186,15 @@ impl Window {
         self.data.now != before
     }
 
-    /// None when Embargo refused, and then the window says why.
-    fn ask(&mut self, request: Request) -> Option<Reply> {
-        let answer = self.rules.as_ref()?.ask(request);
-        self.refresh();
-        match answer {
-            Ok(reply) => {
-                self.refused = None;
-                Some(reply)
-            }
-            Err(refusal) => {
-                self.refused = Some(refusal.to_string());
-                None
-            }
-        }
-    }
-
     /// The person changed something, so an old refusal says nothing any more.
     pub(crate) fn edited(&mut self) {
-        self.refused = None;
+        self.data.refused = None;
     }
 
-    pub(crate) fn act(&mut self, block: BlockId, act: Act) {
-        match act {
-            Act::AskPass => self.dialog = Some(Dialog::Pass(block)),
-            Act::Pick(minutes) => {
-                let mut running = self.data.running.iter_mut();
-                if let Some(run) = running.find(|run| run.id == block) {
-                    run.pick = minutes;
-                }
-            }
-            Act::Ask(Asked::Break) | Act::TakeBreak => {
-                let running = self.data.running.iter().find(|run| run.id == block);
-                if let Some(minutes) = running.map(|run| run.pick.into()) {
-                    let block = Some(block.0.to_string());
-                    self.ask(Request::Break { minutes, block });
-                }
-            }
-            Act::EndBreak => {
-                let block = Some(block.0.to_string());
-                self.ask(Request::EndBreak { block });
-            }
-            Act::Ask(Asked::Stop) | Act::Stop => {
-                let block = Some(block.0.to_string());
-                self.ask(Request::Stop { block });
-            }
-            // No card shows a wait until #6.
-            Act::Keep => (),
-        }
-    }
-
-    /// Ends nothing until #6.
-    pub(crate) fn use_pass(&mut self) {
+    /// After the question about the emergency pass.
+    pub(crate) fn end_locked(&mut self, block: BlockId) {
         self.dialog = None;
+        self.use_pass(block);
     }
 
     pub(crate) fn switch(&mut self, scheduled: ScheduledId) {
@@ -334,16 +283,8 @@ impl Window {
         self.sheets.pop();
     }
 
-    pub(crate) fn start(&mut self, list: ListId, minutes: u16, level: Level) {
-        let Some(list) = self.data.list(list) else {
-            return;
-        };
-        let request = Request::Start {
-            list: list.name.clone(),
-            length: format!("{minutes}m"),
-            level: level.name().into(),
-        };
-        if self.ask(request).is_some() {
+    pub(crate) fn start_block(&mut self, list: ListId, minutes: u16, level: Level) {
+        if self.start(list, minutes, level) {
             self.sheets.clear();
             self.page = Page::Blocks;
         }
@@ -473,13 +414,26 @@ impl Window {
     }
 
     pub(crate) fn set_appearance(&mut self, choice: Appearance, tx: &mut Tx) {
-        self.appearance = choice;
-        tx.set_color_scheme(choice.scheme());
-        if let Some(saved) = &self.saved
-            && let Err(error) = saved.write(choice)
-        {
-            eprintln!("The appearance was not saved: {error}");
-        }
+        self.ask(Request::Appearance(choice));
+        tx.set_color_scheme(appearance::scheme(self.data.appearance));
+    }
+}
+
+impl Acts for Window {
+    fn data(&self) -> &Data {
+        &self.data
+    }
+
+    fn data_mut(&mut self) -> &mut Data {
+        &mut self.data
+    }
+
+    fn rules(&self) -> Option<&dyn Rules> {
+        self.rules.as_deref()
+    }
+
+    fn ask_pass(&mut self, block: BlockId) {
+        self.dialog = Some(Dialog::Pass(block));
     }
 }
 
@@ -528,7 +482,10 @@ fn rest_of_second() -> Duration {
 }
 
 pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
-    let mut look = Look::new(window.appearance.is_dark(cx.system_dark()));
+    let mut look = Look::new(appearance::is_dark(
+        window.data.appearance,
+        cx.system_dark(),
+    ));
     if cx.system_reduced_transparency() {
         // With "Reduce transparency" on, Rune leaves out the blur behind a menu.
         look.glass = look.glass.alpha(1.0);
@@ -632,9 +589,12 @@ impl Line {
     }
 }
 
-/// Why Embargo refused, when it did.
+/// Why Embargo refused, when it did. A card says it itself.
 fn refusal(window: &Window) -> Option<Line> {
-    window.refused.clone().map(Line::wrong)
+    match &window.data.refused {
+        Some((None, words)) => Some(Line::wrong(words)),
+        _ => None,
+    }
 }
 
 pub(crate) fn sheet(window: &Window, look: &Look, name: &str, form: El, foot: Foot) -> El {

@@ -40,7 +40,7 @@ struct Here {
 }
 
 /// How long after the emergency pass the next one comes, in seconds.
-const PASS_AGAIN: i64 = 7 * 24 * 60 * 60;
+pub const PASS_AGAIN: i64 = 7 * 24 * 60 * 60;
 
 /// A scheduled block that the person stopped. It doesn't start again before
 /// these hours are over.

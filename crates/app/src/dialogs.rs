@@ -58,7 +58,7 @@ pub(crate) fn dialog(window: &Window, look: &Look) -> Option<El> {
                 no: button(look, Kind::Main, None, "Keep the block"),
                 yes: button(look, Kind::Danger, None, "Use emergency pass")
                     .key("yes")
-                    .on_press(Window::use_pass),
+                    .on_press(move |window: &mut Window| window.end_locked(id)),
             }
         }
         Dialog::Discard => Question {

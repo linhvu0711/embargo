@@ -1,9 +1,8 @@
 //! The Settings page.
 
-use embargo_core::{Failed, Update};
+use embargo_core::{Appearance, Failed, Update};
 use rune::{El, LoopSpec, Span, Tx, col, rich, row, text};
 
-use crate::appearance::Appearance;
 use crate::command::{Change, Command};
 use crate::icons;
 use crate::look::{Look, Ramp, font};
@@ -27,7 +26,7 @@ pub fn page(window: &Window, look: &Look) -> El {
 }
 
 fn appearance(window: &Window, look: &Look) -> El {
-    let words = match window.appearance {
+    let words = match window.data.appearance {
         Appearance::System => "Follows your Mac.",
         Appearance::Light => "Always light.",
         Appearance::Dark => "Always dark.",
@@ -38,7 +37,7 @@ fn appearance(window: &Window, look: &Look) -> El {
         (Appearance::Dark, &icons::MOON, "Dark"),
     ];
     let choices = choices.map(|(choice, picture, name)| {
-        parts::icon_segment(look, picture, name, choice == window.appearance)
+        parts::icon_segment(look, picture, name, choice == window.data.appearance)
             .key(name)
             .on_press(move |window: &mut Window, tx: &mut Tx| window.set_appearance(choice, tx))
     });

@@ -1,6 +1,7 @@
 //! What the screens draw. No rule about blocking is here: that is
 //! `embargo-core`'s.
 
+use embargo_core::{Appearance, Press, View};
 use rune::{Icon, Pixels};
 
 use crate::icons;
@@ -157,7 +158,7 @@ pub struct Running {
     pub start: Moment,
     pub end: Moment,
     /// The length of the next break, in minutes.
-    pub pick: u8,
+    pub pick: u32,
     /// How long the next wait is, in seconds.
     pub wait: i64,
     pub step: Step,
@@ -206,22 +207,17 @@ impl Running {
     }
 }
 
-/// What the buttons on a block card ask for.
+/// What the slider and the buttons on a block card do.
 #[derive(Clone, Copy)]
 pub enum Act {
     /// A length for the next break, in minutes.
-    Pick(u8),
-    Ask(Asked),
-    /// Back to the block, or to the break.
-    Keep,
-    TakeBreak,
-    EndBreak,
-    Stop,
+    Pick(u32),
+    Press(Press),
     /// To stop a Locked block with the emergency pass.
     AskPass,
 }
 
-/// Everything the window shows.
+/// Everything a screen shows.
 #[derive(Default)]
 pub struct Data {
     pub lists: Vec<List>,
@@ -235,11 +231,27 @@ pub struct Data {
     pub next: Option<(ScheduledId, Moment)>,
     /// The emergency pass is not used yet.
     pub pass: bool,
-    /// When a used pass comes back.
+    /// When a used pass comes back, or would if the person used it now.
     pub next_pass: Moment,
+    pub appearance: Appearance,
+    /// Why the last thing a person asked for was not done, and the running
+    /// block it was about.
+    pub refused: Option<(Option<BlockId>, String)>,
 }
 
 impl Data {
+    /// Takes over the answer to what a person asked, about this running block
+    /// or about something else.
+    pub(crate) fn take(&mut self, about: Option<BlockId>, answer: Result<View, String>) {
+        self.refused = match answer {
+            Ok(view) => {
+                self.show(view);
+                None
+            }
+            Err(words) => Some((about, words)),
+        };
+    }
+
     pub fn list(&self, id: ListId) -> Option<&List> {
         self.lists.iter().find(|list| list.id == id)
     }

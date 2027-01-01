@@ -1,7 +1,9 @@
 //! The card of a block that runs: a large one, or a row when there are more.
 
+use embargo_core::Press;
 use rune::{Color, El, Tx, col, el, icon, row, text};
 
+use crate::acts::Acts;
 use crate::icons;
 use crate::look::{self, Look, Tone, font, title};
 use crate::marks::{self, item_icon};
@@ -9,7 +11,6 @@ use crate::model::{Act, Asked, Data, Level, Running, Step};
 use crate::parts::{self, Kind};
 use crate::ring::{lit, ring};
 use crate::time::{a_wait, left};
-use crate::window::Window;
 
 const WHITE: Color = Color::WHITE;
 /// The dark glass under the chip, the ring and the buttons.
@@ -40,7 +41,7 @@ const PLACES: [(f32, f32, marks::Size); 8] = [
 ];
 
 /// `width` is the card's.
-pub fn large(data: &Data, block: &Running, look: &Look, width: f32) -> El {
+pub fn large<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> El {
     let tone = block.tone();
     let list = data.list(block.list);
     let about = list.map_or(String::new(), |list| {
@@ -104,7 +105,7 @@ pub fn large(data: &Data, block: &Running, look: &Look, width: f32) -> El {
             .center()
             .child(circle)
     });
-    let strip = controls(data, block, look, false)
+    let strip = controls::<S>(data, block, look, false)
         .px(12.0)
         .py(10.0)
         .radius(16.0)
@@ -121,7 +122,7 @@ pub fn large(data: &Data, block: &Running, look: &Look, width: f32) -> El {
 }
 
 /// One of two or three blocks that run at the same time.
-pub fn small(data: &Data, block: &Running, look: &Look, width: f32) -> El {
+pub fn small<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> El {
     let tone = block.tone();
     let roomy = width >= ROOM_FOR_CHIP;
     let picture = match block.on_break {
@@ -160,7 +161,7 @@ pub fn small(data: &Data, block: &Running, look: &Look, width: f32) -> El {
                 .child(middle(icon(picture, 26.0).color(WHITE))),
         )
         .child(col().grow(1.0).min_w(0.0).gap(9.0).child(name).child(time))
-        .child(controls(data, block, look, true).w(300.0));
+        .child(controls::<S>(data, block, look, true).w(300.0));
     ground(&tone, 18.0, [width, SMALL_HEIGHT])
         .key(format!("block-{}", block.id.0))
         .box_shadow(look::cast(6.0, 18.0, tone.ramp.1.alpha(0.25)))
@@ -239,13 +240,13 @@ fn about_time(block: &Running) -> String {
 
 /// What a person can do with the block. In a row it is narrow, and the
 /// buttons are under the words.
-fn controls(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
+fn controls<S: Acts>(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
     let main = Kind::White(block.tone());
     let button = |key, kind, picture, words: &str, act| {
         let id = block.id;
         let button = parts::button(look, kind, picture, words)
             .key(key)
-            .on_press(move |window: &mut Window, _: &mut Tx| window.act(id, act));
+            .on_press(move |screen: &mut S, _: &mut Tx| screen.act(id, act));
         if narrow {
             button.grow(1.0).px(8.0)
         } else {
@@ -256,9 +257,10 @@ fn controls(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
         Some(_) => "Back to my break",
         None => "Keep going",
     };
-    let keep = button("keep", main, None, back, Act::Keep);
+    let keep = button("keep", main, None, back, Act::Press(Press::KeepGoing));
     let stop = |act| button("stop", Kind::Clear, Some(&icons::STOP), "Stop block", act);
     let minutes = block.pick;
+    let take = Act::Press(Press::Break(minutes));
     let (about, buttons) = match (block.step, block.on_break) {
         (Step::Waiting(asked, _), on_break) => {
             let then = match asked {
@@ -275,7 +277,7 @@ fn controls(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
                 None => "After that, the block goes on.",
             };
             let (question, yes) = match asked {
-                Asked::Stop => ("Still want to stop it?", stop(Act::Stop)),
+                Asked::Stop => ("Still want to stop it?", stop(Act::Press(Press::Stop))),
                 Asked::Break => (
                     "Still want a break?",
                     button(
@@ -283,7 +285,7 @@ fn controls(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
                         Kind::Clear,
                         Some(&icons::CUP),
                         &format!("Take {minutes} minutes"),
-                        Act::TakeBreak,
+                        take,
                     ),
                 ),
             };
@@ -293,10 +295,16 @@ fn controls(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
         (Step::Running, Some(span)) => {
             let cost = (block.level == Level::Hard)
                 .then(|| format!("Stopping takes {}.", a_wait(block.wait)));
-            let end = button("end", main, Some(&icons::BACK), "End break", Act::EndBreak);
+            let end = button(
+                "end",
+                main,
+                Some(&icons::BACK),
+                "End break",
+                Act::Press(Press::EndBreak),
+            );
             (
                 say(&format!("Blocked again at {}", span.until.clock()), cost),
-                vec![end, stop(Act::Ask(Asked::Stop))],
+                vec![end, stop(Act::Press(Press::Stop))],
             )
         }
         (Step::Running, None) if block.level == Level::Locked => {
@@ -310,16 +318,19 @@ fn controls(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
             )
         }
         (Step::Running, None) => {
-            let take = format!("Take {minutes} min");
-            let take = button("ask", main, None, &take, Act::Ask(Asked::Break));
+            let button = button("ask", main, None, &format!("Take {minutes} min"), take);
             (
-                break_length(block),
-                vec![take.min_w(128.0), stop(Act::Ask(Asked::Stop))],
+                break_length::<S>(block),
+                vec![button.min_w(128.0), stop(Act::Press(Press::Stop))],
             )
         }
     };
+    let refused = match &data.refused {
+        Some((Some(id), words)) if *id == block.id => Some(small_line(words).role("alert")),
+        _ => None,
+    };
     let buttons = row().gap(8.0).children(buttons);
-    if narrow {
+    let controls = if narrow {
         let about = row().min_h(30.0).items_center().child(about.grow(1.0));
         col().gap(10.0).child(about).child(buttons)
     } else {
@@ -328,7 +339,8 @@ fn controls(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
             .items_center()
             .child(about.grow(1.0).min_w(0.0))
             .child(buttons)
-    }
+    };
+    col().gap(8.0).child(controls).children(refused)
 }
 
 fn say(about: &str, small: Option<String>) -> El {
@@ -336,15 +348,19 @@ fn say(about: &str, small: Option<String>) -> El {
 }
 
 fn lines(about: El, small: Option<String>) -> El {
-    col().child(about.wrap()).children(small.map(|small| {
-        words(&small)
-            .font(font(12.0, 500.0, 16.0))
-            .opacity(0.9)
-            .wrap()
-    }))
+    col()
+        .child(about.wrap())
+        .children(small.map(|small| small_line(&small)))
 }
 
-fn break_length(block: &Running) -> El {
+fn small_line(line: &str) -> El {
+    words(line)
+        .font(font(12.0, 500.0, 16.0))
+        .opacity(0.9)
+        .wrap()
+}
+
+fn break_length<S: Acts>(block: &Running) -> El {
     let id = block.id;
     let wait = (block.level == Level::Hard).then(|| {
         words(&format!("after {}", a_wait(block.wait)))
@@ -354,7 +370,7 @@ fn break_length(block: &Running) -> El {
     let slider = parts::slider(
         &block.tone(),
         block.pick,
-        move |window: &mut Window, minutes, _: &mut Tx| window.act(id, Act::Pick(minutes)),
+        move |screen: &mut S, minutes, _: &mut Tx| screen.act(id, Act::Pick(minutes)),
     );
     row()
         .gap(12.0)

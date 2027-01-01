@@ -26,7 +26,7 @@ pub use request::{
 };
 pub use scheduled::{Scheduled, ScheduledId};
 pub use site::Site;
-pub use state::State;
+pub use state::{PASS_AGAIN, State};
 pub use time::{Day, Days, Hours, TimeOfDay, Timestamp, When};
 pub use update::{Failed, Update};
 
