@@ -10,8 +10,9 @@ use crate::list::{never_blocked, same};
 use crate::scheduled::ScheduledBlock;
 use crate::time::day_of;
 use crate::{
-    App, Appearance, BlockId, Days, Held, Hours, Length, Level, List, ListId, Mac, Next, Press,
-    Refusal, Reply, Request, Running, Scheduled, ScheduledId, Site, Status, Timestamp, View, When,
+    App, Appearance, BlockId, Days, Held, Hours, Length, Level, List, ListId, Mac, Next, Notice,
+    Press, Refusal, Reply, Request, Running, Scheduled, ScheduledId, Site, Status, Timestamp, View,
+    When,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -41,6 +42,11 @@ struct Here {
 
 /// How long after the emergency pass the next one comes, in seconds.
 pub const PASS_AGAIN: i64 = 7 * 24 * 60 * 60;
+
+/// How long before a scheduled block starts the person hears of it, in seconds.
+const BEFORE_START: i64 = 5 * 60;
+/// The same for the end of a break.
+const BEFORE_BREAK_END: i64 = 60;
 
 /// A scheduled block that the person stopped. It doesn't start again before
 /// these hours are over.
@@ -521,15 +527,50 @@ impl State {
 
     /// The scheduled block that starts next, and when.
     fn next(&self, now: Timestamp, mac: &dyn Mac) -> Option<(&ScheduledBlock, Timestamp)> {
-        let waits = |one: &&ScheduledBlock| {
+        self.coming(now, mac).min_by_key(|(_, starts)| *starts)
+    }
+
+    /// What to tell the person about, when it became due after the one moment
+    /// and not after the other.
+    pub fn notices(&self, after: Timestamp, now: Timestamp, mac: &dyn Mac) -> Vec<Notice> {
+        let is_due = |comes: Timestamp, before: i64| {
+            let due = comes.after(-before);
+            after < due && due <= now && now < comes
+        };
+        let starts = self.coming(now, mac).filter_map(|(one, starts)| {
+            let (_, ends) = one.run(starts, mac)?;
+            is_due(starts, BEFORE_START).then(|| Notice::BlockSoon {
+                name: one.name.clone(),
+                list: self.setup.list_by_id(one.list).name.clone(),
+                level: one.level,
+                until: When::new(ends, now, mac),
+            })
+        });
+        // A break that lasts as long as its block has nothing after it.
+        let breaks = self.here.blocks.iter().filter(|block| {
+            let rest = block.rest.filter(|rest| rest.until < block.ends);
+            rest.is_some_and(|rest| is_due(rest.until, BEFORE_BREAK_END))
+        });
+        let breaks = breaks.map(|block| Notice::BreakEnds {
+            name: self.setup.name_of(block).into(),
+        });
+        starts.chain(breaks).collect()
+    }
+
+    /// Each scheduled block that is on and does not run, with its next start.
+    fn coming(
+        &self,
+        now: Timestamp,
+        mac: &dyn Mac,
+    ) -> impl Iterator<Item = (&ScheduledBlock, Timestamp)> {
+        let waits = move |one: &&ScheduledBlock| {
             one.on && !self.here.blocks.iter().any(|block| block.is_from(one.id))
         };
         self.setup
             .scheduled
             .iter()
             .filter(waits)
-            .filter_map(|one| Some((one, one.hours.next(&one.days, now, mac)?)))
-            .min_by_key(|(_, starts)| *starts)
+            .filter_map(move |one| Some((one, one.hours.next(&one.days, now, mac)?)))
     }
 
     /// The one way for the command and the screens to act on a block.
@@ -1237,6 +1278,48 @@ mod tests {
                 assert_eq!((off.running, off.next), (vec![], None), "{now:?}");
             }
         }
+    }
+
+    #[test]
+    fn tells_once_before_a_start_and_a_break_end() {
+        // Given
+        let mut state = State::default();
+        for request in [
+            new_list("Social", &["Slack"], &[]),
+            new_scheduled("Work", Some("mon"), "09:00", "12:00", "hard"),
+            new_scheduled("News", Some("mon"), "09:00", "12:00", "easy"),
+            switch("News", false),
+            start("Social", "4h", "easy"),
+        ] {
+            state.answer(request, at(0, 8, 0), &TestMac).unwrap();
+        }
+        let mut told = Vec::new();
+        let mut watch = |state: &mut State, from: Timestamp, until: Timestamp| {
+            for second in 1..=until.0 - from.0 {
+                let now = from.after(second);
+                state.tick(now, &TestMac);
+                let notices = state.notices(now.after(-1), now, &TestMac);
+                told.extend(notices.into_iter().map(|notice| (now, notice)));
+            }
+        };
+        // When
+        let mut restarted = state.clone();
+        watch(&mut state, at(0, 8, 50), at(0, 9, 1));
+        let rest = take_break(5, "Social");
+        state.answer(rest, at(0, 10, 0), &TestMac).unwrap();
+        watch(&mut state, at(0, 10, 0), at(0, 10, 6));
+        watch(&mut restarted, at(0, 8, 56), at(0, 9, 1));
+        // Then
+        let soon = Notice::BlockSoon {
+            name: "Work".into(),
+            list: "Social".into(),
+            level: Level::Hard,
+            until: When::new(at(0, 12, 0), at(0, 8, 55), &TestMac),
+        };
+        let ends = Notice::BreakEnds {
+            name: "Social".into(),
+        };
+        assert_eq!(told, [(at(0, 8, 55), soon), (at(0, 10, 4), ends)]);
     }
 
     #[test]

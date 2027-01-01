@@ -14,6 +14,7 @@ pub mod look;
 mod marks;
 pub mod menu;
 pub mod model;
+pub mod notices;
 pub mod page;
 pub mod parts;
 mod ring;

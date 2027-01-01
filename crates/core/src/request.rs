@@ -220,6 +220,20 @@ pub struct Damaged {
     pub had_copy: bool,
 }
 
+/// What the person hears of a little before it happens.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Notice {
+    BlockSoon {
+        name: String,
+        /// The name of its list.
+        list: String,
+        level: Level,
+        until: When,
+    },
+    /// With the name of the block that goes on.
+    BreakEnds { name: String },
+}
+
 /// The scheduled block that starts next.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Next {

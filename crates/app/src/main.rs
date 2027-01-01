@@ -11,6 +11,7 @@ use embargo_app::appearance;
 use embargo_app::command::{Change, LINK, PROGRAM};
 use embargo_app::menu::Go;
 use embargo_app::model::ListId;
+use embargo_app::notices;
 use embargo_app::page;
 use embargo_app::screen::Leave;
 use embargo_app::view::Rules;
@@ -108,6 +109,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         UPDATES.get_or_init(|| updates);
     }
     // A click on a notice can also start Embargo, so this comes first.
+    // Without it, macOS shows no notice while Embargo is the app in front.
     rune_notify::on_click(|click| {
         if click.id == UPDATED {
             open_page(WHATS_NEW);
@@ -122,6 +124,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         blocker.block(news.held);
         menu_bar.show(&news.view);
+        for notice in &news.notices {
+            let (title, line) = notices::words(notice);
+            // The same words again take the place of the old ones.
+            let notice = Notification::new(format!("{title} {line}"), title).body(line);
+            rune_notify::post(&notice);
+        }
         let now = Some(news.view.appearance);
         if std::mem::replace(&mut *look.lock().unwrap(), now) != now {
             window.set_color_scheme(appearance::scheme(news.view.appearance));

@@ -14,7 +14,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fmt};
 
-use embargo_core::{Damaged, Held, Mac, Refusal, Reply, Request, State, Timestamp, View, When};
+use embargo_core::{
+    Damaged, Held, Mac, Notice, Refusal, Reply, Request, State, Timestamp, View, When,
+};
 
 pub use socket::ask;
 
@@ -70,6 +72,8 @@ pub struct News {
     /// When the last running block ends.
     pub until: Option<When>,
     pub view: View,
+    /// Each comes once, and only while Embargo runs.
+    pub notices: Vec<Notice>,
 }
 
 #[derive(Debug)]
@@ -170,6 +174,8 @@ struct Kept {
     state: State,
     /// Whether the file holds this state.
     saved: bool,
+    /// Up to then the person heard every notice.
+    told: Timestamp,
 }
 
 /// Holds the state, and the one way to change it.
@@ -179,6 +185,7 @@ struct Keeper {
     was_updated: bool,
     file: SavedFile,
     mac: Box<dyn Mac + Send + Sync>,
+    /// Called under the lock, so the last news is what is true.
     on_news: Box<dyn Fn(News) + Send + Sync>,
 }
 
@@ -196,12 +203,13 @@ impl Keeper {
             was_updated,
         } = file.read(at)?;
         state.tick(at, &mac);
-        on_news(news(&state, at, &mac));
+        on_news(news(&state, at, &mac, Vec::new()));
         Ok(Self {
             // The first tick saves what the start changed.
             kept: Mutex::new(Kept {
                 state,
                 saved: false,
+                told: at,
             }),
             damaged,
             was_updated,
@@ -217,7 +225,13 @@ impl Keeper {
         next.tick(at, &*self.mac);
         // Time goes on also when the disk is full. The next tick saves it.
         let saved = (kept.saved && next == kept.state) || self.file.save(&next).is_ok();
-        self.keep(&mut kept, next, saved, at);
+        let notices = next.notices(kept.told, at, &*self.mac);
+        (self.on_news)(news(&next, at, &*self.mac, notices));
+        *kept = Kept {
+            state: next,
+            saved,
+            told: at,
+        };
     }
 
     /// `None` when the request waited until after that time, since 1970.
@@ -250,7 +264,9 @@ impl Keeper {
         let done = change(&mut next, at, &*self.mac)?;
         if next != kept.state {
             self.file.save(&next).map_err(|_| Refusal::NotSaved)?;
-            self.keep(kept, next, true, at);
+            (self.on_news)(news(&next, at, &*self.mac, Vec::new()));
+            kept.state = next;
+            kept.saved = true;
         }
         Ok(done)
     }
@@ -258,19 +274,14 @@ impl Keeper {
     fn view(&self) -> View {
         self.kept.lock().unwrap().state.view(now(), &*self.mac)
     }
-
-    /// Called under the lock, so the last news is what is true.
-    fn keep(&self, kept: &mut Kept, next: State, saved: bool, at: Timestamp) {
-        (self.on_news)(news(&next, at, &*self.mac));
-        *kept = Kept { state: next, saved };
-    }
 }
 
-fn news(state: &State, at: Timestamp, mac: &dyn Mac) -> News {
+fn news(state: &State, at: Timestamp, mac: &dyn Mac, notices: Vec<Notice>) -> News {
     News {
         held: state.held(),
         until: state.runs_until(at, mac),
         view: state.view(at, mac),
+        notices,
     }
 }
 
