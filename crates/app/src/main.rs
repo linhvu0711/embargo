@@ -5,6 +5,7 @@ mod block_screen;
 use std::sync::OnceLock;
 
 use block_screen::BlockScreen;
+use embargo_app::appearance::Saved;
 use embargo_app::window::{self, Window};
 use embargo_engine::Engine;
 use embargo_mac::{BROWSERS, Blocker, Event, System};
@@ -13,13 +14,18 @@ use rune::{App, AppHandle, Chrome, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec
 const QUIT: &str = "quit";
 /// Starts Embargo with no window, as the `embargo` command does.
 const NO_WINDOW: &str = "--no-window";
+/// Embargo's own folder, in the home folder.
+const FOLDER: &str = "Library/Application Support/Embargo";
 
 /// `on_reopen` takes a plain function, which holds no handle of its own.
 static WINDOW: OnceLock<AppHandle<Window>> = OnceLock::new();
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let quiet = std::env::args().any(|argument| argument == NO_WINDOW);
-    let mut app = App::new(window::spec())
+    let home = std::env::home_dir().ok_or("This person has no home folder.")?;
+    let saved = Saved::new(home.join(FOLDER));
+    let scheme = saved.read().scheme();
+    let mut app = App::new_with(window::spec(), || Window::with_saved(saved))
         // Rune reads the arguments too, and `--no-window` is not one of its own.
         .args([])
         .chrome(Chrome {
@@ -27,6 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             drag_regions: true,
             ..Chrome::DEFAULT
         })
+        .color_scheme(scheme)
         .windowless_if(move |why| quiet || why.is_login_item())
         .accessory()
         .keep_running()

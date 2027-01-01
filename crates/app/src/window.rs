@@ -1,8 +1,8 @@
 //! Embargo's window: the side bar and the open page.
 
-use rune::{AppSpec, Color, Current, Cx, El, Icon, ScrollSpec, col, el, icon, row, text};
+use rune::{AppSpec, Color, Current, Cx, El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
 
-use crate::appearance::Appearance;
+use crate::appearance::{Appearance, Saved};
 use crate::look::{self, Look};
 use crate::{icons, parts, settings};
 
@@ -44,6 +44,28 @@ impl Page {
 pub struct Window {
     pub page: Page,
     pub(crate) appearance: Appearance,
+    saved: Option<Saved>,
+}
+
+impl Window {
+    /// Keeps the appearance between two runs.
+    pub fn with_saved(saved: Saved) -> Self {
+        Self {
+            appearance: saved.read(),
+            saved: Some(saved),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn set_appearance(&mut self, choice: Appearance, tx: &mut Tx) {
+        self.appearance = choice;
+        tx.set_color_scheme(choice.scheme());
+        if let Some(saved) = &self.saved
+            && let Err(error) = saved.write(choice)
+        {
+            eprintln!("The appearance was not saved: {error}");
+        }
+    }
 }
 
 pub fn spec() -> AppSpec<Window> {

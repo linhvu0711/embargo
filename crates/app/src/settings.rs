@@ -1,6 +1,6 @@
 //! The Settings page.
 
-use rune::{El, col, row, text};
+use rune::{El, Tx, col, row, text};
 
 use crate::appearance::Appearance;
 use crate::look::{Look, Ramp, font};
@@ -21,7 +21,7 @@ pub fn page(window: &Window, look: &Look) -> El {
     let choices = choices.map(|(choice, picture, name)| {
         parts::icon_segment(look, picture, name, choice == window.appearance)
             .key(name)
-            .on_press(move |window: &mut Window| window.appearance = choice)
+            .on_press(move |window: &mut Window, tx: &mut Tx| window.set_appearance(choice, tx))
     });
     parts::card(look).child(
         row()
