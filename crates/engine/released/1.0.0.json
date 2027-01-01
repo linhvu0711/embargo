@@ -50,7 +50,7 @@
         "ends": 1798822800,
         "breaks": 0,
         "ask": null,
-        "break_ends": null
+        "rest": null
       },
       {
         "id": 4,
@@ -60,14 +60,15 @@
             "level": "easy"
           }
         },
-        "started": 1798812155,
-        "ends": 1798819355,
+        "started": 1798820785,
+        "ends": 1798827985,
         "breaks": 0,
         "ask": null,
-        "break_ends": null
+        "rest": null
       }
     ],
     "stopped": [],
-    "pass_used": null
+    "pass_used": null,
+    "appearance": "system"
   }
 }
