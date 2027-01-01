@@ -9,7 +9,8 @@ use crate::model::{Act, Asked, Data, Level, Running, Step};
 use crate::time::a_wait;
 
 pub(crate) struct Choices {
-    pub about: About,
+    /// None when there is nothing to choose and nothing to add.
+    pub about: Option<About>,
     /// Stands under `about`, and is smaller.
     pub small: Option<String>,
     pub buttons: Vec<Choice>,
@@ -40,6 +41,11 @@ pub(crate) enum Pass {
     Elsewhere,
 }
 
+/// The words under the timer, where a title above says when the block ends.
+pub(crate) fn about_time_alone(block: &Running) -> Option<String> {
+    (!matches!(block.step, Step::Running)).then(|| about_time(block))
+}
+
 /// The words under the timer.
 pub(crate) fn about_time(block: &Running) -> String {
     match (block.step, block.on_break) {
@@ -68,6 +74,13 @@ pub(crate) fn choices(data: &Data, block: &Running, pass: Pass) -> Choices {
         act,
         off,
     };
+    if block.level == Level::Locked && pass == Pass::Elsewhere {
+        return Choices {
+            about: None,
+            small: None,
+            buttons: Vec::new(),
+        };
+    }
     let keep = match block.on_break {
         Some(_) => "Back to my break",
         None => "Keep going",
@@ -120,15 +133,11 @@ pub(crate) fn choices(data: &Data, block: &Running, pass: Pass) -> Choices {
         }
         (Step::Running, None) if block.level == Level::Locked => {
             let no_breaks = About::Say(format!("No breaks until {}.", block.end.clock()));
-            if pass == Pass::Elsewhere {
-                (no_breaks, None, Vec::new())
-            } else {
-                let used = (!data.pass).then(|| {
-                    let next = data.next_pass.date();
-                    format!("Emergency pass used. Next one on {next}.")
-                });
-                (no_breaks, used, vec![stop(Act::AskPass, !data.pass)])
-            }
+            let used = (!data.pass).then(|| {
+                let next = data.next_pass.date();
+                format!("Emergency pass used. Next one on {next}.")
+            });
+            (no_breaks, used, vec![stop(Act::AskPass, !data.pass)])
         }
         (Step::Running, None) => {
             let wait =
@@ -145,7 +154,7 @@ pub(crate) fn choices(data: &Data, block: &Running, pass: Pass) -> Choices {
         }
     };
     Choices {
-        about,
+        about: Some(about),
         small,
         buttons,
     }

@@ -255,7 +255,6 @@ static PAGE_SCENES: &[Scene<Menu>] = &[
     ("page-ready", |screen| ready(focus, screen, Asked::Break)),
     ("page-two", two),
     ("page-break", focus_on_break),
-    ("page-over", |_| ()),
 ];
 
 /// The block screen, of Discord or of a browser.

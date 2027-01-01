@@ -6,7 +6,7 @@ use embargo_core::{Access, BreakLength, Press, Target, View};
 use serde_json::{Value, json};
 
 use crate::acts::press;
-use crate::choices::{About, Choice, Pass, about_time, choices};
+use crate::choices::{About, Choice, Pass, about_time, about_time_alone, choices};
 use crate::look::Tone;
 use crate::marks::site_mark;
 use crate::model::{Act, BlockId, Data, Level, Running};
@@ -49,7 +49,8 @@ pub fn of_data(data: &Data, site: &str) -> String {
 }
 
 fn of_solo(data: &Data, solo: &Solo, site: &str) -> Value {
-    let blocks: Vec<_> = solo.blocks.iter().map(|run| block(data, run)).collect();
+    let blocks = solo.blocks.iter();
+    let blocks: Vec<_> = blocks.map(|run| block(data, run, solo.many())).collect();
     let access = match solo.access {
         Access::Blocked => "blocked",
         Access::OnBreak => "break",
@@ -72,14 +73,19 @@ fn of_solo(data: &Data, solo: &Solo, site: &str) -> Value {
     })
 }
 
-fn block(data: &Data, block: &Running) -> Value {
+fn block(data: &Data, block: &Running, many: bool) -> Value {
     let span = block.span();
     let choices = choices(data, block, Pass::Elsewhere);
-    let about = match choices.about {
+    let under = if many {
+        Some(about_time(block))
+    } else {
+        about_time_alone(block)
+    };
+    let about = choices.about.map(|about| match about {
         About::Say(words) => json!({ "say": words }),
         About::Ask(words) => json!({ "ask": words }),
         About::BreakLength => json!({ "pick": block.pick }),
-    };
+    });
     let refused = match &data.refused {
         Some((Some(id), words)) if *id == block.id => Some(words),
         _ => None,
@@ -94,7 +100,7 @@ fn block(data: &Data, block: &Running) -> Value {
         "wall": [wall.0, wall.1],
         "lit": lit(span, data.now),
         "time": left(span.until - data.now),
-        "under": about_time(block),
+        "under": under,
         "about": about,
         "small": choices.small,
         "buttons": choices.buttons.iter().filter_map(button).collect::<Vec<_>>(),

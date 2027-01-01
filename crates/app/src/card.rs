@@ -3,7 +3,7 @@
 use rune::{Align, Color, El, Tx, col, el, icon, row, text};
 
 use crate::acts::Acts;
-use crate::choices::{About, Choices, Pass, about_time, choices};
+use crate::choices::{About, Choices, Pass, about_time, about_time_alone, choices};
 use crate::icons;
 use crate::look::{self, Look, Tone, font, title};
 use crate::marks::{self, item_icon};
@@ -153,26 +153,24 @@ pub fn large<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> 
 }
 
 /// The only block that holds what the block screen is about: its ring, and
-/// what a person can do with it.
-pub fn alone<S: Acts>(data: &Data, block: &Running, look: &Look, calm: bool) -> [El; 2] {
+/// what a person can do with it, when that is anything.
+pub fn alone<S: Acts>(data: &Data, block: &Running, look: &Look, calm: bool) -> (El, Option<El>) {
     let timer = col()
         .items_center()
         .gap(6.0)
         .child(timer(data, block, 30.0))
-        .child(
-            words(&about_time(block))
-                .font(font(12.0, 500.0, 15.0))
-                .opacity(0.92),
+        .children(
+            about_time_alone(block)
+                .map(|about| words(&about).font(font(12.0, 500.0, 15.0)).opacity(0.92)),
         );
     let ring = el()
         .size(ALONE, ALONE)
         .child(wall(data, block, ALONE, EDGE))
         .child(middle(timer));
     let stand = Stand::Alone { calm };
-    [
-        ring,
-        controls::<S>(data, block, look, stand, Pass::Elsewhere),
-    ]
+    let has_choices = choices(data, block, Pass::Elsewhere).about.is_some();
+    let controls = || controls::<S>(data, block, look, stand, Pass::Elsewhere);
+    (ring, has_choices.then(controls))
 }
 
 /// The ring of a block that is over, around this picture.
@@ -315,7 +313,7 @@ fn middle(child: El) -> El {
         .child(child)
 }
 
-fn chip(level: Level) -> El {
+pub fn chip(level: Level) -> El {
     row()
         .h(26.0)
         .pl(9.0)
@@ -386,11 +384,11 @@ fn controls<S: Acts>(data: &Data, block: &Running, look: &Look, stand: Stand, pa
         Stand::Alone { .. } => Align::Center,
         _ => Align::Start,
     };
-    let about = match about {
+    let about = about.map(|about| match about {
         About::Say(about) => lines(words(&about).font(font(13.0, 600.0, 20.0)), small, align),
         About::Ask(about) => lines(words(about).font(font(15.0, 600.0, 20.0)), small, align),
         About::BreakLength => break_length::<S>(block, small),
-    };
+    });
     let refused = match &data.refused {
         Some((Some(id), words)) if *id == block.id => {
             Some(small_line(words).align(align).role("alert"))
@@ -401,14 +399,17 @@ fn controls<S: Acts>(data: &Data, block: &Running, look: &Look, stand: Stand, pa
     let buttons = has_buttons.then(|| row().gap(8.0).children(buttons));
     let controls = match stand {
         Stand::Under { gap, words } => {
-            let about = row().min_h(words).items_center().child(about.grow(1.0));
-            col().gap(gap).child(about).children(buttons)
+            let about = about.map(|about| {
+                let about = about.grow(1.0);
+                row().min_h(words).items_center().child(about)
+            });
+            col().gap(gap).children(about).children(buttons)
         }
-        Stand::Alone { .. } => col().gap(12.0).child(about).children(buttons),
+        Stand::Alone { .. } => col().gap(12.0).children(about).children(buttons),
         Stand::Beside => row()
             .gap(12.0)
             .items_center()
-            .child(about.grow(1.0).min_w(0.0))
+            .children(about.map(|about| about.grow(1.0).min_w(0.0)))
             .children(buttons),
     };
     col().gap(8.0).child(controls).children(refused)

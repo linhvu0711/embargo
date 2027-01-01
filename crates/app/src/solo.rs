@@ -7,7 +7,7 @@ use crate::model::{BlockId, Data, Level, Running};
 
 pub(crate) struct Solo<'a> {
     pub title: String,
-    pub line: String,
+    pub line: Option<String>,
     /// The running blocks that have it on their lists.
     pub blocks: Vec<&'a Running>,
     pub access: Access,
@@ -40,16 +40,15 @@ impl<'a> Solo<'a> {
         let back = blocks.iter().filter_map(|block| block.on_break);
         let back = back.map(|span| span.until).min();
         let (title, line) = match (access, &blocks[..], back) {
-            (Access::Over, ..) => ("The block is over".into(), format!("{name} is open again.")),
+            (Access::Over, ..) => (
+                "The block is over".into(),
+                Some(format!("{name} is open again.")),
+            ),
             (Access::OnBreak, _, back) => (
                 format!("{name} is open"),
-                back.map(|back| format!("Your break ends at {}.", back.clock()))
-                    .unwrap_or_default(),
+                back.map(|back| format!("Your break ends at {}.", back.clock())),
             ),
-            (Access::Blocked, [block], _) => (
-                format!("{name} is blocked"),
-                format!("{}, until {end}", block.name),
-            ),
+            (Access::Blocked, [_], _) => (format!("{name} is blocked until {end}"), None),
             (Access::Blocked, blocks, _) => {
                 let (count, all) = match blocks.len() {
                     2 => ("Two".into(), "both"),
@@ -57,8 +56,10 @@ impl<'a> Solo<'a> {
                     more => (more.to_string(), "all"),
                 };
                 (
-                    format!("{name} is blocked"),
-                    format!("{count} blocks hold it. It opens at {end}, when {all} are over."),
+                    format!("{name} is blocked until {end}"),
+                    Some(format!(
+                        "{count} blocks hold it. It opens when {all} are over."
+                    )),
                 )
             }
         };

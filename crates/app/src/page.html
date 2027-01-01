@@ -66,6 +66,7 @@ svg .f { fill: currentColor; stroke: none }
 .under { font-size: 12px; line-height: 15px; font-weight: 500; opacity: .92; max-width: 120px }
 
 .solo { display: flex; align-items: center; gap: 52px; width: 760px; max-width: 100% }
+.solo .chip { align-self: start }
 .solo .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px }
 h1 { font-size: 34px; line-height: 39px; font-weight: 700; letter-spacing: -.024em; text-wrap: balance; overflow-wrap: anywhere }
 .line { font-size: 15px; line-height: 22px; opacity: .92 }
@@ -124,6 +125,7 @@ small { display: block; font-weight: 500; font-size: 12px; line-height: 16px; op
 @media (max-width: 720px) {
   .solo { flex-direction: column; gap: 24px; text-align: center }
   .solo .text { width: 100% }
+  .solo .chip { align-self: center }
   .length { text-align: left }
   .card { grid-template-columns: 88px minmax(0, 1fr); row-gap: 12px }
   .card .controls { grid-column: 1 / 3 }
@@ -230,6 +232,7 @@ const controls = (block) => {
       send(block.id, picked)
     }),
   )
+  if (!block.about) return null
   const { say, ask } = block.about
   const about =
     say || ask
@@ -245,8 +248,10 @@ const controls = (block) => {
   return make('div', 'controls', about, buttons.length ? make('div', 'buttons', ...buttons) : null, refused)
 }
 
+const chip = (block) => make('span', 'chip', svg(ICONS[block.level]), block.chip)
+
 const card = (block) => {
-  const name = make('div', 'name', make('span', '', block.name), make('span', 'chip', svg(ICONS[block.level]), block.chip))
+  const name = make('div', 'name', make('span', '', block.name), chip(block))
   const picture = svg(ICONS[block.tone === 'break' ? 'cup' : block.level])
   const it = make(
     'article',
@@ -261,24 +266,23 @@ const card = (block) => {
 
 const go = () => location.replace(`${location.pathname}/open`)
 
-/** One block has the site, or none has it any more. */
+/** One block has the site, or all that have it are on a break. */
 const solo = () => {
   const [block] = state.blocks
   const blocked = state.access === 'blocked'
-  const text = make('div', 'text', make('h1', '', state.title), make('p', 'line', state.line))
-  const wall = block ? block.wall : [10.5, 18]
-  const lit = block ? block.lit : 0
+  const text = make('div', 'text', make('h1', '', state.title), state.line && make('p', 'line', state.line))
   if (blocked) {
-    text.append(controls(block))
-    const middle = make('div', 'mid', time(block), make('div', 'under', block.under))
-    const it = make('main', 'solo', ring(lit, wall, false, mark(), middle), text)
+    text.prepend(chip(block))
+    text.append(controls(block) ?? '')
+    const middle = make('div', 'mid', time(block), block.under && make('div', 'under', block.under))
+    const it = make('main', 'solo', ring(block.lit, block.wall, false, mark(), middle), text)
     it.dataset.block = block.id
     return it
   }
-  const end = block && button('', 'End break', false, () => send(block.id, 'EndBreak'))
+  const end = button('', 'End break', false, () => send(block.id, 'EndBreak'))
   text.append(make('div', 'controls', make('div', 'buttons', button('go', `Go to ${state.site}`, true, go), end)))
-  const it = make('main', 'solo', ring(lit, wall, true, make('div', 'mid', mark())), text)
-  if (block) it.dataset.block = block.id
+  const it = make('main', 'solo', ring(block.lit, block.wall, true, make('div', 'mid', mark())), text)
+  it.dataset.block = block.id
   return it
 }
 
@@ -313,6 +317,16 @@ const draw = (next) => {
   }
 }
 
+let opened = false
+/** Once no block has the site, the page goes to it. A tab behind another one
+    waits until a person sees it, so that no video plays out of sight. */
+const show = (next) => {
+  if (next.access !== 'over') return draw(next)
+  if (document.hidden || opened) return
+  opened = true
+  go()
+}
+
 /** Embargo may have quit. Then the page stays as it is. */
 const ask = async (path, options) => {
   try {
@@ -331,13 +345,13 @@ const look = async () => {
   if (!next || mine !== asked) return
   // Why the last press did nothing stays there until the next one.
   for (const block of next.blocks) block.refused = state?.blocks.find((old) => old.id === block.id)?.refused
-  draw(next)
+  show(next)
 }
 const send = async (block, press) => {
   const mine = ++asked
   const next = await ask('act', { method: 'POST', body: JSON.stringify([block, press]) })
   if (!next || mine !== asked) return
-  draw(next)
+  show(next)
   if (press.Break && next.access === 'break') go()
 }
 

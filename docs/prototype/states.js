@@ -267,7 +267,6 @@ addEventListener('load', () => {
     },
     'page-two': () => page('two'),
     'page-break': () => page('hard', 'on a break'),
-    'page-over': () => page('none'),
     'screen-easy': () => screen('easy'),
     'screen-hard': () => screen('hard'),
     'screen-locked': () => screen('locked'),

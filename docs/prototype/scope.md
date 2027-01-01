@@ -18,7 +18,7 @@ Fake time: Wednesday 30 December 2026, 14:36. The clock runs, so waits and break
 - Waiting: countdown and Keep going.
 - Ready: start the break or stop the block, Keep going, and the 2 minute limit.
 - On a break: break time left, when the block comes back, End break, Stop block. On Hard, Stop block waits first and the break goes on while you wait.
-- Running, Locked: no breaks. Stop block shows only in the menu and the window, and it leads to the emergency pass.
+- Running, Locked: no breaks. The block page and the block screen show the level and no buttons. Stop block shows only in the menu and the window, and it leads to the emergency pass.
 - Emergency pass: shown only after Stop block on a Locked block. Ready: says what it ends and when the next one comes, Keep the block or Use emergency pass. Used: Stop block is off, and the card says "Emergency pass used. Next one on 6 January."
 - Several blocks at once: one row each, same height, same columns. In the menu: smaller cards, which scroll on a small screen.
 
@@ -63,7 +63,8 @@ Fake time: Wednesday 30 December 2026, 14:36. The clock runs, so waits and break
 - Step 2: allow each browser (with macOS's own question), then Start a block or Schedule one.
 
 ## Block page (browser)
-- Blocked, waiting, ready, held by two blocks. Taking a break here opens the site at once. Break taken elsewhere: button to the site. Block over: button to the site.
+- Blocked, waiting, ready, held by two blocks. Taking a break here opens the site at once. Break taken elsewhere: button to the site. Block over: the tab in sight opens the site by itself, and a tab behind it does so once the person sees it.
+- The title says the site and when it opens. One block: the level, and no name of the block or its list. Several: one row each, with its name.
 
 ## Block screen (apps)
 - App hidden: card in the middle, closes with Back to work (the main button) or Esc. Taking a break here opens the app at once.

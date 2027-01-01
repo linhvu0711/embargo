@@ -264,18 +264,20 @@ fn one(screen: &Screen, solo: &Solo, look: &Look) -> El {
         col()
             .gap(10.0)
             .child(heading(&solo.title).align(Align::Center))
-            .child(line(&solo.line, 15.0, 22.0).align(Align::Center))
+            .children(line_of(solo).map(|line| line.align(Align::Center)))
             .children(reason(&screen.shown).map(|reason| reason.align(Align::Center)))
     };
     let (ring, words) = match (solo.access, &solo.blocks[..]) {
         (Access::Blocked, [block, ..]) => {
-            let [ring, controls] = card::alone::<Screen>(&screen.data, block, look, calm);
+            let (ring, controls) = card::alone::<Screen>(&screen.data, block, look, calm);
             let at = (0.15 - 0.5) * card::ALONE;
             let picture = el()
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .center()
                 .child(picture.rotate(-9_f32.to_radians()).offset(at, at));
-            let words = words(solo).child(controls.mt(12.0));
+            let level = row().center().child(card::chip(block.level));
+            let words = col().gap(10.0).child(level).child(words(solo));
+            let words = words.children(controls.map(|controls| controls.mt(12.0)));
             (ring.child(picture), words)
         }
         _ => {
@@ -302,7 +304,7 @@ fn many(screen: &Screen, solo: &Solo, look: &Look) -> El {
         .grow(1.0)
         .min_w(0.0)
         .child(heading(&solo.title))
-        .child(line(&solo.line, 15.0, 22.0))
+        .children(line_of(solo))
         .children(reason(&screen.shown));
     let top = row()
         .gap(16.0)
@@ -335,6 +337,10 @@ fn heading(words: &str) -> El {
         .color(WHITE)
         .wrap()
         .text_wrap(rune::text::TextWrap::Balance)
+}
+
+fn line_of(solo: &Solo) -> Option<El> {
+    solo.line.as_ref().map(|words| line(words, 15.0, 22.0))
 }
 
 fn line(words: &str, size: f32, height: f32) -> El {
