@@ -173,6 +173,7 @@ fn on_key(menu: &mut Menu, event: &KeyEvent, _: &mut Tx) -> bool {
     match event.key {
         rune::Key::Escape => menu.dismiss(),
         rune::Key::Command(',') => (menu.go)(Go::Open(Page::Settings)),
+        rune::Key::Command('q') => (menu.go)(Go::Quit),
         _ => return false,
     }
     true

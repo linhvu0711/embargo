@@ -4,7 +4,8 @@ use std::time::{Duration, Instant};
 
 use embargo_core::{Reply, Request, Update};
 use rune::{
-    Align, AppSpec, Current, Cx, El, Icon, ScrollSpec, Tx, WakeKey, col, el, icon, row, text,
+    Align, AppSpec, Current, Cx, El, Icon, Key, KeyEvent, ScrollSpec, Tx, WakeKey, col, el, icon,
+    row, text,
 };
 
 use crate::acts::Acts;
@@ -463,10 +464,20 @@ pub fn spec() -> AppSpec<Window> {
     AppSpec {
         min_size: Some((840.0, 560.0)),
         poll: Some(poll),
+        on_key: Some(on_key),
         fonts: FONTS,
         families: ("Wix Madefor Display", "ui-monospace"),
         ..AppSpec::without_init("Embargo", (920.0, 760.0), view)
     }
+}
+
+/// An app with no Dock icon has no menu of its own, where ⌘Q would be.
+fn on_key(_: &mut Window, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let quits = event.key == Key::Command('q');
+    if quits {
+        tx.request_quit();
+    }
+    quits
 }
 
 fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
@@ -745,7 +756,7 @@ fn nav(look: &Look, page: Page, open: bool) -> El {
 
 #[cfg(test)]
 mod tests {
-    use rune::{Env, Key};
+    use rune::Env;
 
     use super::*;
     use crate::model::List;
