@@ -127,6 +127,25 @@ pub fn tips<S>(look: &Look, cx: &mut Cx<S>) {
     );
 }
 
+/// Names a part of a page.
+pub fn heading(words: &str) -> El {
+    let words = text(words)
+        .role("heading")
+        .font(look::title(15.0, 600.0, 20.0))
+        .grow(1.0);
+    row().mt(24.0).mb(10.0).ml(2.0).items_center().child(words)
+}
+
+/// Above a row of a card, from `left`.
+pub fn row_line(look: &Look, left: f32) -> El {
+    el().pin(Some(left), Some(0.0), Some(16.0), None)
+        .h(1.0)
+        .fill(look.line)
+}
+
+/// Where the line starts between two rows: under their words.
+pub const BESIDE_TILE: f32 = 65.0;
+
 /// A white card on the page.
 pub fn card(look: &Look) -> El {
     look.raise(col().radius(18.0).fill(look.card))
@@ -203,6 +222,17 @@ pub fn icon_button(look: &Look, kind: Kind, picture: &'static Icon, name: &str) 
     icon_tip(button, name)
         .w(34.0)
         .child(icon(picture, 16.0).color(color))
+}
+
+/// Turns into a check once the words are copied.
+pub fn copy_button(look: &Look, name: &str, copied: bool) -> El {
+    if !copied {
+        return icon_button(look, Kind::Plain, &icons::COPY, name);
+    }
+    let (button, _) = face(look, Kind::Plain);
+    icon_tip(button, "Copied")
+        .w(34.0)
+        .child(icon(&icons::CHECK, 16.0).color(look.on))
 }
 
 /// At the left end of a form, for the thing that is open.

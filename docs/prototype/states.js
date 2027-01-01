@@ -26,6 +26,19 @@ addEventListener('load', () => {
     field.value = words
     field.dispatchEvent(new Event('input', { bubbles: true }))
   }
+  const settings = (command) => {
+    set('page', 'settings')
+    set('cli', command)
+    // The rows below Appearance stay out until #10 and #11 add them.
+    const style = document.createElement('style')
+    style.textContent = '.card:first-child > .row + .row{display:none}'
+    document.head.append(style)
+  }
+  const guide = (app) => {
+    settings('not installed')
+    open('connect an AI app')
+    document.querySelector(`[data-a=ai][data-v="${app}"]`).click()
+  }
   const waitIsOver = () => {
     passed += 30000
   }
@@ -93,8 +106,16 @@ addEventListener('load', () => {
       set('data', 'empty')
       set('page', 'lists')
     },
-    settings() {
-      set('page', 'settings')
+    settings: () => settings('not installed'),
+    'settings-installed': () => settings('installed'),
+    'settings-failed': () => settings('failed'),
+    guide: () => guide('Claude Code'),
+    'guide-codex': () => guide('Codex'),
+    'guide-other': () => guide('Other'),
+    'guide-copied'() {
+      guide('Claude Code')
+      window.setTimeout = () => 0 // the check stays
+      document.querySelector('.how [data-a=copy]').click()
     },
     start: () => open('start'),
     'start-other': () => document.querySelector('[data-a=q-other]').click(),

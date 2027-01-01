@@ -9,7 +9,7 @@ use core::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BlockId, Level, List, Running, Scheduled, When};
+use crate::{BlockId, Level, List, Running, Scheduled, TimeOfDay, When};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Request {
@@ -150,12 +150,12 @@ pub enum Refusal {
     },
     NoSuchScheduled(String),
     NoDay,
-    BadDays,
-    BadTime,
-    SameTime,
-    BadLevel,
-    BadLength,
-    BadBreak,
+    BadDays(String),
+    BadTime(String),
+    SameTime(TimeOfDay),
+    BadLevel(String),
+    BadLength(String),
+    BadBreak(u32),
     NothingRuns,
     NoSuchBlock(String),
     /// More than one block can be meant.
@@ -199,9 +199,7 @@ impl fmt::Display for Refusal {
                 write!(f, "{name} can't be blocked. You need it to use your Mac.")
             }
             Self::NotOnList { item, list } => write!(f, "\"{item}\" isn't on {list}."),
-            Self::NoSuchList(text) => {
-                write!(f, "No list \"{text}\". See them with: embargo list show")
-            }
+            Self::NoSuchList(text) => write!(f, "No list \"{text}\"."),
             Self::ListInUse { list, by } => {
                 let (uses, them) = match by.len() {
                     1 => ("uses", "it"),
@@ -213,28 +211,32 @@ impl fmt::Display for Refusal {
                     by.join(" and ")
                 )
             }
-            Self::NoSuchScheduled(text) => write!(
-                f,
-                "No scheduled block \"{text}\". See them with: embargo scheduled show"
-            ),
+            Self::NoSuchScheduled(text) => write!(f, "No scheduled block \"{text}\"."),
             Self::NoDay => f.write_str("Pick at least one day."),
-            Self::BadDays => {
-                f.write_str("The days are weekdays, weekends, every-day, or such as mon,wed,fri.")
-            }
-            Self::BadTime => f.write_str("Type a time like 09:30."),
-            Self::SameTime => f.write_str("Start and end are the same time."),
-            Self::BadLevel => f.write_str("The level is easy, hard or locked."),
-            Self::BadLength => {
-                f.write_str("The length is 5 minutes to 24 hours, such as 25m, 2h or 1h30m.")
-            }
-            Self::BadBreak => f.write_str("A break is 5, 10, 15, 20, 25 or 30 minutes."),
-            Self::NothingRuns => f.write_str(
-                "No block is running. Start one with: embargo start <LIST> <LENGTH> <LEVEL>",
-            ),
-            Self::NoSuchBlock(text) => write!(
+            Self::BadDays(text) => write!(
                 f,
-                "No running block \"{text}\". See them with: embargo status"
+                "\"{text}\" isn't a set of days. Type weekdays, weekends, every-day, \
+                 or days such as mon,wed,fri."
             ),
+            Self::BadTime(text) => {
+                write!(f, "\"{text}\" isn't a time of day. Type one like 09:30.")
+            }
+            Self::SameTime(time) => {
+                write!(f, "Start and end are both {time}. Pick another end.")
+            }
+            Self::BadLevel(text) => {
+                write!(f, "\"{text}\" isn't a level. Type easy, hard or locked.")
+            }
+            Self::BadLength(text) => write!(
+                f,
+                "\"{text}\" isn't a length. Type 5 minutes to 24 hours, such as 25m, 2h or 1h30m."
+            ),
+            Self::BadBreak(minutes) => write!(
+                f,
+                "A break can't last {minutes} minutes. Pick 5, 10, 15, 20, 25 or 30."
+            ),
+            Self::NothingRuns => f.write_str("No block is running."),
+            Self::NoSuchBlock(text) => write!(f, "No running block \"{text}\"."),
             Self::WhichBlock(blocks) => {
                 f.write_str("More than one block is running. Add the number of one:")?;
                 for (n, (id, name)) in blocks.iter().enumerate() {

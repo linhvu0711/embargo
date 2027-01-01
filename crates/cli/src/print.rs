@@ -2,38 +2,89 @@
 
 use embargo_core::{Damaged, List, Refusal, Reply, Running, Scheduled, Status};
 
-pub fn text(reply: &Reply) -> String {
+/// Who reads the answer. Each one is told how to go on in its own way.
+#[derive(Clone, Copy)]
+pub enum Reader {
+    Terminal,
+    AiApp,
+}
+
+impl Reader {
+    /// What helps the person in Terminal, or the AI app.
+    fn pick(self, terminal: &'static str, ai_app: &'static str) -> &'static str {
+        match self {
+            Self::Terminal => terminal,
+            Self::AiApp => ai_app,
+        }
+    }
+}
+
+pub fn text(reply: &Reply, reader: Reader) -> String {
     match reply {
         Reply::Lists(lists) if lists.is_empty() => {
-            "No lists yet. Make one with: embargo list new <NAME> --app <APP> --site <SITE>".into()
+            let how = reader.pick(
+                ": embargo list new <NAME> --app <APP> --site <SITE>",
+                " the tool list_new.",
+            );
+            format!("No lists yet. Make one with{how}")
         }
         Reply::Lists(lists) => lines(lists.iter().map(list)),
         Reply::List(one) => list(one),
         Reply::Deleted(name) => format!("Deleted {name}."),
-        Reply::Status(all) => status(all),
+        Reply::Status(all) => status(all, reader),
         Reply::Started(block) => running(block),
         Reply::Wait { name, seconds } => format!(
-            "{name} is on Hard. Wait {}, then run the same command again within 2 minutes.",
-            wait(*seconds)
+            "{name} is on Hard. Wait {}, then {} again within 2 minutes.",
+            wait(*seconds),
+            reader.pick("run the same command", "ask")
         ),
         Reply::OnBreak { name, until } => format!("{name} is on a break until {until}."),
         Reply::BreakEnded(name) => format!("The break is over. {name} blocks again."),
         Reply::Stopped(name) => format!("Stopped {name}."),
         Reply::ScheduledBlocks(blocks) if blocks.is_empty() => {
-            "No scheduled blocks yet. Make one with: embargo scheduled new <NAME> --list <LIST> \
-             --days <DAYS> --start <TIME> --end <TIME> --level <LEVEL>"
-                .into()
+            let how = reader.pick(
+                ": embargo scheduled new <NAME> --list <LIST> --days <DAYS> --start <TIME> \
+                 --end <TIME> --level <LEVEL>",
+                " the tool scheduled_new.",
+            );
+            format!("No scheduled blocks yet. Make one with{how}")
         }
         Reply::ScheduledBlocks(blocks) => lines(blocks.iter().map(scheduled)),
         Reply::ScheduledBlock(block) => scheduled(block),
     }
 }
 
-fn status(status: &Status) -> String {
+pub fn refusal(refusal: &Refusal, reader: Reader) -> String {
+    let (see, how) = match refusal {
+        Refusal::NoSuchList(_) => (
+            "See them",
+            reader.pick(": embargo list show", " the tool list_show."),
+        ),
+        Refusal::NoSuchScheduled(_) => (
+            "See them",
+            reader.pick(": embargo scheduled show", " the tool scheduled_show."),
+        ),
+        Refusal::NothingRuns => (
+            "Start one",
+            reader.pick(
+                ": embargo start <LIST> <LENGTH> <LEVEL>",
+                " the tool start.",
+            ),
+        ),
+        Refusal::NoSuchBlock(_) => (
+            "See them",
+            reader.pick(": embargo status", " the tool status."),
+        ),
+        _ => return refusal.to_string(),
+    };
+    format!("{refusal} {see} with{how}")
+}
+
+fn status(status: &Status, reader: Reader) -> String {
     let empty = status
         .running
         .is_empty()
-        .then(|| Refusal::NothingRuns.to_string());
+        .then(|| refusal(&Refusal::NothingRuns, reader));
     let next = status.next.as_ref().map(|next| {
         let at = if next.starts.days_ahead == 0 {
             "at "

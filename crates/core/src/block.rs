@@ -49,7 +49,7 @@ impl FromStr for Level {
             "easy" => Ok(Self::Easy),
             "hard" => Ok(Self::Hard),
             "locked" => Ok(Self::Locked),
-            _ => Err(Refusal::BadLevel),
+            _ => Err(Refusal::BadLevel(text.into())),
         }
     }
 }
@@ -69,18 +69,18 @@ impl FromStr for Length {
 
     /// Takes `25m`, `2h` or `1h30m`.
     fn from_str(text: &str) -> Result<Self, Refusal> {
-        let text = text.replace(' ', "").to_ascii_lowercase();
-        let (hours, minutes) = match text.split_once('h') {
+        let short = text.replace(' ', "").to_ascii_lowercase();
+        let (hours, minutes) = match short.split_once('h') {
             Some((hours, "")) => (hours, "0"),
             Some((hours, rest)) => (hours, rest.strip_suffix('m').unwrap_or_default()),
-            None => ("0", text.strip_suffix('m').unwrap_or_default()),
+            None => ("0", short.strip_suffix('m').unwrap_or_default()),
         };
         let number = |text: &str| text.parse::<u16>().ok();
         number(hours)
             .and_then(|hours| hours.checked_mul(60)?.checked_add(number(minutes)?))
             .filter(|minutes| (5..=24 * 60).contains(minutes))
             .map(Self)
-            .ok_or(Refusal::BadLength)
+            .ok_or_else(|| Refusal::BadLength(text.into()))
     }
 }
 
@@ -93,7 +93,7 @@ impl BreakLength {
         if (5..=30).contains(&minutes) && minutes.is_multiple_of(5) {
             Ok(Self(minutes))
         } else {
-            Err(Refusal::BadBreak)
+            Err(Refusal::BadBreak(minutes))
         }
     }
 

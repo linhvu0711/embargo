@@ -96,6 +96,22 @@ pub static SEARCH: Icon = icon!(
     "search",
     r#"<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>"#
 );
+pub static UPDATE: Icon = icon!(
+    "upd",
+    r#"<path d="M12 4v10.500M7.3 10.200L12 15l4.7-4.800M5 19.800h14" stroke-width="2.3"/>"#
+);
+pub static TERMINAL: Icon = icon!(
+    "term",
+    r#"<path d="M5.5 7l5 5-5 5M13 17.500h6" stroke-width="2.3"/>"#
+);
+pub static SPARK: Icon = icon!(
+    "spark",
+    r#"<path fill="currentColor" stroke="none" d="M11 2.500l2 6a2.8 2.8 0 0 0 1.7 1.700l6 2-6 2a2.8 2.8 0 0 0-1.7 1.700l-2 6-2-6a2.8 2.8 0 0 0-1.7-1.700l-6-2 6-2A2.8 2.8 0 0 0 9 8.500z"/>"#
+);
+pub static COPY: Icon = icon!(
+    "copy",
+    r#"<rect x="9" y="9" width="11" height="11" rx="3"/><path d="M15 9V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v5a3 3 0 0 0 3 3h2"/>"#
+);
 pub static SPIN: Icon = icon!(
     "spin",
     r#"<path d="M12 3.500a8.500 8.500 0 1 1-8.500 8.500" stroke-width="2.600"/>"#

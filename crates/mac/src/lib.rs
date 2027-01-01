@@ -4,6 +4,7 @@ pub mod apple_events;
 mod apps;
 mod block_page;
 mod browsers;
+pub mod command_link;
 mod front;
 mod icon;
 mod system;

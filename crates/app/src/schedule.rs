@@ -4,7 +4,7 @@
 use rune::{Color, El, TextEdit, col, el, icon, row, text};
 
 use crate::icons;
-use crate::look::{self, Look, Ramp, Tone, font, title};
+use crate::look::{self, Look, Ramp, Tone, font};
 use crate::model::{Data, Level, ListId, Running, Scheduled, ScheduledId, Span};
 use crate::parts::{self, Kind};
 use crate::time::{Moment, TimeOfDay, WEEKDAYS, days_word};
@@ -18,16 +18,7 @@ const LANE_GAP: f32 = 3.0;
 /// `width` is the page's.
 pub fn section(window: &Window, look: &Look, width: f32) -> El {
     let data = &window.data;
-    let heading = text("Scheduled")
-        .role("heading")
-        .font(title(15.0, 600.0, 20.0))
-        .grow(1.0);
-    let heading = row()
-        .mt(24.0)
-        .mb(10.0)
-        .ml(2.0)
-        .items_center()
-        .child(heading);
+    let heading = parts::heading("Scheduled");
     if data.scheduled.is_empty() {
         let words = "Pick the days and times, and Embargo starts the block for you.";
         let new = parts::button(look, Kind::Main, Some(&icons::CALENDAR), "Schedule one")
@@ -68,16 +59,8 @@ pub fn section(window: &Window, look: &Look, width: f32) -> El {
         .map(|(block, ..)| block.id);
     let rows = rows.iter().enumerate().map(|(n, (block, run, next))| {
         let next = next.filter(|_| soon == Some(block.id));
-        let line = el()
-            .pin(
-                Some(if n == 0 { 16.0 } else { 65.0 }),
-                Some(0.0),
-                Some(16.0),
-                None,
-            )
-            .h(1.0)
-            .fill(look.line);
-        line_of(block, *run, next, data, look).child(line)
+        let left = if n == 0 { 16.0 } else { parts::BESIDE_TILE };
+        line_of(block, *run, next, data, look).child(parts::row_line(look, left))
     });
     col().child(heading.child(new)).child(
         parts::card(look)

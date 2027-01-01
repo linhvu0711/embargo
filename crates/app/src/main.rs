@@ -7,10 +7,13 @@ use std::thread;
 
 use block_screen::BlockScreen;
 use embargo_app::appearance::Saved;
+use embargo_app::command::{Change, LINK, PROGRAM};
 use embargo_app::sample;
 use embargo_app::window::{self, Window};
 use embargo_engine::Engine;
-use embargo_mac::{BROWSERS, Blocker, Event, System, app_icon, come_to_front, is_in_front};
+use embargo_mac::{
+    BROWSERS, Blocker, Event, System, app_icon, come_to_front, command_link, is_in_front,
+};
 use rune::{App, AppHandle, Chrome, Pixels, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
 const QUIT: &str = "quit";
@@ -31,7 +34,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let folder = embargo_engine::folder().ok_or("Embargo can't find the person's home folder.")?;
     let saved = Saved::new(folder.clone());
     let scheme = saved.read().scheme();
-    let mut app = App::new_with(window::spec(), || Window::new(sample::data(), Some(saved)))
+    let init = || {
+        let mut window = Window::new(sample::data(), Some(saved));
+        window.change_command = Some(change_command);
+        window
+    };
+    let mut app = App::new_with(window::spec(), init)
         // Rune reads the arguments too, and `--no-window` is not one of its own.
         .args([])
         .chrome(Chrome {
@@ -111,5 +119,26 @@ fn read_icons() {
     });
     if let Err(error) = started {
         eprintln!("The apps show no icons: {error}");
+    }
+}
+
+/// Waits for a person who types a password.
+fn change_command(change: Change) {
+    let Some(window) = WINDOW.get() else { return };
+    let started = thread::Builder::new()
+        .name("command".into())
+        .spawn(move || {
+            let failed = match change {
+                Change::Install => command_link::install(PROGRAM, LINK).err(),
+                Change::Remove => {
+                    command_link::remove(PROGRAM, LINK);
+                    None
+                }
+            };
+            window.update(|window, _| window.command_changed(failed));
+        });
+    if let Err(error) = started {
+        eprintln!("The embargo command stays as it is: {error}");
+        window.update(|window, _| window.command_changed(None));
     }
 }

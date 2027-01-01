@@ -39,7 +39,7 @@ impl FromStr for TimeOfDay {
         };
         match (number(hours, 24), number(minutes, 60)) {
             (Some(hours), Some(number)) if minutes.len() == 2 => Ok(Self(hours * 60 + number)),
-            _ => Err(Refusal::BadTime),
+            _ => Err(Refusal::BadTime(text.into())),
         }
     }
 }
@@ -115,8 +115,8 @@ impl FromStr for Days {
 
     /// Takes `weekdays`, `weekends`, `every-day`, or days such as `mon,wed`.
     fn from_str(text: &str) -> Result<Self, Refusal> {
-        let text = text.to_ascii_lowercase();
-        let days: Vec<Day> = match text.trim() {
+        let small = text.to_ascii_lowercase();
+        let days: Vec<Day> = match small.trim() {
             "weekdays" => DAYS[..5].into(),
             "weekends" => DAYS[5..].into(),
             "every-day" => DAYS.into(),
@@ -128,7 +128,8 @@ impl FromStr for Days {
                         let name = day.to_string().to_ascii_lowercase();
                         name == word || name[..3] == *word
                     };
-                    DAYS.into_iter().find(is).ok_or(Refusal::BadDays)
+                    let day = DAYS.into_iter().find(is);
+                    day.ok_or_else(|| Refusal::BadDays(text.into()))
                 })
                 .collect::<Result<_, _>>()?,
         };
@@ -168,7 +169,7 @@ pub struct Hours {
 impl Hours {
     pub(crate) fn new(start: TimeOfDay, end: TimeOfDay) -> Result<Self, Refusal> {
         if start == end {
-            return Err(Refusal::SameTime);
+            return Err(Refusal::SameTime(start));
         }
         Ok(Self { start, end })
     }

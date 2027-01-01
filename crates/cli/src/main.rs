@@ -1,12 +1,21 @@
-//! The `embargo` command. It asks the running app and prints the answer.
+//! The `embargo` command. It asks the running app and prints the answer, or
+//! answers an AI app with `embargo mcp`.
 
 mod app;
+mod arguments;
+mod mcp;
 mod print;
 
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use embargo_core::Request;
+
+use arguments::{
+    Break, EndBreak, ListChange, ListDelete, ListNew, ListShow, ScheduledChange, ScheduledDelete,
+    ScheduledNew, ScheduledOff, ScheduledOn, ScheduledShow, Start, Stop,
+};
+use print::Reader;
 
 /// Block apps and sites on this Mac.
 #[derive(Parser)]
@@ -18,26 +27,24 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    #[command(flatten)]
+    Ask(Ask),
+    /// Answer an AI app, which starts this by itself
+    Mcp,
+}
+
+#[derive(Subcommand)]
+enum Ask {
     /// Show the running blocks
     Status,
     /// Start a block now
-    Start {
-        list: String,
-        /// 5 minutes to 24 hours, such as 25m, 2h or 1h30m
-        length: String,
-        /// easy, hard or locked
-        level: String,
-    },
+    Start(Start),
     /// Open what a block holds for 5 to 30 minutes
-    Break {
-        minutes: u32,
-        /// Its name or number. Needed when more than one block runs
-        block: Option<String>,
-    },
+    Break(Break),
     /// End a break early
-    EndBreak { block: Option<String> },
+    EndBreak(EndBreak),
     /// Stop a block
-    Stop { block: Option<String> },
+    Stop(Stop),
     /// The lists of apps and sites that blocks use
     #[command(flatten_help = true)]
     List {
@@ -55,183 +62,78 @@ enum Command {
 #[derive(Subcommand)]
 enum ListCommand {
     /// Show one list, or all of them
-    Show { name: Option<String> },
+    Show(ListShow),
     /// Make a list
-    New {
-        name: String,
-        /// An app's name or bundle ID. Repeat it for more
-        #[arg(long = "app", value_name = "APP")]
-        apps: Vec<String>,
-        /// A site, such as youtube.com. Repeat it for more
-        #[arg(long = "site", value_name = "SITE")]
-        sites: Vec<String>,
-    },
+    New(ListNew),
     /// Change a list's name, apps or sites
-    Change {
-        list: String,
-        #[arg(long)]
-        name: Option<String>,
-        #[arg(long = "add-app", value_name = "APP")]
-        add_apps: Vec<String>,
-        #[arg(long = "add-site", value_name = "SITE")]
-        add_sites: Vec<String>,
-        #[arg(long = "remove-app", value_name = "APP")]
-        remove_apps: Vec<String>,
-        #[arg(long = "remove-site", value_name = "SITE")]
-        remove_sites: Vec<String>,
-    },
+    Change(ListChange),
     /// Delete a list
-    Delete { list: String },
+    Delete(ListDelete),
 }
 
 #[derive(Subcommand)]
 enum ScheduledCommand {
     /// Show one scheduled block, or all of them
-    Show { name: Option<String> },
+    Show(ScheduledShow),
     /// Schedule a block
-    New {
-        name: String,
-        #[arg(long)]
-        list: String,
-        /// weekdays, weekends, every-day, or days such as mon,wed,fri
-        #[arg(long)]
-        days: Option<String>,
-        /// A time such as 09:30
-        #[arg(long, value_name = "TIME")]
-        start: String,
-        /// On the next day when it is earlier than the start
-        #[arg(long, value_name = "TIME")]
-        end: String,
-        /// easy, hard or locked
-        #[arg(long)]
-        level: String,
-    },
+    New(ScheduledNew),
     /// Change a scheduled block
-    Change {
-        block: String,
-        #[arg(long)]
-        name: Option<String>,
-        #[arg(long)]
-        list: Option<String>,
-        #[arg(long)]
-        days: Option<String>,
-        #[arg(long, value_name = "TIME")]
-        start: Option<String>,
-        #[arg(long, value_name = "TIME")]
-        end: Option<String>,
-        #[arg(long)]
-        level: Option<String>,
-    },
+    Change(ScheduledChange),
     /// Switch a scheduled block on
-    On { block: String },
+    On(ScheduledOn),
     /// Switch a scheduled block off
-    Off { block: String },
+    Off(ScheduledOff),
     /// Delete a scheduled block
-    Delete { block: String },
+    Delete(ScheduledDelete),
 }
 
-impl From<Command> for Request {
-    fn from(command: Command) -> Self {
-        match command {
-            Command::Status => Self::Status,
-            Command::Start {
-                list,
-                length,
-                level,
-            } => Self::Start {
-                list,
-                length,
-                level,
+impl From<Ask> for Request {
+    fn from(ask: Ask) -> Self {
+        match ask {
+            Ask::Status => Self::Status,
+            Ask::Start(start) => start.into(),
+            Ask::Break(pause) => pause.into(),
+            Ask::EndBreak(end) => end.into(),
+            Ask::Stop(stop) => stop.into(),
+            Ask::List { command } => match command {
+                ListCommand::Show(show) => show.into(),
+                ListCommand::New(new) => new.into(),
+                ListCommand::Change(change) => change.into(),
+                ListCommand::Delete(delete) => delete.into(),
             },
-            Command::Break { minutes, block } => Self::Break { minutes, block },
-            Command::EndBreak { block } => Self::EndBreak { block },
-            Command::Stop { block } => Self::Stop { block },
-            Command::List { command } => command.into(),
-            Command::Scheduled { command } => command.into(),
-        }
-    }
-}
-
-impl From<ListCommand> for Request {
-    fn from(command: ListCommand) -> Self {
-        match command {
-            ListCommand::Show { name: None } => Self::Lists,
-            ListCommand::Show { name: Some(list) } => Self::ShowList { list },
-            ListCommand::New { name, apps, sites } => Self::NewList { name, apps, sites },
-            ListCommand::Change {
-                list,
-                name,
-                add_apps,
-                add_sites,
-                remove_apps,
-                remove_sites,
-            } => Self::ChangeList {
-                list,
-                name,
-                add_apps,
-                add_sites,
-                remove_apps,
-                remove_sites,
+            Ask::Scheduled { command } => match command {
+                ScheduledCommand::Show(show) => show.into(),
+                ScheduledCommand::New(new) => new.into(),
+                ScheduledCommand::Change(change) => change.into(),
+                ScheduledCommand::On(on) => on.into(),
+                ScheduledCommand::Off(off) => off.into(),
+                ScheduledCommand::Delete(delete) => delete.into(),
             },
-            ListCommand::Delete { list } => Self::DeleteList { list },
-        }
-    }
-}
-
-impl From<ScheduledCommand> for Request {
-    fn from(command: ScheduledCommand) -> Self {
-        match command {
-            ScheduledCommand::Show { name: None } => Self::ScheduledBlocks,
-            ScheduledCommand::Show { name: Some(block) } => Self::ShowScheduled { block },
-            ScheduledCommand::New {
-                name,
-                list,
-                days,
-                start,
-                end,
-                level,
-            } => Self::NewScheduled {
-                name,
-                list,
-                days,
-                start,
-                end,
-                level,
-            },
-            ScheduledCommand::Change {
-                block,
-                name,
-                list,
-                days,
-                start,
-                end,
-                level,
-            } => Self::ChangeScheduled {
-                block,
-                name,
-                list,
-                days,
-                start,
-                end,
-                level,
-            },
-            ScheduledCommand::On { block } => Self::SwitchScheduled { block, on: true },
-            ScheduledCommand::Off { block } => Self::SwitchScheduled { block, on: false },
-            ScheduledCommand::Delete { block } => Self::DeleteScheduled { block },
         }
     }
 }
 
 fn main() -> ExitCode {
-    let request = Cli::parse().command.into();
-    let problem = match app::ask(&request) {
-        Ok(Ok(reply)) => {
-            println!("{}", print::text(&reply));
-            return ExitCode::SUCCESS;
+    let answer = match Cli::parse().command {
+        Command::Ask(ask) => app::answer(&ask.into(), Reader::Terminal),
+        Command::Mcp => {
+            return match mcp::run() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(problem) => {
+                    eprintln!("Embargo can't answer the AI app: {problem}");
+                    ExitCode::FAILURE
+                }
+            };
         }
-        Ok(Err(refusal)) => refusal.to_string(),
-        Err(problem) => problem,
     };
-    eprintln!("{problem}");
-    ExitCode::FAILURE
+    match answer {
+        Ok(words) => {
+            println!("{words}");
+            ExitCode::SUCCESS
+        }
+        Err(problem) => {
+            eprintln!("{problem}");
+            ExitCode::FAILURE
+        }
+    }
 }

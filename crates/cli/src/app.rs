@@ -7,11 +7,22 @@ use std::{env, io, thread};
 
 use embargo_core::{Refusal, Reply, Request};
 
+use crate::print::{self, Reader};
+
 const LIMIT: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(100);
 
-/// The error is the line to print.
-pub fn ask(request: &Request) -> Result<Result<Reply, Refusal>, String> {
+/// Both are words for the reader. The error is a refusal, or why no answer
+/// came.
+pub fn answer(request: &Request, reader: Reader) -> Result<String, String> {
+    match ask(request)? {
+        Ok(reply) => Ok(print::text(&reply, reader)),
+        Err(refusal) => Err(print::refusal(&refusal, reader)),
+    }
+}
+
+/// The outer error says why no answer came.
+fn ask(request: &Request) -> Result<Result<Reply, Refusal>, String> {
     let end = Instant::now() + LIMIT;
     let folder = embargo_engine::folder().ok_or("Embargo can't find your home folder.")?;
     let mut opened = false;
