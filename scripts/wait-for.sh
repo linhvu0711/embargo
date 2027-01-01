@@ -9,7 +9,7 @@ set -euo pipefail
 limit="$1" what="$2"
 shift 2
 
-end=$((SECONDS + limit))
+end=$((SECONDS + 10#$limit))
 until "$@"; do
   [ "$SECONDS" -lt "$end" ] || { echo "Waited $limit s for $what." >&2; exit 1; }
   sleep 0.2

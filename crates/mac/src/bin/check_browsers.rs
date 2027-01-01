@@ -12,7 +12,7 @@
 //! No line holds a page address.
 
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode};
 use std::ptr::NonNull;
@@ -342,10 +342,17 @@ impl Check<'_> {
         let all = |outcome| CASES.map(|case| line(self.browser, case, outcome)).to_vec();
 
         let ready = self.wait(START_LIMIT, "it to answer about permission", || {
-            self.permission().filter(|now| *now != Permission::Gone)
+            let now = self.permission();
+            now.map(|now| now.filter(|now| *now != Permission::Gone))
+                .transpose()
         });
-        let Some(permission) = ready else {
-            return all(Outcome::Failed);
+        let permission = match ready {
+            Some(Ok(permission)) => permission,
+            Some(Err(error)) => {
+                self.explain(&format!("can't start the thread for permission: {error}"));
+                return all(Outcome::Failed);
+            }
+            None => return all(Outcome::Failed),
         };
         if permission != Permission::Allowed && self.target.permission(true) != Permission::Allowed
         {
@@ -452,15 +459,14 @@ impl Check<'_> {
                 if !self.bring_to_front() {
                     return Outcome::Failed;
                 }
-                let mut pressed = Outcome::Failed;
-                let window = self.new_window(|| {
-                    pressed = self.press_keys();
-                    Ok(())
-                });
+                let Some(before) = self.window_ids() else {
+                    return Outcome::Failed;
+                };
+                let pressed = self.press_keys();
                 if pressed != Outcome::Passed {
                     return pressed;
                 }
-                window
+                self.window_since(&before, &Ok(()))
             }
         };
         let outcome = self.swaps_in(events, window.as_ref());
@@ -609,17 +615,17 @@ impl Check<'_> {
     }
 
     /// macOS sometimes never answers about a browser that just started, so
-    /// a thread of its own asks, and `None` means to ask again.
-    fn permission(&self) -> Option<Permission> {
+    /// a thread of its own asks, and `None` means to ask again. The error is
+    /// that the thread can't start.
+    fn permission(&self) -> io::Result<Option<Permission>> {
         let (sender, answer) = mpsc::channel();
         let pid = self.app.processIdentifier();
         thread::Builder::new()
             .name("permission".into())
             .spawn(move || {
                 let _ = sender.send(Target::process(pid).permission(false));
-            })
-            .ok()?;
-        answer.recv_timeout(ANSWER_LIMIT).ok()
+            })?;
+        Ok(answer.recv_timeout(ANSWER_LIMIT).ok())
     }
 
     /// A browser with no window makes one now.
@@ -659,7 +665,10 @@ impl Check<'_> {
     /// Opera makes one and answers with an error, so only the window counts.
     fn new_window(&self, make: impl FnOnce() -> Result<(), Failure>) -> Option<Window> {
         let before = self.window_ids()?;
-        let made = make();
+        self.window_since(&before, &make())
+    }
+
+    fn window_since(&self, before: &[Descriptor], made: &Result<(), Failure>) -> Option<Window> {
         let window = self.wait(SWAP_LIMIT, "a new window", || {
             let new = self
                 .window_ids()?

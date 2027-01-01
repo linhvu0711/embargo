@@ -20,7 +20,7 @@ trap 'pkill -x Embargo || true' EXIT
 open -a Calculator
 bash scripts/wait-for.sh 30 "the block screen over Calculator" bash scripts/has-window.sh Embargo
 pkill -x Calculator
-bash scripts/wait-for.sh 10 "the block screen to close" bash -c '! bash scripts/has-window.sh Embargo'
+bash scripts/wait-for.sh 10 "the block screen to close" bash -c 'bash scripts/has-window.sh Embargo; [ $? -eq 1 ]'
 open -a Safari https://example.com/
 bash scripts/wait-for.sh 60 "a window of Safari" bash scripts/has-window.sh Safari
 
