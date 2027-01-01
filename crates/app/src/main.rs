@@ -1,30 +1,43 @@
-//! The menu bar icon and the screens.
+//! The menu bar icon, the window and the block screen.
 
 mod block_screen;
 
+use std::sync::OnceLock;
+
 use block_screen::BlockScreen;
+use embargo_app::window::{self, Window};
 use embargo_engine::Engine;
 use embargo_mac::{BROWSERS, Blocker, Event, System};
-use rune::{App, AppSpec, Cx, El, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, el};
+use rune::{App, AppHandle, Chrome, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
 const QUIT: &str = "quit";
+/// Starts Embargo with no window, as the `embargo` command does.
+const NO_WINDOW: &str = "--no-window";
 
-/// The app has no window yet; #4 brings it.
-struct NoWindow;
+/// `on_reopen` takes a plain function, which holds no handle of its own.
+static WINDOW: OnceLock<AppHandle<Window>> = OnceLock::new();
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut app = App::new(AppSpec::new(
-        "Embargo",
-        (480.0, 220.0),
-        || NoWindow,
-        |_: &NoWindow, _: &mut Cx<NoWindow>| -> El { el() },
-    ))
-    .windowless()
-    .accessory()
-    .keep_running();
+    let quiet = std::env::args().any(|argument| argument == NO_WINDOW);
+    let mut app = App::new(window::spec())
+        // Rune reads the arguments too, and `--no-window` is not one of its own.
+        .args([])
+        .chrome(Chrome {
+            traffic_lights: Some((17.0, 17.0)),
+            drag_regions: true,
+            ..Chrome::DEFAULT
+        })
+        .windowless_if(move |why| quiet || why.is_login_item())
+        .accessory()
+        .keep_running()
+        .release_gpu_when_closed()
+        .on_reopen(|_, _, _| {
+            WINDOW.get().map(AppHandle::open);
+            true
+        });
 
     let screen = BlockScreen::add_to(&mut app);
-    let handle = app.handle();
+    let handle = WINDOW.get_or_init(|| app.handle());
     let blocker = Blocker::start(BROWSERS, move |event| match event {
         Event::Cover(cover) => screen.cover(cover),
         Event::Uncover => screen.uncover(),
@@ -36,10 +49,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let menu = TraySpec::new("embargo", "Embargo", icon())
         .tooltip("Embargo")
         .menu(vec![TrayItem::action(QUIT, "Quit Embargo")]);
-    let _tray = Tray::new(menu, move |event| {
-        if matches!(event, TrayEvent::Menu(id) if id == QUIT) {
-            handle.quit();
-        }
+    let _tray = Tray::new(menu, move |event| match event {
+        TrayEvent::Activate { .. } => handle.open(),
+        TrayEvent::Menu(id) if id == QUIT => handle.quit(),
+        _ => {}
     })?;
     app.run();
     Ok(())

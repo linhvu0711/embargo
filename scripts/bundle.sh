@@ -1,34 +1,51 @@
 #!/usr/bin/env bash
 # Make and sign one app folder.
-# usage: bundle.sh <binary> <app folder> <name> <bundle id> [--dock | --command <binary>]
-#   --dock     the app gets a Dock icon and a menu bar of its own
-#   --command  a second program to put in, for Terminal, called as the app is
-#              in lower case. The app's own program is then called <name>App:
-#              a Mac's disk takes Embargo and embargo for one name.
+# usage: bundle.sh <binary> <app folder> <name> <bundle id> [--dock | --command <binary>] [--resources <file>...]
+#   --dock       the app gets a Dock icon and a menu bar of its own
+#   --command    a second program to put in, for Terminal, called as the app is
+#                in lower case. The app's own program is then called <name>App:
+#                a Mac's disk takes Embargo and embargo for one name.
+#   --resources  every file after it goes into the app's Resources folder
 # EMBARGO_SIGN=local signs for this Mac only, also when a certificate is there.
 set -euo pipefail
 
-usage() { sed -n '3,7p' "$0" >&2; exit 64; }
+usage() { sed -n '3,8p' "$0" >&2; exit 64; }
 
-agent=true command=
-case "$#,${5:-}" in
-  4,) ;;
-  5,--dock) agent=false ;;
-  6,--command) command="$6" ;;
-  *) usage ;;
-esac
-for value in "${@:1:4}" "${6-none}"; do
+[ $# -ge 4 ] || usage
+for value in "$1" "$2" "$3" "$4"; do
   case "$value" in "" | -*) usage ;; esac
 done
 binary="$1" app="$2" name="$3" id="$4"
-program="$name"
-[ -z "$command" ] || program="${name}App"
+shift 4
+agent=true command= program="$name"
+case "${1:-}" in
+  --dock)
+    agent=false
+    shift
+    ;;
+  --command)
+    case "${2:-}" in "" | -*) usage ;; esac
+    command="$2" program="${name}App"
+    shift 2
+    ;;
+esac
+if [ $# -gt 0 ]; then
+  [ "$1" = --resources ] && [ $# -gt 1 ] || usage
+  shift
+fi
+for value in "$@"; do
+  case "$value" in "" | -*) usage ;; esac
+done
 
 mkdir -p "$(dirname "$app")"
 new="$(mktemp -d "$(dirname "$app")/bundle.XXXXXX")"
 trap 'rm -rf "$new"' EXIT
 mkdir -p "$new/Contents/MacOS"
 cp "$binary" "$new/Contents/MacOS/$program"
+if [ $# -gt 0 ]; then
+  mkdir "$new/Contents/Resources"
+  cp "$@" "$new/Contents/Resources/"
+fi
 # The version number is typed in here until #11.
 cat > "$new/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

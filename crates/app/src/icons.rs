@@ -1,0 +1,46 @@
+//! The icons of the prototype, drawn on a square of 24.
+
+use rune::Icon;
+
+/// Lines are 1.9 wide with round ends, unless a shape says otherwise.
+macro_rules! icon {
+    ($name:literal, $shapes:literal) => {
+        Icon::svg(
+            $name,
+            concat!(
+                r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">"#,
+                $shapes,
+                "</svg>"
+            ),
+        )
+    };
+}
+
+pub static BLOCKS: Icon = icon!(
+    "blocks",
+    r#"<circle cx="12" cy="12" r="8.6" stroke-width="3.6" stroke-linecap="butt" stroke-dasharray="5.35 1.405" stroke-dashoffset="2.7"/><circle fill="currentColor" stroke="none" cx="12" cy="12" r="2.4"/>"#
+);
+pub static LISTS: Icon = icon!(
+    "lists",
+    r#"<rect fill="currentColor" stroke="none" x="3.5" y="3.5" width="7.6" height="7.6" rx="2.5"/><rect fill="currentColor" stroke="none" x="12.9" y="3.5" width="7.6" height="7.6" rx="2.5"/><rect fill="currentColor" stroke="none" x="3.5" y="12.9" width="7.6" height="7.6" rx="2.5"/><rect fill="currentColor" stroke="none" x="12.9" y="12.9" width="7.6" height="7.6" rx="2.5" opacity=".5"/>"#
+);
+pub static SETTINGS: Icon = icon!(
+    "gear",
+    r#"<path d="M4 7.500h8M18.5 7.500H20M4 16.500h1.500M12 16.500h8" stroke-width="2.3"/><circle fill="currentColor" stroke="none" cx="15.3" cy="7.5" r="3.2"/><circle fill="currentColor" stroke="none" cx="8.7" cy="16.5" r="3.2"/>"#
+);
+pub static HALF: Icon = icon!(
+    "half",
+    r#"<circle cx="12" cy="12" r="8.3"/><path fill="currentColor" stroke="none" d="M12 3.700a8.3 8.3 0 0 1 0 16.600z"/>"#
+);
+pub static DISPLAY: Icon = icon!(
+    "mon",
+    r#"<rect x="3.500" y="4.500" width="17" height="12" rx="3"/><path d="M8.500 20h7M12 16.500V20"/>"#
+);
+pub static SUN: Icon = icon!(
+    "sun",
+    r#"<circle fill="currentColor" stroke="none" cx="12" cy="12" r="4.300"/><path d="M12 3v1.500M12 19.500V21M3 12h1.500M19.500 12H21M5.600 5.600l1.100 1.100M17.300 17.300l1.100 1.100M18.400 5.600l-1.100 1.100M6.700 17.300l-1.100 1.100"/>"#
+);
+pub static MOON: Icon = icon!(
+    "moon",
+    r#"<path fill="currentColor" stroke="none" d="M20.300 14.300A8.800 8.800 0 0 1 9.700 3.700a8.800 8.800 0 1 0 10.600 10.600z"/>"#
+);

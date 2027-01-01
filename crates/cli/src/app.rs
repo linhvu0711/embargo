@@ -52,12 +52,13 @@ fn took_too_long(error: &io::Error) -> bool {
     )
 }
 
-/// Opens the app this command is part of, behind the other windows.
+/// Opens the app this command is part of, with no window.
 fn open() -> Option<()> {
     let app = app_around(&env::current_exe().ok()?.canonicalize().ok()?)?;
     let status = Command::new("/usr/bin/open")
         .arg("-g")
         .arg(app)
+        .args(["--args", "--no-window"])
         .stderr(Stdio::null())
         .status()
         .ok()?;

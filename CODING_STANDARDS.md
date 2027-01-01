@@ -139,7 +139,7 @@ Shell scripts:
 ## By folder
 
 - `crates/core/`: it is told the time and never reads the clock.
-- `crates/app/`: each screen matches [`embargo.html`](docs/prototype/embargo.html) in light and dark, by the rules in [`tokens.md`](docs/prototype/tokens.md) and [`scope.md`](docs/prototype/scope.md).
+- `crates/app/`: each screen matches [`embargo.html`](docs/prototype/embargo.html) in light and dark, by the rules in [`tokens.md`](docs/prototype/tokens.md) and [`scope.md`](docs/prototype/scope.md). The screens are its library, which builds on any computer. Only `main.rs` and `block_screen.rs` use `embargo-mac`.
 
 ## Each change
 
