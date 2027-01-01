@@ -1,7 +1,7 @@
 //! The apps, lists and scheduled blocks of the prototype, until #7.
 
 use super::running;
-use crate::model::{App, Data, Item, Level, List, ListId, Scheduled, ScheduledId};
+use crate::model::{App, Data, Item, Level, List, ListId, Scheduled, ScheduledId, Step};
 use crate::time::TimeOfDay;
 
 /// Bundle ID and name.
@@ -144,6 +144,10 @@ pub fn save_block(data: &mut Data, mut block: Scheduled) {
             run.list = old.list;
             run.level = old.level;
             run.end = old.span(run.start.day()).until;
+            if run.level == Level::Locked {
+                run.step = Step::Running;
+                run.on_break = None;
+            }
         }
         None if moved => running::start_due(data, id),
         None => (),
