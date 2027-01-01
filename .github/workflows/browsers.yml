@@ -39,6 +39,7 @@ jobs:
             has-apps: Safari Firefox
             gets-apps: Helium Opera
             casks: helium-browser opera
+            busy: true
           - name: macOS 26, 2 of 2
             runner: macos-26
             has: Chrome Edge
@@ -84,6 +85,12 @@ jobs:
       - wait: [saved]
       - name: Check the browsers the Mac has
         run: bash scripts/check-browsers.sh --times ${{ matrix.mac.has }}
+      # It takes a minute and a half, too long for a pull request to wait.
+      - name: Measure Embargo on a busy Mac
+        if: ${{ !cancelled() && matrix.mac.busy && github.event_name == 'workflow_dispatch' }}
+        run: |
+          bash scripts/first-start.sh "Google Chrome"
+          bash scripts/measure.sh --busy
       # Each one as soon as it is installed. A failure, here or above, doesn't
       # hide the result of the others.
       - name: Check the installed browsers
