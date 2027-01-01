@@ -26,6 +26,12 @@ addEventListener('load', () => {
     field.value = words
     field.dispatchEvent(new Event('input', { bubbles: true }))
   }
+  // The rows of the first card below Appearance stay out until #10 and #11.
+  const settings = (command) => {
+    set('page', 'settings')
+    set('cli', command)
+    document.querySelectorAll('.card:first-child > .row + .row').forEach((row) => row.remove())
+  }
   const waitIsOver = () => {
     passed += 30000
   }
@@ -93,9 +99,9 @@ addEventListener('load', () => {
       set('data', 'empty')
       set('page', 'lists')
     },
-    settings() {
-      set('page', 'settings')
-    },
+    settings: () => settings('not installed'),
+    'settings-installed': () => settings('installed'),
+    'settings-failed': () => settings('failed'),
     start: () => open('start'),
     'start-other': () => document.querySelector('[data-a=q-other]').click(),
     'start-no-lists'() {

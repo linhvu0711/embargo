@@ -3,6 +3,7 @@
 pub mod appearance;
 pub mod blocks;
 mod card;
+pub mod command;
 pub mod dialogs;
 pub mod icons;
 pub mod lists;

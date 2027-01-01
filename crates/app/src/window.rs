@@ -1,9 +1,12 @@
 //! Embargo's window: the side bar and the open page.
 
+use std::time::{Duration, Instant};
+
 use rune::{AppSpec, Current, Cx, El, Icon, ScrollSpec, Tx, WakeKey, col, el, icon, row, text};
 
 use crate::appearance::{Appearance, Saved};
 use crate::blocks::StartForm;
+use crate::command::{self, Change, Command};
 use crate::dialogs::{Dialog, dialog};
 use crate::lists::ListForm;
 use crate::look::{self, Look};
@@ -23,6 +26,9 @@ const SIDE_WIDTH: f32 = 208.0;
 const MARGIN: f32 = 24.0;
 /// The next second.
 const SECOND: WakeKey = WakeKey::new(1);
+/// The check on a Copy button goes away.
+const COPIED: WakeKey = WakeKey::new(2);
+const COPIED_FOR: Duration = Duration::from_millis(1500);
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Page {
@@ -104,6 +110,14 @@ pub struct Window {
     /// The list card under the pointer.
     pub(crate) pointed_list: Option<ListId>,
     saved: Option<Saved>,
+    pub command: Command,
+    /// Starts the change, which ends with `command_changed`. None where there
+    /// is no macOS.
+    pub change_command: Option<fn(Change)>,
+    /// macOS may be asking for a password.
+    pub(crate) command_changes: bool,
+    /// When the person last pressed a Copy button.
+    pub copied: Option<Instant>,
 }
 
 impl Window {
@@ -269,6 +283,44 @@ impl Window {
         }
     }
 
+    fn open_page(&mut self, page: Page) {
+        self.page = page;
+        if page == Page::Settings {
+            self.look_for_command();
+        }
+    }
+
+    /// A person can add and remove it in Terminal too.
+    fn look_for_command(&mut self) {
+        if command::is_installed() {
+            self.command = Command::Installed;
+        } else if matches!(self.command, Command::Installed) {
+            self.command = Command::Missing;
+        }
+    }
+
+    pub(crate) fn ask_command_change(&mut self, change: Change) {
+        if change == Change::Install && !command::is_in_applications() {
+            self.command = Command::NotInApplications;
+        } else if let Some(start) = self.change_command {
+            self.command_changes = true;
+            start(change);
+        }
+    }
+
+    /// With the line that installs the command, when macOS refused.
+    pub fn command_changed(&mut self, failed: Option<String>) {
+        self.command_changes = false;
+        self.command = failed.map_or(Command::Missing, Command::Failed);
+        self.look_for_command();
+    }
+
+    pub(crate) fn copy(&mut self, words: &str, tx: &mut Tx) {
+        tx.copy(words);
+        self.copied = Some(Instant::now());
+        tx.wake_after_key(COPIED, COPIED_FOR);
+    }
+
     pub(crate) fn set_appearance(&mut self, choice: Appearance, tx: &mut Tx) {
         self.appearance = choice;
         tx.set_color_scheme(choice.scheme());
@@ -296,7 +348,19 @@ fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
         return false;
     }
     tx.wake_after_key(SECOND, sample::running::rest_of_second());
-    let changed = sample::running::tick(&mut window.data);
+    let mut changed = sample::running::tick(&mut window.data);
+    if window.copied.is_some_and(|at| at.elapsed() >= COPIED_FOR) {
+        window.copied = None;
+        changed = true;
+    }
+    // The person may have run the line that fixes it.
+    if window.page == Page::Settings
+        && matches!(window.command, Command::Failed(_))
+        && command::is_installed()
+    {
+        window.command = Command::Installed;
+        changed = true;
+    }
     if let Some(Dialog::Pass(id)) = window.dialog
         && window.data.running.iter().all(|block| block.id != id)
     {
@@ -474,7 +538,7 @@ fn nav(look: &Look, page: Page, open: bool) -> El {
         .gap(10.0)
         .items_center()
         .radius(12.0)
-        .on_press(move |window: &mut Window| window.page = page)
+        .on_press(move |window: &mut Window| window.open_page(page))
         .child(icon(page.icon(), 19.0).color(color).group_color(look.text))
         .child(
             text(page.name())

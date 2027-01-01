@@ -1,6 +1,7 @@
 //! Every screen in one fixed state each, for `scripts/pictures.sh`. The data
 //! is the prototype's, and stays when the app's sample data goes.
 
+use embargo_app::command::Command;
 use embargo_app::dialogs::Dialog;
 use embargo_app::model::{
     App, Asked, BlockId, Data, Item, Level, List, ListId, Running, Scheduled, ScheduledId, Span,
@@ -79,6 +80,14 @@ static SCENES: &[Scene] = &[
         window.page = Page::Lists;
     }),
     ("settings", |window| window.page = Page::Settings),
+    ("settings-installed", |window| {
+        window.page = Page::Settings;
+        window.command = Command::Installed;
+    }),
+    ("settings-failed", |window| {
+        window.page = Page::Settings;
+        window.command = Command::Failed(String::new());
+    }),
     ("start", Window::open_start),
     ("start-other", Window::open_own_length),
     ("start-no-lists", |window| {
