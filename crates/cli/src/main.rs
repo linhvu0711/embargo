@@ -40,6 +40,22 @@ enum ListCommand {
         #[arg(long = "site", value_name = "SITE")]
         sites: Vec<String>,
     },
+    /// Change a list's name, apps or sites
+    Change {
+        list: String,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long = "add-app", value_name = "APP")]
+        add_apps: Vec<String>,
+        #[arg(long = "add-site", value_name = "SITE")]
+        add_sites: Vec<String>,
+        #[arg(long = "remove-app", value_name = "APP")]
+        remove_apps: Vec<String>,
+        #[arg(long = "remove-site", value_name = "SITE")]
+        remove_sites: Vec<String>,
+    },
+    /// Delete a list
+    Delete { list: String },
 }
 
 impl From<Command> for Request {
@@ -56,6 +72,22 @@ impl From<ListCommand> for Request {
             ListCommand::Show { name: None } => Self::Lists,
             ListCommand::Show { name: Some(list) } => Self::ShowList { list },
             ListCommand::New { name, apps, sites } => Self::NewList { name, apps, sites },
+            ListCommand::Change {
+                list,
+                name,
+                add_apps,
+                add_sites,
+                remove_apps,
+                remove_sites,
+            } => Self::ChangeList {
+                list,
+                name,
+                add_apps,
+                add_sites,
+                remove_apps,
+                remove_sites,
+            },
+            ListCommand::Delete { list } => Self::DeleteList { list },
         }
     }
 }

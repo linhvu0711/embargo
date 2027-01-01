@@ -9,6 +9,7 @@ pub fn text(reply: &Reply) -> String {
         }
         Reply::Lists(lists) => lists.iter().map(list).collect::<Vec<_>>().join("\n"),
         Reply::List(one) => list(one),
+        Reply::Deleted(name) => format!("Deleted {name}."),
     }
 }
 

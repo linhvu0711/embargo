@@ -19,6 +19,35 @@ pub struct App {
     pub name: String,
 }
 
+impl App {
+    /// Whether a person means this app by what they typed.
+    pub(crate) fn is(&self, text: &str) -> bool {
+        is_app(text, &self.id, &self.name)
+    }
+}
+
+fn is_app(text: &str, id: &str, name: &str) -> bool {
+    id.eq_ignore_ascii_case(text) || same(name, text)
+}
+
+/// Names that differ only in case are the same name.
+pub(crate) fn same(one: &str, other: &str) -> bool {
+    one.to_lowercase() == other.to_lowercase()
+}
+
+/// The apps nobody can block: bundle ID and name.
+const NEVER: [(&str, &str); 3] = [
+    ("com.apple.finder", "Finder"),
+    ("com.apple.systempreferences", "System Settings"),
+    ("io.github.linhvu0711.embargo", "Embargo"),
+];
+
+/// The name of the app that can't be blocked, when the text means one.
+pub(crate) fn never_blocked(text: &str) -> Option<&'static str> {
+    let (_, name) = NEVER.iter().find(|(id, name)| is_app(text, id, name))?;
+    Some(name)
+}
+
 /// A named set of apps and sites.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct List {
