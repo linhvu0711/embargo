@@ -9,7 +9,7 @@ use crate::site::host;
 
 /// Stays the same when the list gets another name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ListId(pub(crate) u64);
+pub struct ListId(pub u64);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct App {

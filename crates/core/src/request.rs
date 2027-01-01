@@ -9,7 +9,7 @@ use core::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BlockId, Level, List, Running, Scheduled, TimeOfDay, When};
+use crate::{BlockId, Level, List, Running, Scheduled, ScheduledId, TimeOfDay, When};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Request {
@@ -109,6 +109,19 @@ pub struct Status {
     pub next: Option<Next>,
     /// Filled in by the engine, which reads the file.
     pub damaged: Option<Damaged>,
+}
+
+/// Everything the window shows, at one moment.
+#[derive(Clone, Debug, PartialEq)]
+pub struct View {
+    pub now: When,
+    /// In days since 1970.
+    pub today: i64,
+    pub lists: Vec<List>,
+    pub scheduled: Vec<Scheduled>,
+    pub running: Vec<Running>,
+    /// The scheduled block that starts next, and when.
+    pub next: Option<(ScheduledId, When)>,
 }
 
 /// The saved file couldn't be read when Embargo started.

@@ -7,10 +7,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::block::{Answer, Block, BreakLength, Source, Wish};
 use crate::list::{never_blocked, same};
-use crate::scheduled::{ScheduledBlock, ScheduledId};
+use crate::scheduled::ScheduledBlock;
+use crate::time::day_of;
 use crate::{
     App, BlockId, Days, Held, Hours, Length, Level, List, ListId, Mac, Next, Refusal, Reply,
-    Request, Running, Scheduled, Site, Status, Timestamp, When,
+    Request, Running, Scheduled, ScheduledId, Site, Status, Timestamp, View, When,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -107,12 +108,12 @@ impl State {
             if runs || stopped {
                 continue;
             }
-            if let Some(ends) = scheduled.ends(now, mac) {
+            if let Some((starts, ends)) = scheduled.run(now, mac) {
                 self.setup.last_id += 1;
                 let number = BlockId(self.setup.last_id);
                 self.here
                     .blocks
-                    .push(Block::new(number, Source::Scheduled(id), ends));
+                    .push(Block::new(number, Source::Scheduled(id), starts, ends));
             }
         }
     }
@@ -132,6 +133,29 @@ impl State {
         drop_repeats(&mut held.apps, String::eq);
         drop_repeats(&mut held.sites, String::eq);
         held
+    }
+
+    pub fn view(&self, now: Timestamp, mac: &dyn Mac) -> View {
+        View {
+            now: When::new(now, now, mac),
+            today: day_of(now, mac),
+            lists: self.setup.lists.clone(),
+            scheduled: self.show_all_scheduled(now, mac),
+            running: self.show_running(now, mac),
+            next: self
+                .next(now, mac)
+                .map(|(next, starts)| (next.id, When::new(starts, now, mac))),
+        }
+    }
+
+    fn show_running(&self, now: Timestamp, mac: &dyn Mac) -> Vec<Running> {
+        let show = |block| self.setup.show(block, now, mac);
+        self.here.blocks.iter().map(show).collect()
+    }
+
+    fn show_all_scheduled(&self, now: Timestamp, mac: &dyn Mac) -> Vec<Scheduled> {
+        let show = |scheduled| self.setup.show_scheduled(scheduled, now, mac);
+        self.setup.scheduled.iter().map(show).collect()
     }
 
     /// Whether everything that a block names is there. Only a file that
@@ -222,13 +246,11 @@ impl State {
                 Ok(Reply::Deleted(name))
             }
             Request::Status => Ok(Reply::Status(Status {
-                running: self
-                    .here
-                    .blocks
-                    .iter()
-                    .map(|block| self.setup.show(block, now, mac))
-                    .collect(),
-                next: self.next(now, mac),
+                running: self.show_running(now, mac),
+                next: self.next(now, mac).map(|(next, starts)| Next {
+                    name: next.name.clone(),
+                    starts: When::new(starts, now, mac),
+                }),
                 damaged: None,
             })),
             Request::Start {
@@ -242,6 +264,7 @@ impl State {
                 let block = Block::new(
                     BlockId(self.setup.new_id()),
                     Source::Instant { list, level },
+                    now,
                     now.after(length.seconds()),
                 );
                 let shown = self.setup.show(&block, now, mac);
@@ -277,16 +300,13 @@ impl State {
                 self.end_early(place);
                 Ok(Reply::Stopped(name))
             }
-            Request::ScheduledBlocks => Ok(Reply::ScheduledBlocks(
-                self.setup
-                    .scheduled
-                    .iter()
-                    .map(|scheduled| self.setup.show_scheduled(scheduled))
-                    .collect(),
-            )),
+            Request::ScheduledBlocks => {
+                Ok(Reply::ScheduledBlocks(self.show_all_scheduled(now, mac)))
+            }
             Request::ShowScheduled { block } => {
                 let scheduled = self.setup.scheduled(&block)?;
-                Ok(Reply::ScheduledBlock(self.setup.show_scheduled(scheduled)))
+                let shown = self.setup.show_scheduled(scheduled, now, mac);
+                Ok(Reply::ScheduledBlock(shown))
             }
             Request::NewScheduled {
                 name,
@@ -400,7 +420,7 @@ impl State {
         self.here
             .blocks
             .iter()
-            .filter(|block| is(block) && self.setup.level_of(block) > Level::Easy)
+            .filter(|block| is(block) && self.setup.level_of(block).holds())
             .max_by_key(|block| block.ends)
     }
 
@@ -450,7 +470,7 @@ impl State {
                 .filter(|other| other.id != id)
                 .map(|other| &other.name),
         )?;
-        let shown = self.setup.show_scheduled(&scheduled);
+        let shown = self.setup.show_scheduled(&scheduled, now, mac);
         let mut olds = self.setup.scheduled.iter();
         if olds.any(|old| old.id == id && scheduled.is_looser_than(old)) {
             self.refuse_looser(|block| block.is_from(id), now, mac)?;
@@ -460,7 +480,8 @@ impl State {
             .strict(|block| block.is_from(id))
             .map(|block| block.ends);
         // A block that runs, or that was stopped, goes on to the new end.
-        match scheduled.ends(now, mac).max(at_least) {
+        let ends = scheduled.run(now, mac).map(|(_, ends)| ends);
+        match ends.max(at_least) {
             Some(ends) => {
                 for block in &mut self.here.blocks {
                     if block.is_from(id) {
@@ -489,21 +510,17 @@ impl State {
         Ok(Reply::ScheduledBlock(shown))
     }
 
-    fn next(&self, now: Timestamp, mac: &dyn Mac) -> Option<Next> {
+    /// The scheduled block that starts next, and when.
+    fn next(&self, now: Timestamp, mac: &dyn Mac) -> Option<(&ScheduledBlock, Timestamp)> {
         let waits = |one: &&ScheduledBlock| {
             one.on && !self.here.blocks.iter().any(|block| block.is_from(one.id))
         };
-        let (starts, name) = self
-            .setup
+        self.setup
             .scheduled
             .iter()
             .filter(waits)
-            .filter_map(|one| Some((one.hours.next(&one.days, now, mac)?, &one.name)))
-            .min_by_key(|(starts, _)| *starts)?;
-        Some(Next {
-            name: name.clone(),
-            starts: When::new(starts, now, mac),
-        })
+            .filter_map(|one| Some((one, one.hours.next(&one.days, now, mac)?)))
+            .min_by_key(|(_, starts)| *starts)
     }
 
     /// The reply when the person has to wait first.
@@ -592,14 +609,23 @@ impl Setup {
             .expect("a scheduled block goes together with its running one")
     }
 
-    fn show_scheduled(&self, scheduled: &ScheduledBlock) -> Scheduled {
+    fn show_scheduled(
+        &self,
+        scheduled: &ScheduledBlock,
+        now: Timestamp,
+        mac: &dyn Mac,
+    ) -> Scheduled {
+        let next = scheduled.hours.next(&scheduled.days, now, mac);
         Scheduled {
+            id: scheduled.id,
             name: scheduled.name.clone(),
+            list_id: scheduled.list,
             list: self.list_by_id(scheduled.list).name.clone(),
             days: scheduled.days.clone(),
             hours: scheduled.hours,
             level: scheduled.level,
             on: scheduled.on,
+            next: next.map(|next| When::new(next, now, mac)),
         }
     }
 
@@ -607,7 +633,13 @@ impl Setup {
         Running {
             id: block.id,
             name: self.name_of(block).into(),
+            list: self.list_of(block).id,
+            scheduled: match block.of {
+                Source::Instant { .. } => None,
+                Source::Scheduled(id) => Some(id),
+            },
             level: self.level_of(block),
+            started: When::new(block.started, now, mac),
             seconds_left: block.ends.0 - now.0,
             until: When::new(block.ends, now, mac),
             break_until: block.break_ends.map(|ends| When::new(ends, now, mac)),
