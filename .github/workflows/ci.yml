@@ -70,21 +70,27 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Without this permission Embargo would not ask Safari for its pages, and
+      # would read too low.
+      - run: bash scripts/allow-browsers.sh com.apple.Safari
       # The browser check and the app build read these files too.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: macos-26
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # In release, so the app and the tests share one set of libraries.
-      - run: cargo test --release --workspace --locked
-      - run: bash scripts/build-app.sh
-      # Any change can make Embargo use more at rest. Without this permission it
-      # would not ask Safari for its pages, and would read too low.
-      - run: bash scripts/allow-browsers.sh com.apple.Safari
-      - run: bash scripts/first-start.sh Safari
-      # GitHub's Macs read up to twice what a real Mac reads, so 2% here
-      # stands for 1% there.
-      - run: bash scripts/measure-idle.sh 2
+      # Beside the tests, to save its time.
+      - name: Start Safari once
+        id: safari
+        background: true
+        run: bash scripts/first-start.sh Safari
+      # In release, so the app and the tests share one set of libraries. Built
+      # at once, since the app then uses the cores the tests leave free. The lint
+      # job checks the examples.
+      - run: cargo build --release --workspace --locked --bins --tests
+      - run: cargo test --release --workspace --locked --lib --bins
+      - wait: [safari]
+      # Any change can make Embargo slower, or make it use more at rest.
+      - run: bash scripts/measure.sh
 
   checks:
     # The rule "Pull requests for main" asks for this name alone.
