@@ -18,7 +18,7 @@ mod time;
 pub use app::{Step, next_step};
 pub use block::{BlockId, Length, Level, Running};
 pub use browser::{Answer, Watch, Why};
-pub use list::{App, Held, List, ListId};
+pub use list::{App, Held, List, ListId, NEVER_BLOCKED};
 pub use request::{Damaged, Next, Refusal, Reply, Request, Status, View};
 pub use scheduled::{Scheduled, ScheduledId};
 pub use site::Site;

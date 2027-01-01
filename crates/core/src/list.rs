@@ -36,7 +36,7 @@ pub(crate) fn same(one: &str, other: &str) -> bool {
 }
 
 /// The apps nobody can block: bundle ID and name.
-const NEVER: [(&str, &str); 3] = [
+pub const NEVER_BLOCKED: [(&str, &str); 3] = [
     ("com.apple.finder", "Finder"),
     ("com.apple.systempreferences", "System Settings"),
     ("io.github.linhvu0711.embargo", "Embargo"),
@@ -44,7 +44,9 @@ const NEVER: [(&str, &str); 3] = [
 
 /// The name of the app that can't be blocked, when the text means one.
 pub(crate) fn never_blocked(text: &str) -> Option<&'static str> {
-    let (_, name) = NEVER.iter().find(|(id, name)| is_app(text, id, name))?;
+    let (_, name) = NEVER_BLOCKED
+        .iter()
+        .find(|(id, name)| is_app(text, id, name))?;
     Some(name)
 }
 

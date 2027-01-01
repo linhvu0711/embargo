@@ -12,8 +12,11 @@ use embargo_app::view::Rules;
 use embargo_app::window::{self, Window};
 use embargo_core::{Refusal, Reply, Request, View};
 use embargo_engine::{Engine, Handle};
-use embargo_mac::{BROWSERS, Blocker, Event, System, come_to_front, command_link, is_in_front};
-use rune::{App, AppHandle, Chrome, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
+use embargo_mac::{
+    BROWSERS, Blocker, Event, System, app_icon, come_to_front, command_link, installed_apps,
+    is_in_front,
+};
+use rune::{App, AppHandle, Chrome, Pixels, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
 const QUIT: &str = "quit";
 /// Starts Embargo with no window, as the `embargo` command does.
@@ -21,6 +24,9 @@ const NO_WINDOW: &str = "--no-window";
 
 /// 22 points at twice the pixels. macOS colors it to suit the menu bar.
 const MENU_BAR_ICON: &[u8] = include_bytes!("../assets/menu-bar.png");
+
+/// Twice the widest icon on a screen with two pixels a point.
+const ICON_SIDE: u32 = 128;
 
 /// `on_reopen` takes a plain function, which holds no handle of its own.
 static WINDOW: OnceLock<AppHandle<Window>> = OnceLock::new();
@@ -107,6 +113,43 @@ fn show_window() {
     if let Some(window) = WINDOW.get() {
         come_to_front();
         window.open();
+        look_for_apps(window);
+    }
+}
+
+/// Each time the window opens, since the person may have a new app. The names
+/// come first, and the icons after them.
+fn look_for_apps(window: &'static AppHandle<Window>) {
+    in_background("apps", move || {
+        let apps = installed_apps();
+        window.update(move |open, _| {
+            open.data.found(apps);
+            let bare = open.data.apps.iter().filter(|app| app.icon.is_none());
+            let ids: Vec<_> = bare.map(|app| app.id.clone()).collect();
+            in_background("app-icons", move || read_icons(window, ids));
+        });
+    });
+}
+
+fn read_icons(window: &AppHandle<Window>, ids: Vec<String>) {
+    let read = |id: String| {
+        let icon = app_icon(&id, ICON_SIDE)?;
+        Some((id, Pixels::from_rgba(icon.side, icon.side, icon.rgba)))
+    };
+    let icons: Vec<_> = ids.into_iter().filter_map(read).collect();
+    window.update(move |open, _| {
+        for (id, icon) in icons {
+            if let Some(app) = open.data.apps.iter_mut().find(|app| app.id == id) {
+                app.icon = Some(icon);
+            }
+        }
+    });
+}
+
+fn in_background(name: &str, work: impl FnOnce() + Send + 'static) {
+    let started = thread::Builder::new().name(name.into()).spawn(work);
+    if let Err(error) = started {
+        eprintln!("Embargo can't read the apps on this Mac: {error}");
     }
 }
 

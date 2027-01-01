@@ -255,6 +255,27 @@ impl Data {
             .filter(move |block| block.list == list)
     }
 
+    /// Takes over the apps on this Mac. One that is only on a list stays too.
+    pub fn found(&mut self, here: Vec<embargo_core::App>) {
+        let mut old = std::mem::take(&mut self.apps);
+        for app in here {
+            let known = old.iter().position(|known| known.id == app.id);
+            self.apps.push(App {
+                id: app.id,
+                name: app.name,
+                icon: known.and_then(|place| old.swap_remove(place).icon),
+                here: true,
+            });
+        }
+        old.retain(|app| {
+            let item = Item::App(app.id.clone());
+            self.lists.iter().any(|list| list.items.contains(&item))
+        });
+        self.apps
+            .extend(old.into_iter().map(|app| App { here: false, ..app }));
+        self.looking = false;
+    }
+
     /// The name of an app, or the address of a site.
     pub fn name<'a>(&'a self, item: &'a Item) -> &'a str {
         match item {
