@@ -14,7 +14,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fmt};
 
-use embargo_core::{Damaged, Held, Mac, Refusal, Reply, Request, State, Timestamp};
+use embargo_core::{Damaged, Held, Mac, Refusal, Reply, Request, State, Timestamp, View};
 
 pub use socket::ask;
 
@@ -34,7 +34,27 @@ pub struct Engine {
     _server: Server,
     _ticker: Ticker,
     /// Dropped last, so that the next engine finds all work done.
-    _lock: File,
+    handle: Handle,
+}
+
+/// Asks the engine in its own process. While one is left, no other Embargo
+/// can use the folder.
+#[derive(Clone)]
+pub struct Handle {
+    keeper: Arc<Keeper>,
+    _lock: Arc<File>,
+}
+
+impl Handle {
+    /// A change is on the disk before this says yes.
+    pub fn ask(&self, request: Request) -> Result<Reply, Refusal> {
+        let reply = self.keeper.answer(request, Duration::MAX)?;
+        Ok(reply.expect("no time is after the longest one"))
+    }
+
+    pub fn view(&self) -> View {
+        self.keeper.view()
+    }
 }
 
 #[derive(Debug)]
@@ -79,9 +99,16 @@ impl Engine {
         let keeper = Arc::new(Keeper::open(folder, mac, on_held)?);
         Ok(Engine {
             _ticker: Ticker::start(keeper.clone())?,
-            _server: Server::start(folder, keeper)?,
-            _lock: lock,
+            _server: Server::start(folder, keeper.clone())?,
+            handle: Handle {
+                keeper,
+                _lock: Arc::new(lock),
+            },
         })
+    }
+
+    pub fn handle(&self) -> Handle {
+        self.handle.clone()
     }
 }
 
@@ -182,6 +209,10 @@ impl Keeper {
             status.damaged = self.damaged.clone();
         }
         Ok(Some(reply))
+    }
+
+    fn view(&self) -> View {
+        self.kept.lock().unwrap().state.view(now(), &*self.mac)
     }
 
     /// Called under the lock, so the last call of `on_held` holds what is
