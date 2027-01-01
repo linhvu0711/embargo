@@ -14,7 +14,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fmt};
 
-use embargo_core::{Damaged, Mac, Now, Refusal, Reply, Request, State, Timestamp, View};
+use embargo_core::{Damaged, Held, Mac, Refusal, Reply, Request, State, Timestamp, View, When};
 
 pub use socket::ask;
 
@@ -56,6 +56,20 @@ impl Handle {
     pub fn view(&self) -> View {
         self.keeper.view()
     }
+
+    /// Ends every Locked block. Only a screen of Embargo can do it, so it is
+    /// not among the requests that the socket takes.
+    pub fn use_pass(&self) -> Result<(), Refusal> {
+        self.keeper.use_pass()
+    }
+}
+
+/// What is true now.
+pub struct News {
+    pub held: Held,
+    /// When the last running block ends.
+    pub until: Option<When>,
+    pub view: View,
 }
 
 #[derive(Debug)]
@@ -83,11 +97,12 @@ impl fmt::Display for StartError {
 impl std::error::Error for StartError {}
 
 impl Engine {
-    /// `on_now` hears what the blocks do, now and after each change.
+    /// `on_news` hears what is true now, after each change and each second.
+    /// It may not ask the engine: that waits for the news to be told.
     pub fn start(
         folder: &Path,
         mac: impl Mac + Send + Sync + 'static,
-        on_now: impl Fn(Now) + Send + Sync + 'static,
+        on_news: impl Fn(News) + Send + Sync + 'static,
     ) -> Result<Engine, StartError> {
         fs::create_dir_all(folder)?;
         // Nobody else on this Mac may reach the socket.
@@ -97,7 +112,7 @@ impl Engine {
             TryLockError::WouldBlock => StartError::AlreadyRunning,
             TryLockError::Error(error) => StartError::Io(error),
         })?;
-        let keeper = Arc::new(Keeper::open(folder, mac, on_now)?);
+        let keeper = Arc::new(Keeper::open(folder, mac, on_news)?);
         Ok(Engine {
             was_updated: keeper.was_updated,
             _ticker: Ticker::start(keeper.clone())?,
@@ -153,8 +168,6 @@ impl Drop for Ticker {
 
 struct Kept {
     state: State,
-    /// What `on_now` heard last.
-    now: Now,
     /// Whether the file holds this state.
     saved: bool,
 }
@@ -166,14 +179,14 @@ struct Keeper {
     was_updated: bool,
     file: SavedFile,
     mac: Box<dyn Mac + Send + Sync>,
-    on_now: Box<dyn Fn(Now) + Send + Sync>,
+    on_news: Box<dyn Fn(News) + Send + Sync>,
 }
 
 impl Keeper {
     fn open(
         folder: &Path,
         mac: impl Mac + Send + Sync + 'static,
-        on_now: impl Fn(Now) + Send + Sync + 'static,
+        on_news: impl Fn(News) + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let file = SavedFile::new(folder);
         let at = now();
@@ -183,20 +196,18 @@ impl Keeper {
             was_updated,
         } = file.read(at)?;
         state.tick(at, &mac);
-        let now = now_of(&state, at, &mac);
-        on_now(now.clone());
+        on_news(news(&state, at, &mac));
         Ok(Self {
             // The first tick saves what the start changed.
             kept: Mutex::new(Kept {
                 state,
-                now,
                 saved: false,
             }),
             damaged,
             was_updated,
             file,
             mac: Box::new(mac),
-            on_now: Box::new(on_now),
+            on_news: Box::new(on_news),
         })
     }
 
@@ -206,7 +217,7 @@ impl Keeper {
         next.tick(at, &*self.mac);
         // Time goes on also when the disk is full. The next tick saves it.
         let saved = (kept.saved && next == kept.state) || self.file.save(&next).is_ok();
-        self.keep(&mut kept, next, at, saved);
+        self.keep(&mut kept, next, saved, at);
     }
 
     /// `None` when the request waited until after that time, since 1970.
@@ -217,38 +228,49 @@ impl Keeper {
         if since_1970() > until {
             return Ok(None);
         }
-        let mut next = kept.state.clone();
-        let at = now();
-        let mut reply = next.answer(request, at, &*self.mac)?;
-        if next != kept.state {
-            self.file.save(&next).map_err(|_| Refusal::NotSaved)?;
-            self.keep(&mut kept, next, at, true);
-        }
+        let mut reply = self.change(&mut kept, |state, at, mac| state.answer(request, at, mac))?;
         if let Reply::Status(status) = &mut reply {
             status.damaged = self.damaged.clone();
         }
         Ok(Some(reply))
     }
 
+    fn use_pass(&self) -> Result<(), Refusal> {
+        self.change(&mut self.kept.lock().unwrap(), State::use_pass)
+    }
+
+    /// The change is on the disk before this says yes.
+    fn change<T>(
+        &self,
+        kept: &mut Kept,
+        change: impl FnOnce(&mut State, Timestamp, &dyn Mac) -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
+        let at = now();
+        let mut next = kept.state.clone();
+        let done = change(&mut next, at, &*self.mac)?;
+        if next != kept.state {
+            self.file.save(&next).map_err(|_| Refusal::NotSaved)?;
+            self.keep(kept, next, true, at);
+        }
+        Ok(done)
+    }
+
     fn view(&self) -> View {
         self.kept.lock().unwrap().state.view(now(), &*self.mac)
     }
 
-    /// Called under the lock, so the last call of `on_now` holds what is
-    /// true.
-    fn keep(&self, kept: &mut Kept, state: State, at: Timestamp, saved: bool) {
-        let now = now_of(&state, at, &*self.mac);
-        if now != kept.now {
-            (self.on_now)(now.clone());
-        }
-        *kept = Kept { state, now, saved };
+    /// Called under the lock, so the last news is what is true.
+    fn keep(&self, kept: &mut Kept, next: State, saved: bool, at: Timestamp) {
+        (self.on_news)(news(&next, at, &*self.mac));
+        *kept = Kept { state: next, saved };
     }
 }
 
-fn now_of(state: &State, at: Timestamp, mac: &dyn Mac) -> Now {
-    Now {
+fn news(state: &State, at: Timestamp, mac: &dyn Mac) -> News {
+    News {
         held: state.held(),
         until: state.runs_until(at, mac),
+        view: state.view(at, mac),
     }
 }
 
@@ -267,7 +289,7 @@ mod tests {
     use std::sync::Barrier;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use embargo_core::{App, Held};
+    use embargo_core::App;
 
     use super::*;
 

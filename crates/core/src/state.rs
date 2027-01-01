@@ -20,14 +20,6 @@ pub struct State {
     here: Here,
 }
 
-/// What the blocks do right now.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Now {
-    pub held: Held,
-    /// When the last running block ends.
-    pub until: Option<When>,
-}
-
 /// What the person set up.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Setup {

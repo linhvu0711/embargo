@@ -95,10 +95,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(updates) = updates {
         UPDATES.get_or_init(|| updates);
     }
-    let engine = Engine::start(&folder, System, move |now| {
-        blocker.block(now.held);
-        if let Some(updates) = updates {
-            updates.blocks_run_until(now.until);
+    let until = Mutex::new(None);
+    let engine = Engine::start(&folder, System, move |news| {
+        blocker.block(news.held);
+        if let Some(updates) = updates
+            && std::mem::replace(&mut *until.lock().unwrap(), news.until) != news.until
+        {
+            updates.blocks_run_until(news.until);
         }
     })?;
     let rules = InProcess(engine.handle());
