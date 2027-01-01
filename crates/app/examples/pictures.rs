@@ -1,8 +1,11 @@
 //! Every screen in one fixed state each, for `scripts/pictures.sh`. The data
 //! is the prototype's, and stays when the app's sample data goes.
 
+use std::time::Instant;
+
 use embargo_app::command::Command;
 use embargo_app::dialogs::Dialog;
+use embargo_app::guide::AiApp;
 use embargo_app::model::{
     App, Asked, BlockId, Data, Item, Level, List, ListId, Running, Scheduled, ScheduledId, Span,
     Step,
@@ -88,6 +91,13 @@ static SCENES: &[Scene] = &[
         window.page = Page::Settings;
         window.command = Command::Failed(String::new());
     }),
+    ("guide", |window| guide(window, AiApp::ClaudeCode)),
+    ("guide-codex", |window| guide(window, AiApp::Codex)),
+    ("guide-other", |window| guide(window, AiApp::Other)),
+    ("guide-copied", |window| {
+        guide(window, AiApp::ClaudeCode);
+        window.copied = Some(Instant::now());
+    }),
     ("start", Window::open_start),
     ("start-other", Window::open_own_length),
     ("start-no-lists", |window| {
@@ -165,6 +175,12 @@ fn main() {
 fn nothing(window: &mut Window) {
     window.data.lists.clear();
     window.data.scheduled.clear();
+}
+
+fn guide(window: &mut Window, app: AiApp) {
+    window.page = Page::Settings;
+    window.ai_app = app;
+    window.open_guide();
 }
 
 /// These words in the form of the list `Social`.

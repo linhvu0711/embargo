@@ -8,6 +8,7 @@ use crate::appearance::{Appearance, Saved};
 use crate::blocks::StartForm;
 use crate::command::{self, Change, Command};
 use crate::dialogs::{Dialog, dialog};
+use crate::guide::{self, AiApp};
 use crate::lists::ListForm;
 use crate::look::{self, Look};
 use crate::model::{Act, BlockId, Data, Level, ListId, ScheduledId};
@@ -63,13 +64,14 @@ pub enum Sheet {
     Start(StartForm),
     Block(Box<BlockForm>),
     List(ListForm),
+    Guide,
 }
 
 impl Sheet {
-    /// A start form has nothing to lose.
+    /// A start form and the guide have nothing to lose.
     fn changed(&self, data: &Data) -> bool {
         match self {
-            Self::Start(_) => false,
+            Self::Start(_) | Self::Guide => false,
             Self::Block(form) => form.changed(data),
             Self::List(form) => form.changed(data),
         }
@@ -116,6 +118,8 @@ pub struct Window {
     pub change_command: Option<fn(Change)>,
     /// macOS may be asking for a password.
     pub(crate) command_changes: bool,
+    /// The one the guide is about.
+    pub ai_app: AiApp,
     /// When the person last pressed a Copy button.
     pub copied: Option<Instant>,
 }
@@ -315,6 +319,22 @@ impl Window {
         self.look_for_command();
     }
 
+    pub fn open_guide(&mut self) {
+        self.copied = None;
+        self.sheets.push(Sheet::Guide);
+    }
+
+    pub(crate) fn pick_ai_app(&mut self, app: AiApp) {
+        self.copied = None;
+        self.ai_app = app;
+    }
+
+    /// The name of a list, for what a person could ask an AI app.
+    pub(crate) fn example_list(&self) -> &str {
+        let first = self.data.lists.first();
+        first.map_or("Distractions", |list| &list.name)
+    }
+
     pub(crate) fn copy(&mut self, words: &str, tx: &mut Tx) {
         tx.copy(words);
         self.copied = Some(Instant::now());
@@ -403,6 +423,7 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
                 Sheet::Start(form) => blocks::sheet(window, form, look),
                 Sheet::Block(form) => schedule::sheet(window, form, look),
                 Sheet::List(form) => lists::sheet(window, form, look),
+                Sheet::Guide => guide::sheet(window, look),
             };
             above(look, sheet).key(format!("sheet-{}", window.sheets.len()))
         }))
@@ -443,22 +464,24 @@ pub(crate) fn sheet(look: &Look, name: &str, form: El, foot: Foot) -> El {
             .color(look.text2)
     });
     let cancel = parts::button(look, Kind::Plain, None, "Cancel").key("cancel");
-    let foot_row = row()
-        .pt(4.0)
-        .px(SHEET_MARGIN)
-        .pb(20.0)
+    let foot = row()
         .gap(8.0)
         .items_center()
         .children(foot.delete)
         .child(row().grow(1.0).justify_end().children(missing))
         .child(cancel.on_press(Window::close_sheet))
         .children(foot.save.map(El::default_button));
+    frame(look, name, SHEET_WIDTH, form, foot)
+}
+
+/// A sheet with any foot.
+pub(crate) fn frame(look: &Look, name: &str, width: f32, form: El, foot: El) -> El {
     look.float(col())
         .key("sheet")
         .role("dialog")
         .label(name)
         .autofocus()
-        .w(SHEET_WIDTH)
+        .w(width)
         .max_h_full()
         .radius(24.0)
         .fill(look.page)
@@ -479,7 +502,7 @@ pub(crate) fn sheet(look: &Look, name: &str, form: El, foot: Foot) -> El {
                 .shrink()
                 .scroll(ScrollSpec::default()),
         )
-        .child(foot_row)
+        .child(foot.pt(4.0).px(SHEET_MARGIN).pb(20.0))
 }
 
 /// The title of a page, the button beside it, and what scrolls below.

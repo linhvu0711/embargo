@@ -11,7 +11,9 @@ use crate::window::{self, Window};
 
 pub fn page(window: &Window, look: &Look) -> El {
     let first = parts::card(look).child(appearance(window, look));
-    let second = parts::card(look).child(command(window, look));
+    let second = parts::card(look)
+        .child(command(window, look))
+        .child(ai_apps(window, look).child(parts::row_line(look, parts::BESIDE_TILE)));
     let body = col()
         .child(first)
         .child(parts::heading("Terminal and AI apps"))
@@ -85,6 +87,24 @@ fn command(window: &Window, look: &Look) -> El {
         "Command line",
         words,
         button,
+    )
+}
+
+fn ai_apps(window: &Window, look: &Look) -> El {
+    let words = format!(
+        "Then you can ask Claude Code, for example, to “block {} for 2 hours”.",
+        window.example_list()
+    );
+    let guide = parts::button(look, Kind::Plain, None, "Guide")
+        .key("guide")
+        .on_press(Window::open_guide);
+    line(
+        look,
+        &icons::SPARK,
+        Ramp::amber(),
+        "Connect an AI app",
+        text(words),
+        guide,
     )
 }
 
