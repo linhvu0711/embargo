@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use embargo_core::{Reply, Request};
+use embargo_core::{Reply, Request, Update};
 use rune::{
     Align, AppSpec, Current, Cx, El, Icon, ScrollSpec, Tx, WakeKey, col, el, icon, row, text,
 };
@@ -99,6 +99,32 @@ impl Default for Quick {
     }
 }
 
+/// What Settings says about newer versions of Embargo.
+#[derive(Clone)]
+pub struct Updates {
+    /// The version that runs.
+    pub version: &'static str,
+    /// Newer ones install by themselves.
+    pub automatic: bool,
+    pub state: Update,
+}
+
+impl Default for Updates {
+    fn default() -> Self {
+        Self {
+            version: env!("CARGO_PKG_VERSION"),
+            automatic: true,
+            state: Update::Unknown,
+        }
+    }
+}
+
+/// What a person asks for in the rows about updates.
+pub enum Ask {
+    Check,
+    Automatic(bool),
+}
+
 #[derive(Default)]
 pub struct Window {
     pub page: Page,
@@ -111,6 +137,9 @@ pub struct Window {
     pub dialog: Option<Dialog>,
     /// The menu of the button that picks a list is open.
     pub list_menu: bool,
+    pub updates: Updates,
+    /// The answer comes in `updates`.
+    pub on_updates: Option<Box<dyn Fn(Ask)>>,
     pub(crate) appearance: Appearance,
     /// The list card under the pointer.
     pub(crate) pointed_list: Option<ListId>,
@@ -435,6 +464,12 @@ impl Window {
         tx.copy(words);
         self.copied = Some(Instant::now());
         tx.wake_after_key(COPIED, COPIED_FOR);
+    }
+
+    pub(crate) fn ask_updates(&self, ask: Ask) {
+        if let Some(on_updates) = &self.on_updates {
+            on_updates(ask);
+        }
     }
 
     pub(crate) fn set_appearance(&mut self, choice: Appearance, tx: &mut Tx) {
