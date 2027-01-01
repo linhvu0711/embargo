@@ -38,8 +38,15 @@ take_away() {
 leave() {
   hdiutil detach -quiet "$volume" 2> /dev/null || true
   if [ "$offered" = false ]; then
-    echo "release.sh: taking the release $version away again"
-    take_away
+    # The push may have landed just before the run broke off.
+    if ! git fetch --quiet origin gh-pages; then
+      echo "release.sh: GitHub can't be reached, so the release $version stays as it is. Run this again"
+    elif git show FETCH_HEAD:appcast.xml > "$list" && grep -qxF "$version" <<< "$(appcast versions)"; then
+      echo "release.sh: the list offers $version already, so its release stays"
+    else
+      echo "release.sh: taking the release $version away again"
+      take_away
+    fi
   fi
   git worktree remove --force "$pages" 2> /dev/null || true
 }
