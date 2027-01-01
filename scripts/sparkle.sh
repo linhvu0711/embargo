@@ -7,7 +7,8 @@ version=2.11.2
 sum=5bf1bedbee125ed4de7fa2499969976ba5bd8e2a5bd0c2e3a6ad8757178ac528
 folder="$PWD/target/sparkle-$version"
 
-if [ ! -d "$folder" ]; then
+# The build cache on GitHub keeps the folders in target/ but not their files.
+if [ ! -f "$folder/Sparkle.framework/Versions/B/Autoupdate" ]; then
   mkdir -p target
   new="$(mktemp -d target/sparkle.XXXXXX)"
   trap 'rm -rf "$new"' EXIT
@@ -19,6 +20,7 @@ if [ ! -d "$folder" ]; then
   fi
   mkdir "$new/sparkle"
   tar -xf "$new/sparkle.tar.xz" -C "$new/sparkle"
+  rm -rf "$folder"
   mv "$new/sparkle" "$folder"
 fi
 echo "$folder"
