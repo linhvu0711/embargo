@@ -1,0 +1,42 @@
+name: Compare speed
+
+# Started by hand: every number of scripts/measure.sh for main and for a
+# branch, measured in turns on one Mac. The table is for the pull request.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compare-speed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: main and ${{ github.ref_name }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/allow-browsers.sh com.apple.Safari com.google.Chrome
+      - name: Start Safari and Chrome once
+        id: browsers
+        background: true
+        run: bash scripts/first-start.sh Safari "Google Chrome"
+      # The checks on main save these files.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: macos-26
+          save-if: false
+      - name: Build main
+        run: |
+          git fetch --quiet --depth 1 origin main
+          git checkout --quiet FETCH_HEAD
+          bash scripts/build-app.sh
+          mkdir target/main
+          mv target/Embargo.app target/main/
+          git checkout --quiet "$GITHUB_SHA"
+      - name: Build ${{ github.ref_name }}
+        run: bash scripts/build-app.sh
+      - wait: [browsers]
+      - run: bash scripts/measure.sh --compare target/main/Embargo.app target/Embargo.app
