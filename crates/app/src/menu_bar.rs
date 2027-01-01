@@ -10,6 +10,8 @@ use embargo_core::View;
 use embargo_mac::place_of_icon;
 use rune::{App, OverlayHandle, OverlayPlacement, Tray, TrayError, TrayEvent, TrayIcon, TraySpec};
 
+use crate::{in_background, read_icons};
+
 /// 22 points at twice the pixels. macOS colors them to suit the menu bar.
 const MARK: &[u8] = include_bytes!("../assets/menu-bar.png");
 const CUP: &[u8] = include_bytes!("../assets/menu-bar-cup.png");
@@ -93,7 +95,7 @@ impl MenuBar {
         self.highlight(false);
     }
 
-    fn press(&self) {
+    fn press(&'static self) {
         let closed = match *self.open.lock().unwrap() {
             Open::Yes => None,
             Open::No(since) => Some(since),
@@ -105,7 +107,7 @@ impl MenuBar {
         }
     }
 
-    fn open(&self) {
+    fn open(&'static self) {
         let pixels = self.tray.get().and_then(Tray::rect);
         let Some((icon, display)) = pixels.and_then(place_of_icon) else {
             return;
@@ -121,8 +123,14 @@ impl MenuBar {
             width: menu::PANEL_WIDTH,
             height: 0.0,
         }));
-        self.menu
-            .update(move |menu, _| menu.open(display.height as f32));
+        self.menu.update(move |menu, _| {
+            menu.open(display.height as f32);
+            let ids = menu.data.without_icons();
+            in_background("menu-icons", move || {
+                let icons = read_icons(ids);
+                self.menu.update(move |menu, _| menu.data.add_icons(icons));
+            });
+        });
         *self.open.lock().unwrap() = Open::Yes;
         self.menu.show();
         self.menu.request_keys();

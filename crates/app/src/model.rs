@@ -290,6 +290,20 @@ impl Data {
         self.looking = false;
     }
 
+    /// The bundle IDs of the apps whose icon is still to come.
+    pub fn without_icons(&self) -> Vec<String> {
+        let bare = self.apps.iter().filter(|app| app.icon.is_none());
+        bare.map(|app| app.id.clone()).collect()
+    }
+
+    pub fn add_icons(&mut self, icons: Vec<(String, Pixels)>) {
+        for (id, icon) in icons {
+            if let Some(app) = self.apps.iter_mut().find(|app| app.id == id) {
+                app.icon = Some(icon);
+            }
+        }
+    }
+
     /// The name of an app, or the address of a site.
     pub fn name<'a>(&'a self, item: &'a Item) -> &'a str {
         match item {

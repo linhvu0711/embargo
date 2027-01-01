@@ -274,26 +274,22 @@ fn look_for_apps(window: &'static AppHandle<Window>) {
         let apps = installed_apps();
         window.update(move |open, _| {
             open.data.found(apps);
-            let bare = open.data.apps.iter().filter(|app| app.icon.is_none());
-            let ids: Vec<_> = bare.map(|app| app.id.clone()).collect();
-            in_background("app-icons", move || read_icons(window, ids));
+            let ids = open.data.without_icons();
+            in_background("app-icons", move || {
+                let icons = read_icons(ids);
+                window.update(move |open, _| open.data.add_icons(icons));
+            });
         });
     });
 }
 
-fn read_icons(window: &AppHandle<Window>, ids: Vec<String>) {
+/// The bundle ID of each app that has an icon, and that icon.
+fn read_icons(ids: Vec<String>) -> Vec<(String, Pixels)> {
     let read = |id: String| {
         let icon = app_icon(&id, ICON_SIDE)?;
         Some((id, Pixels::from_rgba(icon.side, icon.side, icon.rgba)))
     };
-    let icons: Vec<_> = ids.into_iter().filter_map(read).collect();
-    window.update(move |open, _| {
-        for (id, icon) in icons {
-            if let Some(app) = open.data.apps.iter_mut().find(|app| app.id == id) {
-                app.icon = Some(icon);
-            }
-        }
-    });
+    ids.into_iter().filter_map(read).collect()
 }
 
 fn in_background(name: &str, work: impl FnOnce() + Send + 'static) {
