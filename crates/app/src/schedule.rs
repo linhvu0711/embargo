@@ -1,7 +1,7 @@
 //! The scheduled blocks on the Blocks page: today as a strip, and each block
 //! as a row. And the form for one of them.
 
-use embargo_core::Request;
+use embargo_core::{Hours, Request};
 use rune::{Color, El, TextEdit, Tx, col, el, icon, row, text};
 
 use crate::icons;
@@ -307,9 +307,9 @@ pub struct BlockForm {
     was: Draft,
     pub name: TextEdit,
     pub list: Option<ListId>,
-    days: [bool; 7],
-    start: TextEdit,
-    end: TextEdit,
+    pub days: [bool; 7],
+    pub start: TextEdit,
+    pub end: TextEdit,
     level: Level,
 }
 
@@ -369,24 +369,37 @@ impl BlockForm {
         (read(&self.start), read(&self.end))
     }
 
+    /// From when to when, or what is wrong with the times.
+    fn hours(&self, data: &Data) -> Result<Hours, String> {
+        let (Some(start), Some(end)) = self.times() else {
+            return Err("Type a time like 09:30.".into());
+        };
+        let hours = Hours::new(start, end).map_err(|same| same.to_string())?;
+        let held = data.holder(self.id).and(data.scheduled(self.id));
+        match held.map(|block| (block.start, block.end)) {
+            Some((start, end)) if !hours.cover(Hours { start, end }) => Err(format!(
+                "While it runs, the end can only move later than {end}."
+            )),
+            _ => Ok(hours),
+        }
+    }
+
     /// What to ask for, or what is still missing. Only what the person
     /// changed, since the command can change the block at the same time.
-    pub(crate) fn request(&self, data: &Data) -> Result<Request, &'static str> {
+    pub(crate) fn request(&self, data: &Data) -> Result<Request, Line> {
         let name = self.name.text.trim();
         if name.is_empty() {
-            return Err("Give it a name.");
+            return Err(Line::missing("Give it a name."));
         }
         let list = self.list.and_then(|id| data.list(id));
-        let list = list.ok_or("Pick a list.")?.name.clone();
+        let list = list
+            .ok_or_else(|| Line::missing("Pick a list."))?
+            .name
+            .clone();
         if self.days == [false; 7] {
-            return Err("Pick at least one day.");
+            return Err(Line::missing("Pick at least one day."));
         }
-        let (Some(start), Some(end)) = self.times() else {
-            return Err("");
-        };
-        if start == end {
-            return Err("");
-        }
+        let Hours { start, end } = self.hours(data).map_err(Line::wrong)?;
         let days = WEEKDAYS.iter().zip(self.days);
         let days: Vec<_> = days.filter(|(_, on)| *on).map(|(day, _)| *day).collect();
         let days = Some(days.join(","));
@@ -491,6 +504,9 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
 
     let missing = form.request(data).err();
     let (start, end) = form.times();
+    let start_is_wrong = start.is_none();
+    // With a start that can be read, only the end can mend the rest.
+    let end_is_wrong = end.is_none() || !start_is_wrong && form.hours(data).is_err();
     let overnight = start.zip(end).is_some_and(|(start, end)| end < start);
     let mut on = form.days.iter().enumerate().filter(|(_, on)| **on);
     let about = match (on.next(), on.next()) {
@@ -502,6 +518,7 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
         .key("start-time")
         .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.start))
         .on_input_change(|window: &mut Window, _: &mut Tx| window.edited());
+    let start = parts::red_when(start_is_wrong, look, start);
     let start = if held {
         start.disabled(true).opacity(0.5)
     } else {
@@ -511,6 +528,7 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
         .key("end-time")
         .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.end))
         .on_input_change(|window: &mut Window, _: &mut Tx| window.edited());
+    let end = parts::red_when(end_is_wrong, look, end);
     let to = text("to").font(font(13.0, 400.0, 20.0)).color(look.text2);
     let time = parts::form_row(look, &icons::CLOCK, "Time", &about, [start, to, end]);
     let when = parts::card(look)
@@ -533,8 +551,8 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
         .on_press(Window::save_block);
     let foot = Foot {
         delete,
-        line: missing.map(Line::missing),
         save: Some(parts::off_when(missing.is_some(), save)),
+        line: missing,
     };
     let title = if form.is_new() {
         "Schedule a block"

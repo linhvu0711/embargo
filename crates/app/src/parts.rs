@@ -5,7 +5,7 @@ use std::f32::consts::PI;
 
 use rune::{
     Align, BackdropBlur, Color, Curve, Cx, Drag, Easing, El, HasPopup, HelpLook, Icon, ScrollSpec,
-    Side, TextEdit, Transition, Tx, col, el, icon, row, text, text_input,
+    Shadow, Side, TextEdit, Transition, Tx, col, el, icon, row, text, text_input,
 };
 
 use crate::icons;
@@ -382,6 +382,18 @@ pub fn short_field(look: &Look, typed: &TextEdit, name: &str) -> El {
         .w(74.0)
         .align(Align::Center)
         .select_all_on_focus(true)
+}
+
+/// A field with a red line in it when a person has to change what it holds.
+pub fn red_when(wrong: bool, look: &Look, field: El) -> El {
+    if wrong {
+        field.box_shadow(Shadow {
+            inset: true,
+            ..look::edge(2.0, look.red)
+        })
+    } else {
+        field
+    }
 }
 
 /// How far the light in the corner of a chosen level reaches.
