@@ -10,10 +10,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 times=()
-case "${1:-}" in
-  --times) times=(--times); shift ;;
-  -*) sed -n '3,5p' "$0" >&2; exit 64 ;;
-esac
+if [ "${1:-}" = --times ]; then
+  times=(--times)
+  shift
+fi
+for name in "$@"; do
+  grep -qxF "        name: \"$name\"," crates/mac/src/browsers.rs || { sed -n '3,5p' scripts/check-browsers.sh >&2; exit 64; }
+done
 
 # With Embargo's own ID and certificate, the check shares its permissions.
 # The whole workspace, so it uses the libraries the app was built with.

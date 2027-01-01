@@ -4,7 +4,12 @@
 # usage: first-start.sh <app name>...
 set -euo pipefail
 
-[ $# -ge 1 ] || { sed -n '4p' "$0" >&2; exit 64; }
+usage() { sed -n '4p' "$0" >&2; exit 64; }
+
+[ $# -ge 1 ] || usage
+for app in "$@"; do
+  case "$app" in "" | -*) usage ;; esac
+done
 
 for app in "$@"; do
   [ -d "/Applications/$app.app" ] || { echo "$app isn't installed." >&2; exit 1; }

@@ -5,9 +5,18 @@
 # EMBARGO_SIGN=local signs for this Mac only, also when a certificate is there.
 set -euo pipefail
 
-[ $# -ge 4 ] || { sed -n '3,4p' "$0" >&2; exit 64; }
-binary="$1" app="$2" name="$3" id="$4" agent=true
-[ "${5:-}" != --dock ] || agent=false
+usage() { sed -n '3,4p' "$0" >&2; exit 64; }
+
+agent=true
+case "$#,${5:-}" in
+  4,) ;;
+  5,--dock) agent=false ;;
+  *) usage ;;
+esac
+for value in "${@:1:4}"; do
+  case "$value" in "" | -*) usage ;; esac
+done
+binary="$1" app="$2" name="$3" id="$4"
 
 mkdir -p "$(dirname "$app")"
 new="$(mktemp -d "$(dirname "$app")/bundle.XXXXXX")"

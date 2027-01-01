@@ -7,8 +7,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SECONDS_MEASURED=30
-limit="${1:-1}"
-[[ "$limit" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { sed -n '3,4p' "$0" >&2; exit 64; }
+limit="${1-1}"
+[[ $# -le 1 && "$limit" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { sed -n '3,4p' scripts/measure-idle.sh >&2; exit 64; }
 
 bash scripts/build-app.sh
 pkill -x Embargo && sleep 1 || true

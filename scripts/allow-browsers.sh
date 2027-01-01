@@ -3,7 +3,12 @@
 # usage: allow-browsers.sh <bundle ID>...
 # For GitHub's Macs only: a real Mac doesn't let a script write this file.
 set -euo pipefail
-[ $# -gt 0 ] || { sed -n '3p' "$0" >&2; exit 64; }
+usage() { sed -n '3p' "$0" >&2; exit 64; }
+
+[ $# -gt 0 ] || usage
+for browser in "$@"; do
+  [[ "$browser" =~ ^[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+$ ]] || usage
+done
 
 file="Library/Application Support/com.apple.TCC/TCC.db"
 rows=
