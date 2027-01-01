@@ -6,6 +6,7 @@
 extern crate alloc;
 
 mod app;
+mod block;
 mod browser;
 mod list;
 mod request;
@@ -14,15 +15,19 @@ mod state;
 mod time;
 
 pub use app::{Step, next_step};
+pub use block::{BlockId, Length, Level, Running};
 pub use browser::{Answer, Watch, Why};
 pub use list::{App, Held, List, ListId};
-pub use request::{Refusal, Reply, Request};
+pub use request::{Refusal, Reply, Request, Status};
 pub use site::Site;
 pub use state::State;
-pub use time::Timestamp;
+pub use time::{Day, TimeOfDay, Timestamp, When};
 
 /// What the rules ask the Mac they run on.
 pub trait Mac {
     /// The app a person means by its name or its bundle ID.
     fn find_app(&self, text: &str) -> Option<App>;
+
+    /// How many seconds the Mac's clock is ahead of UTC at that moment.
+    fn offset_at(&self, at: Timestamp) -> i32;
 }

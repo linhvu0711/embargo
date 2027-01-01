@@ -68,7 +68,7 @@ impl SavedFile {
 
 fn decode(bytes: &[u8]) -> io::Result<State> {
     let saved: Saved<State> = serde_json::from_slice(bytes)?;
-    if saved.version != VERSION {
+    if saved.version != VERSION || !saved.state.is_sound() {
         return Err(io::ErrorKind::InvalidData.into());
     }
     Ok(saved.state)

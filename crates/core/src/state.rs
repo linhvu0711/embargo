@@ -5,8 +5,12 @@ use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 
+use crate::block::{Block, Source};
 use crate::list::{never_blocked, same};
-use crate::{App, List, ListId, Mac, Refusal, Reply, Request, Site, Timestamp};
+use crate::{
+    App, BlockId, Held, Length, Level, List, ListId, Mac, Refusal, Reply, Request, Running, Site,
+    Status, Timestamp, When,
+};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct State {
@@ -24,23 +28,60 @@ struct Setup {
 
 /// What is true on this Mac alone.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-struct Here {}
+struct Here {
+    blocks: Vec<Block>,
+}
 
 impl State {
     /// A refused request changes nothing.
     pub fn answer(
         &mut self,
         request: Request,
-        _now: Timestamp,
+        now: Timestamp,
         mac: &dyn Mac,
     ) -> Result<Reply, Refusal> {
         let mut next = self.clone();
-        let reply = next.carry_out(request, mac)?;
+        next.tick(now, mac);
+        let reply = next.carry_out(request, now, mac)?;
         *self = next;
         Ok(reply)
     }
 
-    fn carry_out(&mut self, request: Request, mac: &dyn Mac) -> Result<Reply, Refusal> {
+    /// Does what time alone brings. Called often, and it catches up after
+    /// any gap.
+    pub fn tick(&mut self, now: Timestamp, _mac: &dyn Mac) {
+        self.here.blocks.retain(|block| now < block.ends);
+    }
+
+    /// What every running block together holds.
+    pub fn held(&self) -> Held {
+        let mut held = Held::default();
+        for block in &self.here.blocks {
+            let list = self.setup.list_of(block);
+            held.apps.extend(list.apps.iter().map(|app| app.id.clone()));
+            held.sites
+                .extend(list.sites.iter().map(|site| site.as_str().into()));
+        }
+        drop_repeats(&mut held.apps, String::eq);
+        drop_repeats(&mut held.sites, String::eq);
+        held
+    }
+
+    /// Whether everything that a block names is there. Only a file that
+    /// Embargo didn't write can fail this.
+    pub fn is_sound(&self) -> bool {
+        self.here.blocks.iter().all(|block| {
+            let Source::Instant { list, .. } = block.of;
+            self.setup.lists.iter().any(|one| one.id == list)
+        })
+    }
+
+    fn carry_out(
+        &mut self,
+        request: Request,
+        now: Timestamp,
+        mac: &dyn Mac,
+    ) -> Result<Reply, Refusal> {
         match request {
             Request::Lists => Ok(Reply::Lists(self.setup.lists.clone())),
             Request::ShowList { list } => Ok(Reply::List(self.setup.list(&list)?.clone())),
@@ -88,8 +129,37 @@ impl State {
             }
             Request::DeleteList { list } => {
                 let List { id, name, .. } = self.setup.list(&list)?.clone();
+                let setup = &self.setup;
+                self.here
+                    .blocks
+                    .retain(|block| setup.list_of(block).id != id);
                 self.setup.lists.retain(|list| list.id != id);
                 Ok(Reply::Deleted(name))
+            }
+            Request::Status => Ok(Reply::Status(Status {
+                running: self
+                    .here
+                    .blocks
+                    .iter()
+                    .map(|block| self.setup.show(block, now, mac))
+                    .collect(),
+            })),
+            Request::Start {
+                list,
+                length,
+                level,
+            } => {
+                let list = self.setup.list(&list)?.id;
+                let length: Length = length.parse()?;
+                let level = level.parse()?;
+                let block = Block {
+                    id: BlockId(self.setup.new_id()),
+                    of: Source::Instant { list, level },
+                    ends: now.after(length.seconds()),
+                };
+                let shown = self.setup.show(&block, now, mac);
+                self.here.blocks.push(block);
+                Ok(Reply::Started(shown))
             }
         }
     }
@@ -120,6 +190,29 @@ impl Setup {
             None => self.lists.push(list.clone()),
         }
         Ok(list)
+    }
+
+    fn list_of(&self, block: &Block) -> &List {
+        let Source::Instant { list, .. } = block.of;
+        self.lists
+            .iter()
+            .find(|one| one.id == list)
+            .expect("a list goes only together with its blocks")
+    }
+
+    fn level_of(&self, block: &Block) -> Level {
+        let Source::Instant { level, .. } = block.of;
+        level
+    }
+
+    fn show(&self, block: &Block, now: Timestamp, mac: &dyn Mac) -> Running {
+        Running {
+            id: block.id,
+            name: self.list_of(block).name.clone(),
+            level: self.level_of(block),
+            seconds_left: block.ends.0 - now.0,
+            until: When::new(block.ends, now, mac),
+        }
     }
 
     /// By its name in any case, else by its ID.
@@ -216,9 +309,32 @@ mod tests {
                 name: name.into(),
             })
         }
+
+        /// The clocks go forward on Sunday 28 March 2027, at 02:00.
+        fn offset_at(&self, at: Timestamp) -> i32 {
+            if at < Timestamp(1_806_195_600) {
+                3600
+            } else {
+                7200
+            }
+        }
     }
 
-    const NOW: Timestamp = Timestamp(1_800_000_000);
+    /// A time in the week of Monday 22 March 2027, as the Mac's clock shows
+    /// it. `day` 0 is the Monday.
+    fn at(day: i64, hours: i64, minutes: i64) -> Timestamp {
+        let local = 1_805_673_600 + ((day * 24 + hours) * 60 + minutes) * 60;
+        let winter = Timestamp(local - 3600);
+        Timestamp(local - i64::from(TestMac.offset_at(winter)))
+    }
+
+    fn start(list: &str, length: &str, level: &str) -> Request {
+        Request::Start {
+            list: list.into(),
+            length: length.into(),
+            level: level.into(),
+        }
+    }
 
     fn new_list(name: &str, apps: &[&str], sites: &[&str]) -> Request {
         Request::NewList {
@@ -233,7 +349,7 @@ mod tests {
         // Given
         let mut state = State::default();
         let social = new_list("Social", &[], &["youtube.com"]);
-        state.answer(social, NOW, &TestMac).unwrap();
+        state.answer(social, at(0, 9, 0), &TestMac).unwrap();
         let cant_block = |name: &str| Refusal::CantBlock(name.into());
         let table = [
             (new_list(" ", &["Slack"], &[]), Refusal::NoName),
@@ -271,14 +387,49 @@ mod tests {
                 },
                 Refusal::NoItems,
             ),
+            (start("Social", "4m", "easy"), Refusal::BadLength),
+            (start("Social", "1441m", "easy"), Refusal::BadLength),
         ];
         for (request, expected) in table {
             let before = state.clone();
             // When
-            let answer = state.answer(request.clone(), NOW, &TestMac);
+            let answer = state.answer(request.clone(), at(0, 9, 0), &TestMac);
             // Then
             assert_eq!(answer, Err(expected), "{request:?}");
             assert_eq!(state, before, "{request:?}");
+        }
+    }
+
+    #[test]
+    fn blocks_what_each_running_block_holds_until_it_ends() {
+        // Given
+        let mut state = State::default();
+        for (when, request) in [
+            (
+                at(0, 9, 0),
+                new_list("Social", &["Slack"], &["youtube.com"]),
+            ),
+            (at(0, 9, 0), new_list("Video", &[], &["youtube.com"])),
+            (at(0, 14, 0), start("Social", "2h", "easy")),
+            (at(0, 14, 30), start("Video", "1h", "locked")),
+        ] {
+            state.answer(request, when, &TestMac).unwrap();
+        }
+        let slack = "com.tinyspeck.slackmacgap";
+        let table: [(_, &[&str], &[&str]); 5] = [
+            (at(0, 14, 30), &[slack], &["youtube.com"]),
+            (at(0, 15, 29), &[slack], &["youtube.com"]),
+            (at(0, 15, 30), &[slack], &["youtube.com"]),
+            (at(0, 15, 59), &[slack], &["youtube.com"]),
+            (at(0, 16, 0), &[], &[]),
+        ];
+        for (when, apps, sites) in table {
+            // When
+            state.tick(when, &TestMac);
+            // Then
+            let held = state.held();
+            assert_eq!(held.apps, apps, "{when:?}");
+            assert_eq!(held.sites, sites, "{when:?}");
         }
     }
 }

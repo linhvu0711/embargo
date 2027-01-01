@@ -13,8 +13,19 @@ limit="${1-1}"
 bash scripts/build-app.sh
 pkill -x EmbargoApp || true
 bash scripts/wait-for.sh 10 "the Embargo that was running to quit" bash -c '! pgrep -x EmbargoApp > /dev/null'
-open target/Embargo.app
-trap 'pkill -x EmbargoApp || true' EXIT
+
+# A home folder of its own, so the person's lists and blocks are never touched.
+# Under /tmp, since the path of a socket holds 104 bytes at most.
+home="$(mktemp -d /tmp/embargo.XXXXXX)"
+finish() {
+  pkill -x EmbargoApp || true
+  rm -rf "$home"
+}
+trap finish EXIT
+open --env "HOME=$home" target/Embargo.app
+embargo() { HOME="$home" target/Embargo.app/Contents/MacOS/embargo "$@" > /dev/null; }
+embargo list new Idle --app Calculator --site youtube.com
+embargo start Idle 1h easy
 
 # The block screen has been up once, as it has on most days.
 open -a Calculator

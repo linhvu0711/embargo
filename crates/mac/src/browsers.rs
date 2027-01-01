@@ -10,9 +10,10 @@ use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use embargo_core::{Answer, Held, Watch, Why};
+use embargo_core::{Answer, Watch, Why};
 use objc2::rc::autoreleasepool;
 
+use crate::Shared;
 use crate::apple_events::{Code, Descriptor, Failure, Permission, Target};
 use crate::block_page::BlockPage;
 
@@ -121,7 +122,7 @@ impl Watched {
     pub(crate) fn start(
         browser: &'static Browser,
         pid: i32,
-        list: Arc<Held>,
+        held: Shared,
         page: BlockPage,
     ) -> io::Result<Arc<Watched>> {
         let watched = Arc::new(Watched {
@@ -136,7 +137,7 @@ impl Watched {
                     tabs: &browser.tabs,
                     target: Target::process(pid),
                     allowed: false,
-                    list,
+                    held,
                     page,
                     swapped: HashMap::new(),
                     started: Instant::now(),
@@ -164,7 +165,7 @@ struct Watcher {
     tabs: &'static Tabs,
     target: Target,
     allowed: bool,
-    list: Arc<Held>,
+    held: Shared,
     page: BlockPage,
     /// When each address was swapped, while a tab still shows it.
     swapped: HashMap<String, Instant>,
@@ -231,7 +232,10 @@ impl Watcher {
         self.swapped.retain(|page, _| open.contains(page));
         let mut answer = Answer::Clean;
         for page in &open {
-            let Some(site) = self.list.site(page) else {
+            // Read only now: the block may have ended while the browser was
+            // answering.
+            let held = self.held.lock().unwrap().clone();
+            let Some(site) = held.site(page) else {
                 continue;
             };
             answer = Answer::Blocked;

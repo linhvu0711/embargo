@@ -9,7 +9,7 @@ use core::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::List;
+use crate::{List, Running};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Request {
@@ -33,6 +33,12 @@ pub enum Request {
     DeleteList {
         list: String,
     },
+    Status,
+    Start {
+        list: String,
+        length: String,
+        level: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -41,6 +47,13 @@ pub enum Reply {
     List(List),
     /// The name of what is gone.
     Deleted(String),
+    Status(Status),
+    Started(Running),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Status {
+    pub running: Vec<Running>,
 }
 
 /// Why nothing was done. Shown to the person as one line that says what to
@@ -59,6 +72,8 @@ pub enum Refusal {
         item: String,
         list: String,
     },
+    BadLevel,
+    BadLength,
     /// The change couldn't be written to the disk.
     NotSaved,
 }
@@ -84,6 +99,10 @@ impl fmt::Display for Refusal {
             Self::NotOnList { item, list } => write!(f, "\"{item}\" isn't on {list}."),
             Self::NoSuchList(text) => {
                 write!(f, "No list \"{text}\". See them with: embargo list show")
+            }
+            Self::BadLevel => f.write_str("The level is easy, hard or locked."),
+            Self::BadLength => {
+                f.write_str("The length is 5 minutes to 24 hours, such as 25m, 2h or 1h30m.")
             }
             Self::NotSaved => f.write_str("Embargo couldn't save, so nothing changed."),
         }

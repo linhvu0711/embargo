@@ -1,6 +1,6 @@
 //! The lists a person makes, and what is blocked right now.
 
-use alloc::{string::String, vec, vec::Vec};
+use alloc::{string::String, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 
@@ -66,14 +66,6 @@ pub struct Held {
 }
 
 impl Held {
-    /// Stands in for the person's own lists until #3 brings them.
-    pub fn fixed() -> Self {
-        Self {
-            sites: vec!["youtube.com".into()],
-            apps: vec!["com.apple.calculator".into()],
-        }
-    }
-
     pub fn blocks_app(&self, bundle_id: &str) -> bool {
         self.apps.iter().any(|app| app == bundle_id)
     }
@@ -94,6 +86,8 @@ impl Held {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use super::*;
 
     #[test]

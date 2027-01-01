@@ -3,10 +3,10 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
-use embargo_core::App;
+use embargo_core::{App, Timestamp};
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSWorkspace;
-use objc2_foundation::{NSBundle, NSFileManager, NSString};
+use objc2_foundation::{NSBundle, NSDate, NSFileManager, NSString, NSTimeZone};
 
 /// Where a person's apps are.
 const FOLDERS: [&str; 4] = [
@@ -25,6 +25,17 @@ impl embargo_core::Mac for System {
             return None;
         }
         autoreleasepool(|_| app_at(&by_id(text).or_else(|| by_name(text))?))
+    }
+
+    fn offset_at(&self, at: Timestamp) -> i32 {
+        autoreleasepool(|_| {
+            // macOS remembers the first zone it gave, also after the person
+            // went to another one.
+            NSTimeZone::resetSystemTimeZone();
+            let date = NSDate::dateWithTimeIntervalSince1970(at.0 as f64);
+            let seconds = NSTimeZone::systemTimeZone().secondsFromGMTForDate(&date);
+            seconds as i32
+        })
     }
 }
 

@@ -18,6 +18,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Show the running blocks
+    Status,
+    /// Start a block now
+    Start {
+        list: String,
+        /// 5 minutes to 24 hours, such as 25m, 2h or 1h30m
+        length: String,
+        /// easy, hard or locked
+        level: String,
+    },
     /// The lists of apps and sites that blocks use
     #[command(flatten_help = true)]
     List {
@@ -61,6 +71,16 @@ enum ListCommand {
 impl From<Command> for Request {
     fn from(command: Command) -> Self {
         match command {
+            Command::Status => Self::Status,
+            Command::Start {
+                list,
+                length,
+                level,
+            } => Self::Start {
+                list,
+                length,
+                level,
+            },
             Command::List { command } => command.into(),
         }
     }

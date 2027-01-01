@@ -243,17 +243,18 @@ fn check(row: &'static [Browser], folder: &Path, times: bool) -> Vec<String> {
 fn list() -> Held {
     Held {
         apps: Vec::new(),
-        ..Held::fixed()
+        sites: vec!["youtube.com".into()],
     }
 }
 
 fn start(row: &'static [Browser]) -> Receiver<Event> {
     let (sender, events) = mpsc::channel();
     // It ends with this process.
-    Blocker::start(list(), row, move |event| {
+    let blocker = Blocker::start(row, move |event| {
         let _ = sender.send(event);
     })
     .expect("the page server starts");
+    blocker.block(list());
     events
 }
 
