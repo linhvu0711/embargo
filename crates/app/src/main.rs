@@ -10,7 +10,7 @@ use embargo_app::appearance::Saved;
 use embargo_app::sample;
 use embargo_app::window::{self, Window};
 use embargo_engine::Engine;
-use embargo_mac::{BROWSERS, Blocker, Event, System, app_icon};
+use embargo_mac::{BROWSERS, Blocker, Event, System, app_icon, come_to_front};
 use rune::{App, AppHandle, Chrome, Pixels, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
 const QUIT: &str = "quit";
@@ -50,12 +50,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut started = false;
             move |_| {
                 if !std::mem::replace(&mut started, true) {
+                    show_window();
                     read_icons();
                 }
             }
         })
         .on_reopen(|_, _, _| {
-            WINDOW.get().map(AppHandle::open);
+            show_window();
             true
         });
 
@@ -73,12 +74,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tooltip("Embargo")
         .menu(vec![TrayItem::action(QUIT, "Quit Embargo")]);
     let _tray = Tray::new(menu, move |event| match event {
-        TrayEvent::Activate { .. } => handle.open(),
+        TrayEvent::Activate { .. } => show_window(),
         TrayEvent::Menu(id) if id == QUIT => handle.quit(),
         _ => {}
     })?;
     app.run();
     Ok(())
+}
+
+fn show_window() {
+    if let Some(window) = WINDOW.get() {
+        come_to_front();
+        window.open();
+    }
 }
 
 /// Waits for the first window, so a start with no window reads none.
