@@ -41,7 +41,7 @@ impl FromStr for Site {
         if is_name(site) {
             Ok(Self(site.into()))
         } else {
-            Err(Refusal::NotASite(typed.into()))
+            Err(Refusal::NotASite(host))
         }
     }
 }
@@ -94,19 +94,21 @@ mod tests {
     fn keeps_only_the_site_of_what_a_person_types() {
         // Given
         let table = [
-            ("youtube.com", Some("youtube.com")),
-            (" YouTube.com ", Some("youtube.com")),
-            ("www.youtube.com", Some("youtube.com")),
-            ("https://www.youtube.com/watch?v=1", Some("youtube.com")),
-            ("youtube.com/shorts", Some("youtube.com")),
-            ("m.youtube.com:443", Some("m.youtube.com")),
-            ("www.www.youtube.com", Some("youtube.com")),
-            ("www.com", Some("www.com")),
-            ("youtube", None),
-            ("you tube.com", None),
-            ("-a.com", None),
-            ("1.2.3.4", None),
-            ("", None),
+            ("youtube.com", Ok("youtube.com")),
+            (" YouTube.com ", Ok("youtube.com")),
+            ("www.youtube.com", Ok("youtube.com")),
+            ("https://www.youtube.com/watch?v=1", Ok("youtube.com")),
+            ("youtube.com/shorts", Ok("youtube.com")),
+            ("m.youtube.com:443", Ok("m.youtube.com")),
+            ("www.www.youtube.com", Ok("youtube.com")),
+            ("www.com", Ok("www.com")),
+            ("youtube", Err("youtube")),
+            ("you tube.com", Err("you tube.com")),
+            ("-a.com", Err("-a.com")),
+            ("1.2.3.4", Err("1.2.3.4")),
+            ("", Err("")),
+            // The rest of a link can hold a secret, so no error repeats it.
+            ("https://me:pw@localhost/a?token=b", Err("localhost")),
         ];
         for (text, expected) in table {
             // When
@@ -114,7 +116,7 @@ mod tests {
             // Then
             let expected = expected
                 .map(|site| Site(site.into()))
-                .ok_or(Refusal::NotASite(text.into()));
+                .map_err(|site| Refusal::NotASite(site.into()));
             assert_eq!(site, expected, "{text}");
         }
     }
