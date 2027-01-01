@@ -3,11 +3,16 @@
 //!
 //! check_browsers --list
 //!     The browsers on this Mac: bundle ID, a tab, name.
-//! check_browsers <bundle id> <result file> [--times]
-//!     One line per case. With --times, also how long 20 swaps took.
+//! check_browsers <bundle id> <folder> [--times]
+//!     Writes `result.txt` in the folder, one line per case. With --times,
+//!     also how long 20 swaps took. The folder holds two pipes: the check
+//!     writes `keys` to `asks`, and the script writes `pressed` or `refused`
+//!     to `answers`.
 //!
 //! No line holds a page address.
 
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode};
 use std::ptr::NonNull;
@@ -56,17 +61,17 @@ const WHOLE: &str = "blocked as a whole";
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let (id, file, times) = match args[..] {
+    let (id, folder, times) = match args[..] {
         ["--list"] => {
             for browser in BROWSERS.iter().filter(|row| installed(row)) {
                 println!("{}\t{}", browser.bundle_id, browser.name);
             }
             return ExitCode::SUCCESS;
         }
-        [id, file] => (id, file, false),
-        [id, file, "--times"] => (id, file, true),
+        [id, folder] => (id, folder, false),
+        [id, folder, "--times"] => (id, folder, true),
         _ => {
-            eprintln!("usage: check_browsers --list | <bundle id> <result file> [--times]");
+            eprintln!("usage: check_browsers --list | <bundle id> <folder> [--times]");
             return ExitCode::from(64);
         }
     };
@@ -74,10 +79,10 @@ fn main() -> ExitCode {
         eprintln!("Embargo doesn't know the browser {id}.");
         return ExitCode::from(64);
     };
-    let file = PathBuf::from(file);
+    let folder = PathBuf::from(folder);
     let checking = thread::Builder::new().name("check".into()).spawn(move || {
-        let lines = autoreleasepool(|_| check(&BROWSERS[row..=row], &file, times));
-        let written = fs::write(&file, lines.join("\n") + "\n");
+        let lines = autoreleasepool(|_| check(&BROWSERS[row..=row], &folder, times));
+        let written = fs::write(folder.join("result.txt"), lines.join("\n") + "\n");
         std::process::exit(i32::from(written.is_err()));
     });
     if let Err(error) = checking {
@@ -199,7 +204,7 @@ fn stop(app: &NSRunningApplication) {
 
 /// `row` is one row of `BROWSERS`, so the blocker leaves every other browser
 /// alone.
-fn check(row: &'static [Browser], file: &Path, times: bool) -> Vec<String> {
+fn check(row: &'static [Browser], folder: &Path, times: bool) -> Vec<String> {
     let browser = &row[0];
     let notices = listen(browser);
     let ran_before = running(browser).is_some();
@@ -221,7 +226,7 @@ fn check(row: &'static [Browser], file: &Path, times: bool) -> Vec<String> {
                 app: app.clone(),
                 tab,
                 address,
-                file,
+                folder,
             };
             check.run(row, times)
         }
@@ -325,7 +330,7 @@ struct Check<'a> {
     app: Retained<NSRunningApplication>,
     tab: Code,
     address: Code,
-    file: &'a Path,
+    folder: &'a Path,
 }
 
 /// A window the check opened itself, by its ID.
@@ -447,13 +452,13 @@ impl Check<'_> {
                 if !self.bring_to_front() {
                     return Outcome::Failed;
                 }
-                let mut allowed = true;
+                let mut pressed = Outcome::Failed;
                 let window = self.new_window(|| {
-                    allowed = self.press_keys();
+                    pressed = self.press_keys();
                     Ok(())
                 });
-                if !allowed {
-                    return Outcome::NotAllowed;
+                if pressed != Outcome::Passed {
+                    return pressed;
                 }
                 window
             }
@@ -466,18 +471,34 @@ impl Check<'_> {
     }
 
     /// The script presses the keys: it runs in the person's Terminal, which
-    /// may already have the Accessibility permission. The file asks for it,
-    /// and is gone once that is done. False when macOS refused.
-    fn press_keys(&self) -> bool {
-        let wanted = self.file.with_extension("keys");
-        let refused = self.file.with_extension("refused");
-        fs::write(&wanted, "").is_ok()
-            && self
-                .wait(KEYS_LIMIT, "the script to press the keys", || {
-                    (!wanted.exists()).then_some(())
-                })
-                .is_some()
-            && !refused.exists()
+    /// may already have the Accessibility permission.
+    fn press_keys(&self) -> Outcome {
+        let (sender, answers) = mpsc::channel();
+        let pipe = self.folder.join("answers");
+        // It ends with this process when no answer comes.
+        let asked = thread::Builder::new()
+            .name("answers".into())
+            .spawn(move || {
+                let mut answer = String::new();
+                let read =
+                    File::open(pipe).and_then(|pipe| BufReader::new(pipe).read_line(&mut answer));
+                if read.is_ok() {
+                    let _ = sender.send(answer);
+                }
+            })
+            .and_then(|_| fs::write(self.folder.join("asks"), "keys\n"));
+        if let Err(error) = asked {
+            self.explain(&format!("can't ask the script for keys: {error}"));
+            return Outcome::Failed;
+        }
+        match answers.recv_timeout(KEYS_LIMIT).as_deref() {
+            Ok("pressed\n") => Outcome::Passed,
+            Ok(_) => Outcome::NotAllowed,
+            Err(_) => {
+                self.gave_up(KEYS_LIMIT, "the script to press the keys");
+                Outcome::Failed
+            }
+        }
     }
 
     fn times(&self, events: &Receiver<Event>) -> String {
