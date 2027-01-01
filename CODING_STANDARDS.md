@@ -8,6 +8,7 @@ This file is the Standard: the rules for how code is written in this repo. Read 
 
 - Starting a thread: `thread::Builder` with a name.
   `Builder` returns an error when the thread can't start; `spawn` panics.
+- Blocking a site: ask the browser for its page with Apple events ([ADR 0002](docs/adr/0002-ask-the-browser-for-its-page.md)).
 - Calling macOS: objc2's typed bindings. A raw `msg_send!` only calls `super` for a class made with `define_class!`. (objc2-docs)
 
 ## Names
@@ -116,6 +117,7 @@ The `embargo` command, with clap:
 
 The MCP, with rmcp:
 
+- Each tool has an `embargo` command that does the same job, and both ship in one pull request. The emergency pass is in neither ([ADR 0004](docs/adr/0004-every-mcp-tool-has-a-command.md)).
 - Tools are methods marked `#[tool(description = "..")]` in one `#[tool_router]` impl, and take `Parameters<T>`. (rmcp-docs)
 - A refused or failed command, bad input included, returns `Ok(CallToolResult::error(..))` with the message, not `Err(McpError)`. (mcp-spec)
   AI apps hide the message of a protocol error.
