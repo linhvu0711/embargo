@@ -17,3 +17,6 @@ objc2-foundation = { version = "0.3.2", features = ["objc2-core-services"] }
 
 [dev-dependencies]
 block2 = "0.6.2"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
