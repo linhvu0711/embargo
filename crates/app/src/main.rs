@@ -75,7 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Event::Uncover => screen.uncover(),
         Event::PageShown { .. } => {}
     })?;
-    let engine = Engine::start(&folder, System, move |held| blocker.block(held))?;
+    let engine = Engine::start(&folder, System, move |now| blocker.block(now.held))?;
     let rules = InProcess(engine.handle());
     let app = app.init(move || {
         let mut window = Window::open(rules, saved);

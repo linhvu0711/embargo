@@ -22,7 +22,7 @@ pub use list::{App, Held, List, ListId, NEVER_BLOCKED};
 pub use request::{Damaged, Next, Refusal, Reply, Request, Status, View};
 pub use scheduled::{Scheduled, ScheduledId};
 pub use site::Site;
-pub use state::State;
+pub use state::{Now, State};
 pub use time::{Day, Days, Hours, TimeOfDay, Timestamp, When};
 
 /// What the rules ask the Mac they run on.

@@ -14,7 +14,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fmt};
 
-use embargo_core::{Damaged, Held, Mac, Refusal, Reply, Request, State, Timestamp, View};
+use embargo_core::{Damaged, Mac, Now, Refusal, Reply, Request, State, Timestamp, View};
 
 pub use socket::ask;
 
@@ -82,11 +82,11 @@ impl fmt::Display for StartError {
 impl std::error::Error for StartError {}
 
 impl Engine {
-    /// `on_held` hears what is blocked, now and after each change.
+    /// `on_now` hears what the blocks do, now and after each change.
     pub fn start(
         folder: &Path,
         mac: impl Mac + Send + Sync + 'static,
-        on_held: impl Fn(Held) + Send + Sync + 'static,
+        on_now: impl Fn(Now) + Send + Sync + 'static,
     ) -> Result<Engine, StartError> {
         fs::create_dir_all(folder)?;
         // Nobody else on this Mac may reach the socket.
@@ -96,7 +96,7 @@ impl Engine {
             TryLockError::WouldBlock => StartError::AlreadyRunning,
             TryLockError::Error(error) => StartError::Io(error),
         })?;
-        let keeper = Arc::new(Keeper::open(folder, mac, on_held)?);
+        let keeper = Arc::new(Keeper::open(folder, mac, on_now)?);
         Ok(Engine {
             _ticker: Ticker::start(keeper.clone())?,
             _server: Server::start(folder, keeper.clone())?,
@@ -146,6 +146,8 @@ impl Drop for Ticker {
 
 struct Kept {
     state: State,
+    /// What `on_now` heard last.
+    now: Now,
     /// Whether the file holds this state.
     saved: bool,
 }
@@ -156,29 +158,32 @@ struct Keeper {
     damaged: Option<Damaged>,
     file: SavedFile,
     mac: Box<dyn Mac + Send + Sync>,
-    on_held: Box<dyn Fn(Held) + Send + Sync>,
+    on_now: Box<dyn Fn(Now) + Send + Sync>,
 }
 
 impl Keeper {
     fn open(
         folder: &Path,
         mac: impl Mac + Send + Sync + 'static,
-        on_held: impl Fn(Held) + Send + Sync + 'static,
+        on_now: impl Fn(Now) + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let file = SavedFile::new(folder);
-        let (mut state, damaged) = file.read(now())?;
-        state.tick(now(), &mac);
-        on_held(state.held());
+        let at = now();
+        let (mut state, damaged) = file.read(at)?;
+        state.tick(at, &mac);
+        let now = now_of(&state, at, &mac);
+        on_now(now.clone());
         Ok(Self {
             // The first tick saves what the start changed.
             kept: Mutex::new(Kept {
                 state,
+                now,
                 saved: false,
             }),
             damaged,
             file,
             mac: Box::new(mac),
-            on_held: Box::new(on_held),
+            on_now: Box::new(on_now),
         })
     }
 
@@ -188,7 +193,7 @@ impl Keeper {
         next.tick(at, &*self.mac);
         // Time goes on also when the disk is full. The next tick saves it.
         let saved = (kept.saved && next == kept.state) || self.file.save(&next).is_ok();
-        self.keep(&mut kept, next, saved);
+        self.keep(&mut kept, next, at, saved);
     }
 
     /// `None` when the request waited until after that time, since 1970.
@@ -200,10 +205,11 @@ impl Keeper {
             return Ok(None);
         }
         let mut next = kept.state.clone();
-        let mut reply = next.answer(request, now(), &*self.mac)?;
+        let at = now();
+        let mut reply = next.answer(request, at, &*self.mac)?;
         if next != kept.state {
             self.file.save(&next).map_err(|_| Refusal::NotSaved)?;
-            self.keep(&mut kept, next, true);
+            self.keep(&mut kept, next, at, true);
         }
         if let Reply::Status(status) = &mut reply {
             status.damaged = self.damaged.clone();
@@ -215,15 +221,21 @@ impl Keeper {
         self.kept.lock().unwrap().state.view(now(), &*self.mac)
     }
 
-    /// Called under the lock, so the last call of `on_held` holds what is
+    /// Called under the lock, so the last call of `on_now` holds what is
     /// true.
-    fn keep(&self, kept: &mut Kept, next: State, saved: bool) {
-        let held = next.held();
-        let changed = held != kept.state.held();
-        *kept = Kept { state: next, saved };
-        if changed {
-            (self.on_held)(held);
+    fn keep(&self, kept: &mut Kept, state: State, at: Timestamp, saved: bool) {
+        let now = now_of(&state, at, &*self.mac);
+        if now != kept.now {
+            (self.on_now)(now.clone());
         }
+        *kept = Kept { state, now, saved };
+    }
+}
+
+fn now_of(state: &State, at: Timestamp, mac: &dyn Mac) -> Now {
+    Now {
+        held: state.held(),
+        until: state.runs_until(at, mac),
     }
 }
 
@@ -242,7 +254,7 @@ mod tests {
     use std::sync::Barrier;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use embargo_core::App;
+    use embargo_core::{App, Held};
 
     use super::*;
 
