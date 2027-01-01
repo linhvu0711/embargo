@@ -323,11 +323,13 @@ fn form(menu: &Menu, look: &Look) -> El {
 fn pass(look: &Look, (heading, words): (String, String)) -> El {
     let keep = button(look, Kind::Main, None, "Keep the block")
         .key("keep-block")
-        .px(10.0)
+        .grow(1.0)
+        .px(8.0)
         .on_press(|menu: &mut Menu| menu.pass = None);
     let go = button(look, Kind::Danger, None, "Use emergency pass")
         .key("use-pass")
-        .px(10.0)
+        .grow(1.0)
+        .px(8.0)
         .on_press(Menu::end_locked);
     col()
         .gap(11.0)
@@ -349,5 +351,5 @@ fn pass(look: &Look, (heading, words): (String, String)) -> El {
                 .wrap()
                 .text_wrap(rune::text::TextWrap::Balance),
         )
-        .child(row().gap(8.0).child(keep).child(go))
+        .child(row().w_full().gap(8.0).child(keep).child(go))
 }

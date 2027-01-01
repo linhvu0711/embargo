@@ -42,7 +42,7 @@ pub(crate) fn pass_words(data: &Data, id: BlockId) -> Option<(String, String)> {
     };
     let next = data.next_pass;
     Some((
-        format!("{} is locked until {}", block.name, block.end.clock()),
+        format!("This block is locked until {}", block.end.clock()),
         format!(
             "Your emergency pass can end {what} now. You get one a week, \
              so the next one comes on {} {}.",
@@ -141,7 +141,7 @@ fn draw(look: &Look, question: Question) -> El {
     look.float(col())
         .role("dialog")
         .label(question.heading)
-        .w(350.0)
+        .w(380.0)
         .pt(24.0)
         .px(22.0)
         .pb(20.0)
