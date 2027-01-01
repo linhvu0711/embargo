@@ -7,9 +7,9 @@ on:
   pull_request:
     paths:
       - "crates/mac/**"
+      - scripts/allow-browsers.sh
       - scripts/check-browsers.sh
       - scripts/first-start.sh
-      - scripts/measure-idle.sh
       - .github/workflows/browsers.yml
   workflow_dispatch:
 
@@ -32,8 +32,7 @@ jobs:
           - system: macOS 27
             runner: xcode-27
     runs-on: ${{ matrix.runner }}
-    # With no saved build files, a run takes about 20 minutes.
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Each one starts as soon as its own download is in.
@@ -55,22 +54,9 @@ jobs:
           shared-key: ${{ matrix.runner }}
           save-if: false
       - name: Allow Embargo to see the browsers' pages
-        run: |
-          file="Library/Application Support/com.apple.TCC/TCC.db"
-          rows=
-          for browser in com.apple.Safari com.google.Chrome com.microsoft.edgemac com.brave.Browser \
-            com.vivaldi.Vivaldi com.operasoftware.Opera net.imput.helium; do
-            rows+="insert or replace into access
-              (service, client, client_type, auth_value, auth_reason, auth_version,
-               indirect_object_identifier_type, indirect_object_identifier, flags)
-              values ('kTCCServiceAppleEvents', 'io.github.linhvu0711.embargo', 0, 2, 3, 1, 0, '$browser', 0);"
-          done
-          # macOS 27 keeps one or more in folders with a name of their own.
-          sudo find "$HOME/$file" /private/var/containers/Data/ProtectedSystem -path "*/$file" 2> /dev/null |
-            while read -r db; do
-              sudo sqlite3 "$db" "$rows" < /dev/null
-              echo "Wrote $db"
-            done
+        run: >-
+          bash scripts/allow-browsers.sh com.apple.Safari com.google.Chrome com.microsoft.edgemac
+          com.brave.Browser com.vivaldi.Vivaldi com.operasoftware.Opera net.imput.helium
       - name: Build Embargo and the check
         id: build
         background: true
@@ -81,10 +67,4 @@ jobs:
         run: bash scripts/first-start.sh Safari "Google Chrome" "Microsoft Edge" Firefox
       - wait: [install, build]
       - name: Check the browsers
-        id: walk
         run: bash scripts/check-browsers.sh --times Safari Chrome Brave Edge Opera Vivaldi Helium Firefox
-      # GitHub's Macs read up to twice what a real Mac reads, so 2% here
-      # stands for 1% there.
-      - name: Measure Embargo at rest
-        if: ${{ !cancelled() && steps.walk.outcome != 'skipped' }}
-        run: bash scripts/measure-idle.sh 2

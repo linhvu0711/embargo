@@ -83,6 +83,13 @@ jobs:
       # In release, so the app and the tests share one set of libraries.
       - run: cargo test --release --workspace --locked
       - run: bash scripts/build-app.sh
+      # Any change can make Embargo use more at rest. Without this permission it
+      # would not ask Safari for its pages, and would read too low.
+      - run: bash scripts/allow-browsers.sh com.apple.Safari
+      - run: bash scripts/first-start.sh Safari
+      # GitHub's Macs read up to twice what a real Mac reads, so 2% here
+      # stands for 1% there.
+      - run: bash scripts/measure-idle.sh 2
 
   checks:
     # The rule "Pull requests for main" asks for this name alone.
