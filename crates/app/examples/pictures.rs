@@ -142,6 +142,10 @@ static SCENES: &[Scene] = &[
     }),
     ("list-new", |window| window.open_list(ListId::NEW)),
     ("list-edit", |window| window.open_list(ListId(1))),
+    ("list-one", |window| {
+        items(window, &["youtube.com"]);
+    }),
+    ("list-many", |window| items(window, &MANY)),
     ("list-edit-held", |window| {
         focus(window);
         window.open_list(ListId(1));
@@ -207,6 +211,47 @@ fn guide(window: &mut Window, app: AiApp) {
     window.page = Page::Settings;
     window.ai_app = app;
     window.open_guide();
+}
+
+/// Long names too.
+const MANY: [&str; 30] = [
+    "youtube.com",
+    "x.com",
+    "instagram.com",
+    "facebook.com",
+    "reddit.com",
+    "tiktok.com",
+    "netflix.com",
+    "twitch.tv",
+    "linkedin.com",
+    "news.ycombinator.com",
+    "theverge.com",
+    "vnexpress.net",
+    "threads.net",
+    "pinterest.com",
+    "stackoverflow.com",
+    "developer.mozilla.org",
+    "docs.rs",
+    "the-longest-name-of-a-site-in-this-list.com",
+    "bbc.com",
+    "cnn.com",
+    "nytimes.com",
+    "theguardian.com",
+    "medium.com",
+    "substack.com",
+    "imdb.com",
+    "amazon.com",
+    "ebay.com",
+    "espn.com",
+    "9gag.com",
+    "tumblr.com",
+];
+
+/// Only these sites in the list `Social`, with its form open.
+fn items(window: &mut Window, sites: &[&str]) {
+    let items = sites.iter().map(|site| Item::Site((*site).into()));
+    window.data.lists[0].items = items.collect();
+    window.open_list(ListId(1));
 }
 
 /// These words in the form of the list `Social`.

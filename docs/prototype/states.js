@@ -29,6 +29,23 @@ addEventListener('load', () => {
     field.focus()
     type(field, words)
   }
+  const many = `youtube.com x.com instagram.com facebook.com reddit.com
+    tiktok.com netflix.com twitch.tv linkedin.com news.ycombinator.com
+    theverge.com vnexpress.net threads.net pinterest.com stackoverflow.com
+    developer.mozilla.org docs.rs the-longest-name-of-a-site-in-this-list.com bbc.com cnn.com
+    nytimes.com theguardian.com medium.com substack.com imdb.com
+    amazon.com ebay.com espn.com 9gag.com tumblr.com`
+  const items = (sites) => {
+    open('edit list')
+    const remove = () => document.querySelector('[data-a=rm]')
+    while (remove()) remove().click()
+    for (const site of sites.split(/\s+/).reverse()) {
+      type(document.querySelector('[data-i=q]'), site)
+      document.querySelector(`[data-a=add][data-v="${site}"]`).click()
+    }
+    document.querySelector('[data-a=save-list]').click()
+    document.querySelector('[data-a=edit-list][data-v=social]').click()
+  }
   const times = (start, end) => {
     type(document.querySelector('[data-i=start]'), start)
     type(document.querySelector('[data-i=end]'), end)
@@ -167,6 +184,8 @@ addEventListener('load', () => {
     },
     'list-new': () => open('new list'),
     'list-edit': () => open('edit list'),
+    'list-one': () => items('youtube.com'),
+    'list-many': () => items(many),
     'list-edit-held': () => open('edit list', 'hard'),
     search: () => search('ne'),
     'search-site': () => search('https://github.com/rust'),

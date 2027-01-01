@@ -207,13 +207,9 @@ pub fn remove_button(look: &Look, name: &str) -> El {
     icon_tip(row().role("button").center(), name)
         .size(26.0, 26.0)
         .radius(13.0)
-        .hover_group()
-        .hover_fill(look.fill_hover)
-        .child(
-            icon(&icons::X, 14.0)
-                .color(look.text2)
-                .group_color(look.text),
-        )
+        .fill(look.fill_hover)
+        .hover_fill(look.off)
+        .child(icon(&icons::X, 14.0).color(look.text))
 }
 
 /// A round button with only an icon.

@@ -456,13 +456,13 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
                 .color(look.text2),
         )
     } else {
-        el().equal_columns(2).gap(2.0).children(items)
+        el().equal_columns(2).gap(8.0).children(items)
     };
     let items = parts::card(look).child(
         col()
             .key("items")
-            .max_h(252.0)
-            .padding(7.0)
+            .max_h(ITEMS_HEIGHT)
+            .padding(8.0)
             .scroll(ScrollSpec::default())
             .child(items),
     );
@@ -494,6 +494,9 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
     window::sheet(window, look, title, body, foot)
 }
 
+/// Cuts through a row, so that a person sees that there are more.
+const ITEMS_HEIGHT: f32 = 8.0 + 5.0 * (44.0 + 8.0) + 24.0;
+
 fn item_row(item: &Item, stays: bool, data: &Data, look: &Look) -> El {
     let name = data.name(item);
     let remove = (!stays).then(|| {
@@ -506,13 +509,14 @@ fn item_row(item: &Item, stays: bool, data: &Data, look: &Look) -> El {
     });
     row()
         .key(format!("item-{name}"))
+        .min_w(0.0)
         .min_h(44.0)
-        .px(6.0)
-        .py(3.0)
-        .gap(9.0)
+        .pl(5.0)
+        .pr(9.0)
+        .gap(8.0)
         .items_center()
         .radius(12.0)
-        .hover_fill(look.hover)
+        .fill(look.fill)
         .child(item_icon(item, &data.apps, marks::MIDDLE))
         .child(
             text(name)
