@@ -118,6 +118,28 @@ static SCENES: &[Scene] = &[
         focus(window);
         window.open_block(ScheduledId(2));
     }),
+    ("block-bad-time", |window| {
+        times(window, ScheduledId(1), "25:00", "12:00");
+    }),
+    ("block-same-time", |window| {
+        times(window, ScheduledId(1), "09:00", "9");
+    }),
+    ("block-sooner", |window| {
+        focus(window);
+        times(window, ScheduledId(2), "13:00", "16:30");
+    }),
+    ("block-night", |window| {
+        times(window, ScheduledId(1), "22:00", "07:00");
+        if let Some(Sheet::Block(form)) = window.sheets.last_mut() {
+            form.days = [true, false, false, false, false, false, false];
+        }
+    }),
+    ("block-no-day", |window| {
+        window.open_block(ScheduledId(1));
+        if let Some(Sheet::Block(form)) = window.sheets.last_mut() {
+            form.days = [false; 7];
+        }
+    }),
     ("list-new", |window| window.open_list(ListId::NEW)),
     ("list-edit", |window| window.open_list(ListId(1))),
     ("list-edit-held", |window| {
@@ -130,9 +152,13 @@ static SCENES: &[Scene] = &[
     }),
     ("search-had", |window| search(window, "zalo")),
     ("search-nothing", |window| search(window, "qq")),
+    ("search-never", |window| search(window, "finder")),
     ("apps-loading", |window| {
         search(window, "");
         window.data.looking = true;
+        for app in &mut window.data.apps {
+            app.here = false;
+        }
     }),
     ("pass", |window| {
         social(window, Level::Locked);
@@ -190,6 +216,15 @@ fn search(window: &mut Window, words: &str) {
         form.search = TextEdit::new(words);
         form.search.focused = true;
         form.found = Some(0);
+    }
+}
+
+/// These times in the form of a scheduled block.
+fn times(window: &mut Window, block: ScheduledId, start: &str, end: &str) {
+    window.open_block(block);
+    if let Some(Sheet::Block(form)) = window.sheets.last_mut() {
+        form.start = TextEdit::new(start);
+        form.end = TextEdit::new(end);
     }
 }
 

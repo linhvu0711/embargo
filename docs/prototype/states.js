@@ -19,12 +19,22 @@ addEventListener('load', () => {
     set('block', level)
     set('dialog', dialog)
   }
+  const type = (field, words) => {
+    field.value = words
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }
   const search = (words) => {
     open('edit list')
     const field = document.querySelector('[data-i=q]')
     field.focus()
-    field.value = words
-    field.dispatchEvent(new Event('input', { bubbles: true }))
+    type(field, words)
+  }
+  const times = (start, end) => {
+    type(document.querySelector('[data-i=start]'), start)
+    type(document.querySelector('[data-i=end]'), end)
+  }
+  const switchDaysOff = (days) => {
+    for (const day of days) document.querySelector(`[data-a=day][data-v="${day}"]`).click()
   }
   const settings = (command) => {
     set('page', 'settings')
@@ -134,6 +144,27 @@ addEventListener('load', () => {
     },
     'block-edit': () => open('edit block'),
     'block-edit-held': () => open('edit block', 'hard'),
+    'block-bad-time'() {
+      open('edit block')
+      times('25:00', '12:00')
+    },
+    'block-same-time'() {
+      open('edit block')
+      times('09:00', '9')
+    },
+    'block-sooner'() {
+      open('edit block', 'hard')
+      times('13:00', '16:30')
+    },
+    'block-night'() {
+      open('edit block')
+      times('22:00', '07:00')
+      switchDaysOff([1, 2, 3, 4])
+    },
+    'block-no-day'() {
+      open('edit block')
+      switchDaysOff([0, 1, 2, 3, 4])
+    },
     'list-new': () => open('new list'),
     'list-edit': () => open('edit list'),
     'list-edit-held': () => open('edit list', 'hard'),
@@ -141,6 +172,7 @@ addEventListener('load', () => {
     'search-site': () => search('https://github.com/rust'),
     'search-had': () => search('zalo'),
     'search-nothing': () => search('qq'),
+    'search-never': () => search('finder'),
     'apps-loading'() {
       set('apps', 'loading')
       search('')
