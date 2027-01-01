@@ -74,6 +74,10 @@ addEventListener('load', () => {
     block(level)
     set('menu', 'open')
   }
+  const page = (level, step) => {
+    block(level, step)
+    set('screen', 'block page')
+  }
   const waitIsOver = () => {
     passed += 30000
   }
@@ -244,16 +248,29 @@ addEventListener('load', () => {
       menu('none')
     },
     'menu-locked': () => menu('locked'),
+    'page-easy': () => page('easy'),
+    'page-hard': () => page('hard'),
+    'page-locked': () => page('locked'),
+    'page-wait': () => page('hard', 'waiting'),
+    'page-ready'() {
+      page('hard')
+      document.querySelector('[data-a=break]').click()
+      waitIsOver()
+    },
+    'page-two': () => page('two'),
+    'page-break': () => page('hard', 'on a break'),
+    'page-over': () => page('none'),
   }
   set('theme', theme)
   set('block', 'none')
   states[name]()
   document.getElementById('sp-root').remove()
-  // The window or the menu alone, at the top left.
+  // The window, the menu or the block page alone, at the top left.
   const style = document.createElement('style')
   style.textContent = '#bar{display:none}body #desk{inset:0 auto auto 0;width:1280px;height:814px'
   style.textContent += name.startsWith('menu')
     ? ';background:#808080}#front{display:none}#desk #menu{left:60px!important;top:5px}'
     : '}#desk .win{left:0;top:0;transform:none;box-shadow:none}'
+  if (name.startsWith('page')) style.textContent += '.tabs,.url{display:none!important}#desk .win{border-radius:0}'
   document.head.append(style)
 })

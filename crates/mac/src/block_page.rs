@@ -12,6 +12,30 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// What the server sends to a browser. `SECRET` in the HTML stands for the
+/// secret of the page's own address.
+pub struct PageFiles {
+    pub html: &'static str,
+    pub font: &'static [u8],
+}
+
+/// A page that a tab had.
+#[derive(Clone)]
+pub struct Swapped {
+    /// The site on a list that covers the address.
+    pub site: String,
+    /// No log line and no error holds it.
+    pub address: String,
+}
+
+/// Answers the block pages, from the server's own threads.
+pub trait Page: Send + Sync + 'static {
+    /// What the page shows now, as JSON.
+    fn state(&self, page: &Swapped) -> String;
+    /// Does what a person pressed, and gives the new state.
+    fn act(&self, page: &Swapped, pressed: &str) -> String;
+}
+
 const REQUEST_TIME: Duration = Duration::from_secs(2);
 const REQUEST_SIZE: usize = 8 * 1024;
 
@@ -21,59 +45,64 @@ pub(crate) struct BlockPage {
     port: u16,
     random: Arc<File>,
     /// The page behind each secret.
-    pages: Arc<Mutex<HashMap<String, Page>>>,
+    pages: Arc<Mutex<HashMap<String, Served>>>,
+    files: &'static PageFiles,
+    page: Arc<dyn Page>,
     on_shown: Arc<OnShown>,
 }
 
 /// Takes the address of the page that was painted, and when.
 type OnShown = dyn Fn(String, Instant) + Send + Sync;
 
-#[derive(Clone)]
-struct Page {
-    site: String,
+struct Served {
+    instead_of: Swapped,
     shown: bool,
 }
 
 impl BlockPage {
     /// `on_shown` is called once per address, from the server's own threads.
     pub(crate) fn start(
+        files: &'static PageFiles,
+        page: impl Page,
         on_shown: impl Fn(String, Instant) + Send + Sync + 'static,
     ) -> io::Result<BlockPage> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-        let page = BlockPage {
+        let server = BlockPage {
             port: listener.local_addr()?.port(),
             random: Arc::new(File::open("/dev/urandom")?),
             pages: Arc::default(),
+            files,
+            page: Arc::new(page),
             on_shown: Arc::new(on_shown),
         };
-        let server = page.clone();
+        let answering = server.clone();
         thread::Builder::new()
             .name("block page".into())
             .spawn(move || {
                 for stream in listener.incoming().flatten() {
-                    let server = server.clone();
+                    let server = answering.clone();
                     // A browser that gets no answer asks again.
                     let _ = thread::Builder::new()
                         .name("block page answer".into())
                         .spawn(move || server.answer(stream));
                 }
             })?;
-        Ok(page)
+        Ok(server)
     }
 
     /// A new address for each swap.
-    pub(crate) fn address_for(&self, site: &str) -> String {
+    pub(crate) fn address_for(&self, instead_of: Swapped) -> String {
         let mut secret = [0; 16];
         (&*self.random)
             .read_exact(&mut secret)
             .expect("/dev/urandom always has bytes");
         let secret = format!("{:032x}", u128::from_ne_bytes(secret));
         let address = self.address(&secret);
-        let page = Page {
-            site: site.into(),
+        let served = Served {
+            instead_of,
             shown: false,
         };
-        self.pages.lock().unwrap().insert(secret, page);
+        self.pages.lock().unwrap().insert(secret, served);
         address
     }
 
@@ -86,37 +115,38 @@ impl BlockPage {
     }
 
     fn answer(&self, mut stream: TcpStream) -> io::Result<()> {
-        let request = read(&mut stream)?;
-        let answer = match self.reply(&request) {
-            Some(reply) => reply,
-            None => "HTTP/1.1 404 Not Found\r\n\
-                     Content-Length: 0\r\n\
-                     Connection: close\r\n\r\n"
-                .into(),
-        };
-        stream.write_all(answer.as_bytes())
+        let (head, body) = read(&mut stream)?;
+        let answer = self.reply(&head, &body).unwrap_or_else(|| {
+            b"HTTP/1.1 404 Not Found\r\n\
+              Content-Length: 0\r\n\
+              Connection: close\r\n\r\n"
+                .into()
+        });
+        stream.write_all(&answer)
     }
 
-    fn reply(&self, request: &str) -> Option<String> {
-        let mut lines = request.lines();
-        let (method, path) = lines.next()?.strip_suffix(" HTTP/1.1")?.split_once(' ')?;
-        let secret = path.strip_prefix('/')?;
-        let host = lines.find_map(|line| {
-            let (name, value) = line.split_once(':')?;
-            name.eq_ignore_ascii_case("host").then_some(value.trim())
-        })?;
-        if host != self.host() {
+    fn reply(&self, head: &str, body: &str) -> Option<Vec<u8>> {
+        let line = head.lines().next()?;
+        let (method, path) = line.strip_suffix(" HTTP/1.1")?.split_once(' ')?;
+        if header(head, "host")? != self.host() {
             return None;
         }
-        match method {
-            "GET" => self.page(secret),
-            "POST" => self.shown(secret),
+        let path = path.strip_prefix('/')?;
+        let (secret, what) = path.split_once('/').unwrap_or((path, ""));
+        let instead_of = self.pages.lock().unwrap().get(secret)?.instead_of.clone();
+        match (method, what) {
+            ("GET", "") => Some(self.html(secret)),
+            ("GET", "font") => Some(answer("font/ttf", self.files.font)),
+            ("GET", "state") => Some(json(&self.page.state(&instead_of))),
+            ("POST", "act") => Some(json(&self.page.act(&instead_of, body))),
+            ("GET", "open") => open(&instead_of.address),
+            ("POST", "shown") => self.shown(secret),
             _ => None,
         }
     }
 
     /// The page says that it is painted.
-    fn shown(&self, secret: &str) -> Option<String> {
+    fn shown(&self, secret: &str) -> Option<Vec<u8>> {
         let now = Instant::now();
         let before = {
             let mut pages = self.pages.lock().unwrap();
@@ -125,26 +155,12 @@ impl BlockPage {
         if !before {
             (self.on_shown)(self.address(secret), now);
         }
-        Some("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".into())
+        Some(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".into())
     }
 
-    fn page(&self, secret: &str) -> Option<String> {
-        let site = self.pages.lock().unwrap().get(secret)?.site.clone();
-        // A plain page until #6.
-        // The second frame starts once the first one is painted.
-        let body = format!(
-            "<!doctype html>\n\
-             <html lang=\"en\">\n\
-             <meta charset=\"utf-8\">\n\
-             <title>Blocked</title>\n\
-             <h1>{site} is blocked</h1>\n\
-             <p>Embargo is blocking this site.</p>\n\
-             <script nonce=\"{secret}\">\n\
-             requestAnimationFrame(() => requestAnimationFrame(() =>\n\
-             fetch(location.pathname, {{ method: \"POST\" }})));\n\
-             </script>\n"
-        );
-        Some(format!(
+    fn html(&self, secret: &str) -> Vec<u8> {
+        let body = self.files.html.replace("SECRET", secret);
+        let mut reply = format!(
             "HTTP/1.1 200 OK\r\n\
              Content-Type: text/html; charset=utf-8\r\n\
              Content-Length: {}\r\n\
@@ -152,19 +168,65 @@ impl BlockPage {
              Referrer-Policy: no-referrer\r\n\
              X-Frame-Options: DENY\r\n\
              Content-Security-Policy: default-src 'none'; \
-             script-src 'nonce-{secret}'; connect-src 'self'\r\n\
-             Connection: close\r\n\r\n{body}",
+             script-src 'nonce-{secret}'; style-src 'nonce-{secret}'; \
+             font-src 'self'; img-src data:; connect-src 'self'\r\n\
+             Connection: close\r\n\r\n",
             body.len()
-        ))
+        );
+        reply.push_str(&body);
+        reply.into()
     }
 }
 
-/// The first line and the headers.
-fn read(stream: &mut TcpStream) -> io::Result<String> {
+fn json(body: &str) -> Vec<u8> {
+    answer("application/json", body.as_bytes())
+}
+
+fn answer(kind: &str, body: &[u8]) -> Vec<u8> {
+    let head = format!(
+        "HTTP/1.1 200 OK\r\n\
+         Content-Type: {kind}\r\n\
+         Content-Length: {}\r\n\
+         Cache-Control: no-store\r\n\
+         Connection: close\r\n\r\n",
+        body.len()
+    );
+    [head.as_bytes(), body].concat()
+}
+
+/// Sends the tab back to the page it had.
+fn open(address: &str) -> Option<Vec<u8>> {
+    // A line break would let the address write its own headers.
+    if address.contains(char::is_control) {
+        return None;
+    }
+    let reply = format!(
+        "HTTP/1.1 302 Found\r\n\
+         Location: {address}\r\n\
+         Content-Length: 0\r\n\
+         Cache-Control: no-store\r\n\
+         Referrer-Policy: no-referrer\r\n\
+         Connection: close\r\n\r\n"
+    );
+    Some(reply.into())
+}
+
+fn header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    head.lines().skip(1).find_map(|line| {
+        let (known, value) = line.split_once(':')?;
+        known.eq_ignore_ascii_case(name).then_some(value.trim())
+    })
+}
+
+/// The first line with the headers, and the body.
+fn read(stream: &mut TcpStream) -> io::Result<(String, String)> {
     let end = Instant::now() + REQUEST_TIME;
     let mut request = Vec::new();
     let mut part = [0; 1024];
-    while !request.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
+    loop {
+        if let Some((head, body)) = split(&request)? {
+            return Ok((head, body));
+        }
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() || request.len() >= REQUEST_SIZE {
             return Err(io::ErrorKind::InvalidData.into());
@@ -175,21 +237,70 @@ fn read(stream: &mut TcpStream) -> io::Result<String> {
             count => request.extend(&part[..count]),
         }
     }
-    String::from_utf8(request).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+/// None while a part of the request is still on its way.
+fn split(request: &[u8]) -> io::Result<Option<(String, String)>> {
+    let Some(end) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n") else {
+        return Ok(None);
+    };
+    let text = |bytes: &[u8]| {
+        String::from_utf8(bytes.into()).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))
+    };
+    let (head, body) = (text(&request[..end])?, &request[end + 4..]);
+    let length = match header(&head, "content-length") {
+        Some(length) => length
+            .parse()
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?,
+        None => 0,
+    };
+    if body.len() < length {
+        return Ok(None);
+    }
+    Ok(Some((head, text(&body[..length])?)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc;
+    use std::sync::mpsc::{self, Sender};
 
-    /// Method, address, host, status, and the address of the event.
-    type Row<'a> = (&'a str, &'a String, &'a str, &'a str, Option<&'a String>);
+    const FILES: PageFiles = PageFiles {
+        html: "<html>",
+        font: b"font",
+    };
+    const ADDRESS: &str = "https://youtube.com/watch?v=1";
+
+    /// Method, path, address, host, status, and what is heard of it.
+    type Row<'a> = (
+        &'a str,
+        &'a str,
+        &'a String,
+        &'a str,
+        &'a str,
+        Option<&'a str>,
+    );
+
+    /// Tells what it hears.
+    struct Told(Sender<String>);
+
+    impl Page for Told {
+        fn state(&self, page: &Swapped) -> String {
+            page.site.clone()
+        }
+
+        fn act(&self, page: &Swapped, pressed: &str) -> String {
+            self.0.send(pressed.into()).unwrap();
+            page.site.clone()
+        }
+    }
 
     fn send(page: &BlockPage, method: &str, address: &str, host: &str) -> String {
-        let path = address.rsplit_once('/').unwrap().1;
+        let path = address.splitn(4, '/').nth(3).unwrap();
         let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, page.port)).unwrap();
-        write!(stream, "{method} /{path} HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
+        let head =
+            format!("{method} /{path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: 5\r\n\r\n");
+        write!(stream, "{head}press").unwrap();
         let mut answer = String::new();
         stream.read_to_string(&mut answer).unwrap();
         answer
@@ -198,34 +309,55 @@ mod tests {
     #[test]
     fn answers_only_its_own_page() {
         // Given
-        let (sender, shown) = mpsc::channel();
-        let page = BlockPage::start(move |address, _| sender.send(address).unwrap()).unwrap();
-        let [one, two, three] = [(); 3].map(|()| page.address_for("youtube.com"));
+        let (sender, heard) = mpsc::channel();
+        let told = Told(sender.clone());
+        let page = BlockPage::start(&FILES, told, move |address, _| {
+            sender.send(address).unwrap()
+        });
+        let page = page.unwrap();
+        let [one, two, three] = [(); 3].map(|()| {
+            page.address_for(Swapped {
+                site: "youtube.com".into(),
+                address: ADDRESS.into(),
+            })
+        });
         let own = page.host();
         let last = one.chars().last().unwrap();
         let wrong = one[..one.len() - 1].to_owned() + if last == '0' { "1" } else { "0" };
-        let table: [Row; 10] = [
-            ("GET", &one, &own, "200", None),
-            ("GET", &wrong, &own, "404", None),
-            ("GET", &one, "example.com", "404", None),
-            ("POST", &wrong, &own, "404", None),
-            ("POST", &one, "example.com", "404", None),
+        let table: [Row; 18] = [
+            ("GET", "", &one, &own, "200", None),
+            ("GET", "", &wrong, &own, "404", None),
+            ("GET", "", &one, "example.com", "404", None),
+            ("POST", "/shown", &wrong, &own, "404", None),
+            ("POST", "/shown", &one, "example.com", "404", None),
             // Out of the order the addresses were given in.
-            ("POST", &two, &own, "204", Some(&two)),
-            ("POST", &one, &own, "204", Some(&one)),
-            ("POST", &three, &own, "204", Some(&three)),
-            ("POST", &two, &own, "204", None),
-            ("POST", &one, &own, "204", None),
+            ("POST", "/shown", &two, &own, "204", Some(&two)),
+            ("POST", "/shown", &one, &own, "204", Some(&one)),
+            ("POST", "/shown", &three, &own, "204", Some(&three)),
+            ("POST", "/shown", &two, &own, "204", None),
+            ("POST", "/shown", &one, &own, "204", None),
+            ("POST", "/act", &one, &own, "200", Some("press")),
+            ("POST", "/act", &wrong, &own, "404", None),
+            ("POST", "/act", &one, "example.com", "404", None),
+            // A link on another page can only ask with GET.
+            ("GET", "/act", &one, &own, "404", None),
+            ("GET", "/open", &one, &own, "302", None),
+            ("GET", "/open", &wrong, &own, "404", None),
+            ("GET", "/open", &one, "example.com", "404", None),
+            ("GET", "/state", &one, "example.com", "404", None),
         ];
-        for (method, address, host, status, event) in table {
+        for (method, path, address, host, status, event) in table {
             // When
-            let answer = send(&page, method, address, host);
+            let answer = send(&page, method, &format!("{address}{path}"), host);
             // Then
-            assert_eq!(&answer[9..12], status, "{method} {host}");
+            assert_eq!(&answer[9..12], status, "{method} {path} {host}");
             assert!(!answer.contains("Access-Control-Allow-Origin"));
-            let (_, body) = answer.split_once("\r\n\r\n").unwrap();
+            let (head, body) = answer.split_once("\r\n\r\n").unwrap();
             assert_eq!(body.is_empty(), status != "200");
-            assert_eq!(shown.try_iter().next().as_ref(), event, "{method} {host}");
+            let sent_to = header(head, "location");
+            assert_eq!(sent_to, (status == "302").then_some(ADDRESS));
+            let heard = heard.try_iter().next();
+            assert_eq!(heard.as_deref(), event, "{method} {path} {host}");
         }
     }
 }

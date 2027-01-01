@@ -23,7 +23,7 @@ use std::{env, fs, thread};
 use block2::RcBlock;
 use embargo_core::{Held, Why};
 use embargo_mac::apple_events::{Code, Descriptor, Failure, Permission, Target, WINDOW};
-use embargo_mac::{BROWSERS, Blocker, Browser, Event, Place, Tabs};
+use embargo_mac::{BROWSERS, Blocker, Browser, Event, Page, PageFiles, Place, Swapped, Tabs};
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_app_kit::{
@@ -248,10 +248,45 @@ fn list() -> Held {
     }
 }
 
+/// The page of the app, in one fixed state.
+struct Fixed;
+
+static FILES: PageFiles = PageFiles {
+    html: include_str!("../../../app/src/page.html"),
+    font: include_bytes!("../../../app/assets/WixMadeforDisplay.ttf"),
+};
+
+impl Page for Fixed {
+    fn state(&self, _: &Swapped) -> String {
+        r##"{
+            "site": "youtube.com", "mark": {"ground": "#ff0000", "letter": "Y"},
+            "access": "blocked", "many": false, "tone": "hard",
+            "title": "youtube.com is blocked", "line": "Social, until 17:00",
+            "lengths": [5, 30, 5],
+            "blocks": [{
+                "id": 2, "name": "Social", "level": "hard", "chip": "Hard",
+                "tone": "hard", "wall": [10.5, 23.0], "lit": 29,
+                "time": "2:23:48", "under": "until 17:00",
+                "about": {"pick": 5}, "small": "after a 30 s wait",
+                "buttons": [
+                    {"key": "ask", "main": true, "words": "Take 5 min", "press": {"Break": 5}},
+                    {"key": "stop", "main": false, "words": "Stop block", "press": "Stop"}
+                ],
+                "refused": null
+            }]
+        }"##
+        .into()
+    }
+
+    fn act(&self, page: &Swapped, _: &str) -> String {
+        self.state(page)
+    }
+}
+
 fn start(row: &'static [Browser]) -> Receiver<Event> {
     let (sender, events) = mpsc::channel();
     // It ends with this process.
-    let blocker = Blocker::start(row, move |event| {
+    let blocker = Blocker::start(row, &FILES, Fixed, move |event| {
         let _ = sender.send(event);
     })
     .expect("the page server starts");

@@ -72,7 +72,7 @@ pub struct App {
 }
 
 /// From loose to strict.
-#[derive(Clone, Copy, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
     Easy,
     Hard,

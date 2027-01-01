@@ -12,6 +12,7 @@ use embargo_app::model::{
     self, Asked, BlockId, Data, Item, Level, List, ListId, Running, Scheduled, ScheduledId, Span,
     Step,
 };
+use embargo_app::page;
 use embargo_app::time::{Moment, TimeOfDay};
 use embargo_app::window::{self, Page, Sheet, Updates, Window};
 use embargo_core::{Day, Failed, PASS_AGAIN, Refusal, Timestamp, Update, When};
@@ -244,7 +245,50 @@ static MENU_SCENES: &[Scene<Menu>] = &[
     ("menu-locked", |menu| social(menu, Level::Locked)),
 ];
 
+/// The block page for `youtube.com`, or for `reddit.com` when two blocks run.
+static PAGE_SCENES: &[Scene<Menu>] = &[
+    ("page-easy", |screen| social(screen, Level::Easy)),
+    ("page-hard", focus),
+    ("page-locked", |screen| social(screen, Level::Locked)),
+    ("page-wait", |screen| wait(focus, screen, Asked::Break)),
+    ("page-ready", |screen| ready(focus, screen, Asked::Break)),
+    ("page-two", two),
+    ("page-break", focus_on_break),
+    ("page-over", |_| ()),
+];
+
+/// The block page as a file, which asks nobody: each answer is this state.
+fn page(name: &str) -> Option<String> {
+    let (_, scene) = PAGE_SCENES.iter().find(|(known, _)| *known == name)?;
+    let mut screen = Menu::new(data());
+    scene(&mut screen);
+    let site = if screen.data.running.len() > 1 {
+        "reddit.com"
+    } else {
+        "youtube.com"
+    };
+    let state = page::of_data(&screen.data, site);
+    let answer = format!("<script>fetch = async () => new Response(`{state}`)</script>");
+    let html = page::HTML.replace("/SECRET/font", "font.ttf");
+    Some(html.replacen("<script", &format!("{answer}<script"), 1))
+}
+
 fn main() {
+    let arguments: Vec<_> = std::env::args().skip(1).collect();
+    match &arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["--list-pages"] => {
+            for (name, _) in PAGE_SCENES {
+                println!("{name}");
+            }
+            return;
+        }
+        ["--page", name] => {
+            let html = page(name).expect("the script asks only for pages in the list");
+            print!("{html}");
+            return;
+        }
+        _ => {}
+    }
     let spec = AppSpec {
         scenes: SCENES,
         poll: None,

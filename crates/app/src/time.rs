@@ -46,7 +46,7 @@ pub fn read_time(typed: &str) -> Result<TimeOfDay, Refusal> {
 
 /// A whole second. The two counts start in 1970, and they drift apart by an
 /// hour when the clocks change.
-#[derive(Clone, Copy, Default, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Default, PartialEq, PartialOrd, Eq, Ord)]
 pub struct Moment {
     /// In UTC, for how long something takes.
     at: i64,

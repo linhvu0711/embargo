@@ -11,13 +11,14 @@ use embargo_app::appearance;
 use embargo_app::command::{Change, LINK, PROGRAM};
 use embargo_app::menu::Go;
 use embargo_app::model::ListId;
+use embargo_app::page;
 use embargo_app::view::Rules;
 use embargo_app::window::{self, Ask, Window};
 use embargo_core::{Refusal, Reply, Request, Update, View};
 use embargo_engine::{Engine, Handle};
 use embargo_mac::{
-    BROWSERS, Blocker, Event, System, Updates, app_icon, come_to_front, command_link,
-    installed_apps, is_in_front, open_page, start_is_quiet,
+    BROWSERS, Blocker, Event, Page, PageFiles, Swapped, System, Updates, app_icon, come_to_front,
+    command_link, installed_apps, is_in_front, open_page, start_is_quiet,
 };
 use menu_bar::MenuBar;
 use rune::{App, AppHandle, Chrome, Pixels, QuitReason, QuitResponse, Tx};
@@ -40,6 +41,13 @@ const ICON_SIDE: u32 = 128;
 static WINDOW: OnceLock<AppHandle<Window>> = OnceLock::new();
 /// The menu takes a plain function too.
 static MENU_BAR: OnceLock<MenuBar> = OnceLock::new();
+/// The blocker starts before the engine, which tells it what to block.
+static RULES: OnceLock<InProcess> = OnceLock::new();
+
+static PAGE: PageFiles = PageFiles {
+    html: page::HTML,
+    font: page::FONT,
+};
 
 /// Nothing when this Embargo can't update itself.
 static UPDATES: OnceLock<Updates> = OnceLock::new();
@@ -82,7 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let screen = BlockScreen::add_to(&mut app);
     let window = WINDOW.get_or_init(|| app.handle());
-    let blocker = Blocker::start(BROWSERS, move |event| match event {
+    let blocker = Blocker::start(BROWSERS, &PAGE, BlockPage, move |event| match event {
         Event::Cover(cover) => screen.cover(cover),
         Event::Uncover => screen.uncover(),
         Event::PageShown { .. } => {}
@@ -118,6 +126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     })?;
     let rules = InProcess(engine.handle());
+    RULES.get_or_init(|| rules.clone());
     menu_bar.start(rules.clone(), go)?;
     menu_bar.show(&rules.view());
     let app = app
@@ -177,6 +186,18 @@ fn show_updates() {
     if let Some(window) = WINDOW.get() {
         let updates = updates();
         window.update(|window, _| window.updates = updates);
+    }
+}
+
+struct BlockPage;
+
+impl Page for BlockPage {
+    fn state(&self, page: &Swapped) -> String {
+        page::state(RULES.wait(), &page.site, &page.address)
+    }
+
+    fn act(&self, page: &Swapped, pressed: &str) -> String {
+        page::act(RULES.wait(), &page.site, &page.address, pressed)
     }
 }
 

@@ -1,16 +1,16 @@
 //! The card of a block that runs: a large one, or a row when there are more.
 
-use embargo_core::Press;
 use rune::{Color, El, Tx, col, el, icon, row, text};
 
 use crate::acts::Acts;
+use crate::choices::{About, Choices, Pass, about_time, choices};
 use crate::icons;
 use crate::look::{self, Look, Tone, font, title};
 use crate::marks::{self, item_icon};
-use crate::model::{Act, Asked, Data, Level, Running, Step};
+use crate::model::{Act, Data, Level, Running};
 use crate::parts::{self, Kind};
 use crate::ring::{lit, ring};
-use crate::time::{a_wait, left};
+use crate::time::left;
 
 const WHITE: Color = Color::WHITE;
 /// The dark glass under the chip, the ring and the buttons.
@@ -297,101 +297,39 @@ fn timer(data: &Data, block: &Running, size: f32) -> El {
     words(&left(seconds)).font(look::digits(size)).nowrap()
 }
 
-/// The words under the timer.
-fn about_time(block: &Running) -> String {
-    match (block.step, block.on_break) {
-        (Step::Waiting(Asked::Stop, _), _) => "then you can stop".into(),
-        (Step::Waiting(Asked::Break, _), _) => "then your break".into(),
-        (Step::Ready(..), _) => "to choose".into(),
-        (Step::Running, Some(_)) => "of your break left".into(),
-        (Step::Running, None) => format!("until {}", block.end.clock()),
-    }
-}
-
 /// What a person can do with the block.
 fn controls<S: Acts>(data: &Data, block: &Running, look: &Look, stand: Stand) -> El {
-    let main = Kind::White(block.tone());
-    let button = |key, kind, picture, words: &str, act| {
-        let id = block.id;
-        let button = parts::button(look, kind, picture, words)
-            .key(key)
-            .on_press(move |screen: &mut S, _: &mut Tx| screen.act(id, act));
-        match stand {
+    let Choices {
+        about,
+        small,
+        buttons,
+    } = choices(data, block, Pass::Here);
+    let buttons = buttons.into_iter().map(|choice| {
+        let (id, act) = (block.id, choice.act);
+        let kind = if choice.main {
+            Kind::White(block.tone())
+        } else {
+            Kind::Clear
+        };
+        let button = parts::button(look, kind, choice.picture, &choice.words)
+            .key(choice.key)
+            .on_press(move |screen: &mut S| screen.act(id, act));
+        let button = match stand {
             Stand::Beside => button,
             Stand::Under { .. } => button.grow(1.0).px(8.0),
-        }
-    };
-    let back = match block.on_break {
-        Some(_) => "Back to my break",
-        None => "Keep going",
-    };
-    let keep = button("keep", main, None, back, Act::Press(Press::KeepGoing));
-    let stop = |act| button("stop", Kind::Clear, Some(&icons::STOP), "Stop block", act);
-    let minutes = block.pick;
-    let take = Act::Press(Press::Break(minutes));
-    let (about, buttons) = match (block.step, block.on_break) {
-        (Step::Waiting(asked, _), on_break) => {
-            let then = match asked {
-                Asked::Stop => "Then you can stop this block.".into(),
-                Asked::Break => format!("Then you can take your {minutes} minute break."),
-            };
-            let goes_on =
-                on_break.map(|span| format!("Your break goes on until {}.", span.until.clock()));
-            (say(&then, goes_on), vec![keep])
-        }
-        (Step::Ready(asked, _), on_break) => {
-            let goes_on = match on_break {
-                Some(_) => "After that, your break goes on.",
-                None => "After that, the block goes on.",
-            };
-            let (question, yes) = match asked {
-                Asked::Stop => ("Still want to stop it?", stop(Act::Press(Press::Stop))),
-                Asked::Break => (
-                    "Still want a break?",
-                    button(
-                        "take",
-                        Kind::Clear,
-                        Some(&icons::CUP),
-                        &format!("Take {minutes} minutes"),
-                        take,
-                    ),
-                ),
-            };
-            let question = words(question).font(font(15.0, 600.0, 20.0));
-            (lines(question, Some(goes_on.into())), vec![keep, yes])
-        }
-        (Step::Running, Some(span)) => {
-            let cost = (block.level == Level::Hard)
-                .then(|| format!("Stopping takes {}.", a_wait(block.wait)));
-            let end = button(
-                "end",
-                main,
-                Some(&icons::BACK),
-                "End break",
-                Act::Press(Press::EndBreak),
-            );
-            (
-                say(&format!("Blocked again at {}", span.until.clock()), cost),
-                vec![end, stop(Act::Press(Press::Stop))],
-            )
-        }
-        (Step::Running, None) if block.level == Level::Locked => {
-            let used = (!data.pass).then(|| {
-                let next = data.next_pass.date();
-                format!("Emergency pass used. Next one on {next}.")
-            });
-            (
-                say(&format!("No breaks until {}.", block.end.clock()), used),
-                vec![parts::off_when(!data.pass, stop(Act::AskPass))],
-            )
-        }
-        (Step::Running, None) => {
-            let button = button("ask", main, None, &format!("Take {minutes} min"), take);
-            (
-                break_length::<S>(block),
-                vec![button.min_w(128.0), stop(Act::Press(Press::Stop))],
-            )
-        }
+        };
+        // Its words get longer with the slider, and the slider must not move.
+        let button = if choice.key == "ask" {
+            button.min_w(128.0)
+        } else {
+            button
+        };
+        parts::off_when(choice.off, button)
+    });
+    let about = match about {
+        About::Say(about) => lines(words(&about).font(font(13.0, 600.0, 20.0)), small),
+        About::Ask(about) => lines(words(about).font(font(15.0, 600.0, 20.0)), small),
+        About::BreakLength => break_length::<S>(block, small),
     };
     let refused = match &data.refused {
         Some((Some(id), words)) if *id == block.id => Some(small_line(words).role("alert")),
@@ -412,10 +350,6 @@ fn controls<S: Acts>(data: &Data, block: &Running, look: &Look, stand: Stand) ->
     col().gap(8.0).child(controls).children(refused)
 }
 
-fn say(about: &str, small: Option<String>) -> El {
-    lines(words(about).font(font(13.0, 600.0, 20.0)), small)
-}
-
 fn lines(about: El, small: Option<String>) -> El {
     col()
         .child(about.wrap())
@@ -429,13 +363,9 @@ fn small_line(line: &str) -> El {
         .wrap()
 }
 
-fn break_length<S: Acts>(block: &Running) -> El {
+fn break_length<S: Acts>(block: &Running, wait: Option<String>) -> El {
     let id = block.id;
-    let wait = (block.level == Level::Hard).then(|| {
-        words(&format!("after {}", a_wait(block.wait)))
-            .font(font(11.5, 500.0, 14.0))
-            .opacity(0.9)
-    });
+    let wait = wait.map(|wait| words(&wait).font(font(11.5, 500.0, 14.0)).opacity(0.9));
     let slider = parts::slider(
         &block.tone(),
         block.pick,

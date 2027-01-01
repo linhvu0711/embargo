@@ -20,7 +20,7 @@ done
 cargo build --locked -p embargo-app --example pictures
 app="$PWD/target/debug/examples/pictures"
 
-known="$("$app" --list-scenes; "$app" --window menu --list-scenes)"
+known="$("$app" --list-scenes; "$app" --window menu --list-scenes; "$app" --list-pages)"
 for name in "$@"; do
   grep -qx -- "$name" <<< "$known" || usage
 done
@@ -30,17 +30,24 @@ mkdir -p "$out"
 work="$(mktemp -d "$PWD/target/pictures.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 cp docs/prototype/states.js "$work/"
+cp crates/app/assets/WixMadeforDisplay.ttf "$work/font.ttf"
 sed 's|<head>|<head><script src="states.js"></script>|' docs/prototype/embargo.html > "$work/prototype.html"
 
 pair() {
-  local name="$1" theme="$2" shot="$1-$2" window=() size=(920 760)
+  local name="$1" theme="$2" shot="$1-$2" window=() size=(920 760) embargo
   case "$name" in
     menu-*) window=(--window menu --size 1280x814) size=(458 835) ;;
   esac
-  RUNE_CPU_FIRST=only "$app" "${window[@]}" --snap "$work/$shot.png" --scene "$name" --theme "$theme" --scale 2 --settle
+  if [[ "$name" = page-* ]]; then
+    "$app" --page "$name" > "$work/$shot-page.html"
+    embargo="<iframe src=\"$shot-page.html\" style=\"border:0;width:920px;height:760px;flex:none\"></iframe>"
+  else
+    RUNE_CPU_FIRST=only "$app" "${window[@]}" --snap "$work/$shot.png" --scene "$name" --theme "$theme" --scale 2 --settle
+    embargo="<img src=\"$shot.png\" width=\"${size[0]}\">"
+  fi
   cat > "$work/$shot.html" <<HTML
 <body style="margin:0;display:flex;gap:20px;background:#808080;overflow:hidden;align-items:start">
-<img src="$shot.png" width="${size[0]}">
+$embargo
 <iframe src="prototype.html#$name/$theme" style="border:0;width:1280px;height:814px;flex:none"></iframe>
 HTML
   "$chrome" --headless --hide-scrollbars --force-device-scale-factor=2 --force-prefers-reduced-motion \

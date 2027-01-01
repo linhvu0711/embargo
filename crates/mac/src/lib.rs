@@ -27,6 +27,7 @@ pub use updates::{Updates, open_page, start_is_quiet};
 pub use windows::Windows;
 
 use block_page::BlockPage;
+pub use block_page::{Page, PageFiles, Swapped};
 
 /// What happened.
 #[derive(Clone, Debug, PartialEq)]
@@ -98,11 +99,15 @@ impl Blocker {
     /// threads.
     pub fn start(
         browsers: &'static [Browser],
+        files: &'static PageFiles,
+        page: impl Page,
         on_event: impl Fn(Event) + Send + Sync + 'static,
     ) -> io::Result<Blocker> {
         let on_event: apps::OnEvent = Arc::new(on_event);
         let on_page = on_event.clone();
-        let page = BlockPage::start(move |address, at| on_page(Event::PageShown { address, at }))?;
+        let page = BlockPage::start(files, page, move |address, at| {
+            on_page(Event::PageShown { address, at });
+        })?;
         let held = Shared::default();
         apps::watch(held.clone(), browsers, page, on_event)?;
         Ok(Blocker { held })
