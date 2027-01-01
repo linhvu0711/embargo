@@ -18,7 +18,7 @@ use embargo_core::{Damaged, Mac, Now, Refusal, Reply, Request, State, Timestamp,
 
 pub use socket::ask;
 
-use file::SavedFile;
+use file::{Opened, SavedFile};
 use socket::Server;
 
 /// Where Embargo keeps its file and its socket. `None` when the person has
@@ -33,6 +33,7 @@ const TICK: Duration = Duration::from_secs(1);
 pub struct Engine {
     _server: Server,
     _ticker: Ticker,
+    was_updated: bool,
     /// Dropped last, so that the next engine finds all work done.
     handle: Handle,
 }
@@ -98,6 +99,7 @@ impl Engine {
         })?;
         let keeper = Arc::new(Keeper::open(folder, mac, on_now)?);
         Ok(Engine {
+            was_updated: keeper.was_updated,
             _ticker: Ticker::start(keeper.clone())?,
             _server: Server::start(folder, keeper.clone())?,
             handle: Handle {
@@ -109,6 +111,11 @@ impl Engine {
 
     pub fn handle(&self) -> Handle {
         self.handle.clone()
+    }
+
+    /// Whether another version of Embargo saved what this one opened.
+    pub fn was_updated(&self) -> bool {
+        self.was_updated
     }
 }
 
@@ -156,6 +163,7 @@ struct Kept {
 struct Keeper {
     kept: Mutex<Kept>,
     damaged: Option<Damaged>,
+    was_updated: bool,
     file: SavedFile,
     mac: Box<dyn Mac + Send + Sync>,
     on_now: Box<dyn Fn(Now) + Send + Sync>,
@@ -169,7 +177,11 @@ impl Keeper {
     ) -> io::Result<Self> {
         let file = SavedFile::new(folder);
         let at = now();
-        let (mut state, damaged) = file.read(at)?;
+        let Opened {
+            mut state,
+            damaged,
+            was_updated,
+        } = file.read(at)?;
         state.tick(at, &mac);
         let now = now_of(&state, at, &mac);
         on_now(now.clone());
@@ -181,6 +193,7 @@ impl Keeper {
                 saved: false,
             }),
             damaged,
+            was_updated,
             file,
             mac: Box::new(mac),
             on_now: Box::new(on_now),
@@ -395,7 +408,7 @@ mod tests {
         // When
         keeper.tick(end);
         // Then
-        let (saved, _) = keeper.file.read(end).unwrap();
+        let saved = keeper.file.read(end).unwrap().state;
         assert_eq!(saved, keeper.kept.lock().unwrap().state);
     }
 
