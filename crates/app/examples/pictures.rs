@@ -1,5 +1,5 @@
 //! Every screen in one fixed state each, for `scripts/pictures.sh`. The data
-//! is the prototype's, and stays when the app's sample data goes.
+//! is the prototype's.
 
 use std::time::Instant;
 
@@ -132,7 +132,7 @@ static SCENES: &[Scene] = &[
     ("search-nothing", |window| search(window, "qq")),
     ("apps-loading", |window| {
         search(window, "");
-        window.data.apps.clear();
+        window.data.looking = true;
     }),
     ("pass", |window| {
         social(window, Level::Locked);
@@ -169,7 +169,7 @@ fn main() {
         poll: None,
         ..window::spec()
     };
-    spec.with_init(|| Window::new(data(), None)).run();
+    spec.with_init(|| Window::new(data())).run();
 }
 
 fn nothing(window: &mut Window) {
@@ -211,6 +211,8 @@ fn focus(window: &mut Window) {
         at(17, 0),
     )];
     window.data.running[0].scheduled = Some(ScheduledId(2));
+    window.data.scheduled[1].next = Some(on(2, 13, 0));
+    window.data.next = Some((ScheduledId(3), at(22, 0)));
 }
 
 fn two(window: &mut Window) {
@@ -268,10 +270,15 @@ fn ready(block: fn(&mut Window), window: &mut Window, asked: Asked) {
 
 /// On Wednesday 30 December 2026.
 fn at(hour: u16, minute: u16) -> Moment {
-    Moment::new(20_817, TimeOfDay(hour * 60 + minute))
+    on(0, hour, minute)
 }
 
-fn running(id: u32, name: &str, list: u32, level: Level, start: Moment, end: Moment) -> Running {
+/// This many days after it.
+fn on(days: i64, hour: u16, minute: u16) -> Moment {
+    Moment::new(20_817 + days, TimeOfDay::at_minute(hour * 60 + minute))
+}
+
+fn running(id: u64, name: &str, list: u64, level: Level, start: Moment, end: Moment) -> Running {
     Running {
         id: BlockId(id),
         name: name.into(),
@@ -304,16 +311,32 @@ fn data() -> Data {
             list(3, "Evenings", "Mail Spark TV youtube.com netflix.com"),
         ],
         scheduled: vec![
-            scheduled(1, "Morning work", 1, &[0, 1, 2, 3, 4], 9, 12, Level::Hard),
-            scheduled(2, "Afternoon focus", 1, &[0, 2, 4], 13, 17, Level::Hard),
+            scheduled(
+                1,
+                "Morning work",
+                1,
+                &[0, 1, 2, 3, 4],
+                (9, 12),
+                Level::Hard,
+                on(1, 9, 0),
+            ),
+            scheduled(
+                2,
+                "Afternoon focus",
+                1,
+                &[0, 2, 4],
+                (13, 17),
+                Level::Hard,
+                at(13, 0),
+            ),
             scheduled(
                 3,
                 "Wind-down",
                 3,
                 &[0, 1, 2, 3, 4, 5, 6],
-                22,
-                7,
+                (22, 7),
                 Level::Locked,
+                at(22, 0),
             ),
         ],
         apps: apps
@@ -321,17 +344,20 @@ fn data() -> Data {
                 id: name.into(),
                 name: name.into(),
                 icon: None,
+                here: true,
             })
             .into(),
+        looking: false,
         now: at(12, 55) + 20,
         running: Vec::new(),
+        next: Some((ScheduledId(2), at(13, 0))),
         pass: true,
         next_pass: at(0, 0) + 7 * 24 * 60 * 60,
     }
 }
 
 /// An item with a dot in it is a site.
-fn list(id: u32, name: &str, items: &str) -> List {
+fn list(id: u64, name: &str, items: &str) -> List {
     let item = |word: &str| {
         if word.contains('.') {
             Item::Site(word.into())
@@ -347,22 +373,23 @@ fn list(id: u32, name: &str, items: &str) -> List {
 }
 
 fn scheduled(
-    id: u32,
+    id: u64,
     name: &str,
-    list: u32,
+    list: u64,
     days: &[usize],
-    start: u16,
-    end: u16,
+    (start, end): (u16, u16),
     level: Level,
+    next: Moment,
 ) -> Scheduled {
     Scheduled {
         id: ScheduledId(id),
         name: name.into(),
         list: ListId(list),
         days: std::array::from_fn(|day| days.contains(&day)),
-        start: TimeOfDay(start * 60),
-        end: TimeOfDay(end * 60),
+        start: TimeOfDay::at_minute(start * 60),
+        end: TimeOfDay::at_minute(end * 60),
         level,
         on: true,
+        next: Some(next),
     }
 }

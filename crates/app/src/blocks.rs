@@ -81,7 +81,13 @@ pub fn page(window: &Window, look: &Look, width: f32) -> El {
     let body = col()
         .child(top)
         .child(schedule::section(window, look, width).key("scheduled"));
-    window::page("Blocks", (!data.running.is_empty()).then(new), body)
+    window::page(
+        window,
+        look,
+        "Blocks",
+        (!data.running.is_empty()).then(new),
+        body,
+    )
 }
 
 fn no_lists(look: &Look) -> El {
@@ -99,13 +105,10 @@ fn start_card(window: &Window, look: &Look) -> El {
     let tone = level.tone();
     let small = |words: &str| text(words).color(look.text2);
 
-    let next = window
-        .data
-        .scheduled
-        .iter()
-        .filter(|block| block.on)
-        .filter_map(|block| Some((block.next_start(window.data.now)?, &block.name)))
-        .min_by_key(|(start, _)| start.0);
+    let data = &window.data;
+    let next = data
+        .next
+        .and_then(|(id, start)| Some((start, &data.scheduled(id)?.name)));
     let about = match next {
         Some((start, name)) => {
             let day = start.day_word(window.data.now);
@@ -207,7 +210,7 @@ pub(crate) fn sheet(window: &Window, form: &StartForm, look: &Look) -> El {
         let tile = parts::large_tile(&icons::LISTS, Ramp::brand());
         let new = lists::new_button(look, Kind::Main);
         let missing = parts::missing(look, tile, heading, words, new);
-        return window::sheet(look, TITLE, col().child(missing), Foot::default());
+        return window::sheet(window, look, TITLE, col().child(missing), Foot::default());
     }
     let length = form.length();
     let end = length.map(|minutes| data.now + i64::from(minutes) * 60);
@@ -228,7 +231,7 @@ pub(crate) fn sheet(window: &Window, form: &StartForm, look: &Look) -> El {
         });
     let foot = Foot {
         delete: None,
-        missing: None,
+        line: None,
         save: Some(parts::off_when(ready.is_none(), start)),
     };
     let until = end.map(|end| {
@@ -277,7 +280,7 @@ pub(crate) fn sheet(window: &Window, form: &StartForm, look: &Look) -> El {
             form.level = level;
         }
     });
-    window::sheet(look, "Start a block", col().child(card).child(levels), foot)
+    window::sheet(window, look, TITLE, col().child(card).child(levels), foot)
 }
 
 /// The fields for a length the person types.
