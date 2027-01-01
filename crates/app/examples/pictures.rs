@@ -3,22 +3,24 @@
 
 use std::time::Instant;
 
+use embargo_app::acts::Acts;
 use embargo_app::command::Command;
 use embargo_app::dialogs::Dialog;
 use embargo_app::guide::AiApp;
+use embargo_app::menu::{self, Menu};
 use embargo_app::model::{
-    App, Asked, BlockId, Data, Item, Level, List, ListId, Running, Scheduled, ScheduledId, Span,
+    self, Asked, BlockId, Data, Item, Level, List, ListId, Running, Scheduled, ScheduledId, Span,
     Step,
 };
 use embargo_app::time::{Moment, TimeOfDay};
 use embargo_app::window::{self, Page, Sheet, Updates, Window};
 use embargo_core::{Day, Failed, PASS_AGAIN, Refusal, Timestamp, Update, When};
-use rune::{AppSpec, TextEdit};
+use rune::{App, AppSpec, TextEdit};
 
 /// A name, which `docs/prototype/states.js` has too, and how to get there.
-type Scene = (&'static str, fn(&mut Window));
+type Scene<S> = (&'static str, fn(&mut S));
 
-static SCENES: &[Scene] = &[
+static SCENES: &[Scene<Window>] = &[
     ("easy", |window| social(window, Level::Easy)),
     ("hard", focus),
     ("locked", |window| social(window, Level::Locked)),
@@ -225,13 +227,32 @@ static SCENES: &[Scene] = &[
     }),
 ];
 
+/// The names start with `menu`, so that `scripts/pictures.sh` can tell.
+static MENU_SCENES: &[Scene<Menu>] = &[
+    ("menu-idle", |_| ()),
+    ("menu-one", focus),
+    ("menu-many", three),
+    ("menu-form", |menu| {
+        focus(menu);
+        menu.form = true;
+    }),
+    ("menu-pass", |menu| {
+        social(menu, Level::Locked);
+        menu.pass = Some(BlockId(1));
+    }),
+    ("menu-empty", nothing),
+    ("menu-locked", |menu| social(menu, Level::Locked)),
+];
+
 fn main() {
     let spec = AppSpec {
         scenes: SCENES,
         poll: None,
         ..window::spec()
     };
-    spec.with_init(|| Window::new(data())).run();
+    let mut app = App::new(spec).init(|| Window::new(data()));
+    app.overlay(menu::spec().scenes(MENU_SCENES), Menu::new(data()));
+    app.run();
 }
 
 /// The Settings page of Embargo 1.1.
@@ -251,9 +272,10 @@ fn ready_to_install(until: Option<When>) -> Update {
     }
 }
 
-fn nothing(window: &mut Window) {
-    window.data.lists.clear();
-    window.data.scheduled.clear();
+fn nothing<S: Acts>(screen: &mut S) {
+    let data = screen.data_mut();
+    data.lists.clear();
+    data.scheduled.clear();
 }
 
 fn guide(window: &mut Window, app: AiApp) {
@@ -323,15 +345,17 @@ fn times(window: &mut Window, block: ScheduledId, start: &str, end: &str) {
 }
 
 /// The block `Social`, at 12:20:14.
-fn social(window: &mut Window, level: Level) {
-    window.data.now = at(12, 20) + 14;
-    window.data.running = vec![running(1, "Social", 1, level, at(12, 0), at(14, 0))];
+fn social<S: Acts>(screen: &mut S, level: Level) {
+    screen.data_mut().now = at(12, 20) + 14;
+    screen.data_mut().quit_after = (level != Level::Easy).then(|| at(14, 0));
+    screen.data_mut().running = vec![running(1, "Social", 1, level, at(12, 0), at(14, 0))];
 }
 
 /// The block `Afternoon focus`, at 14:36:12.
-fn focus(window: &mut Window) {
-    window.data.now = at(14, 36) + 12;
-    window.data.running = vec![running(
+fn focus<S: Acts>(screen: &mut S) {
+    screen.data_mut().quit_after = Some(at(17, 0));
+    screen.data_mut().now = at(14, 36) + 12;
+    screen.data_mut().running = vec![running(
         2,
         "Afternoon focus",
         1,
@@ -339,62 +363,62 @@ fn focus(window: &mut Window) {
         at(13, 0),
         at(17, 0),
     )];
-    window.data.running[0].scheduled = Some(ScheduledId(2));
-    window.data.scheduled[1].next = Some(on(2, 13, 0));
-    window.data.next = Some((ScheduledId(3), at(22, 0)));
+    screen.data_mut().running[0].scheduled = Some(ScheduledId(2));
+    screen.data_mut().scheduled[1].next = Some(on(2, 13, 0));
+    screen.data_mut().next = Some((ScheduledId(3), at(22, 0)));
 }
 
-fn two(window: &mut Window) {
-    focus(window);
+fn two<S: Acts>(screen: &mut S) {
+    focus(screen);
     let news = running(3, "News", 2, Level::Easy, at(14, 30), at(15, 30));
-    window.data.running.push(news);
+    screen.data_mut().running.push(news);
 }
 
-fn three(window: &mut Window) {
-    two(window);
+fn three<S: Acts>(screen: &mut S) {
+    two(screen);
     let evenings = running(4, "Evenings", 3, Level::Locked, at(14, 0), at(16, 0));
-    window.data.running.insert(1, evenings);
+    screen.data_mut().running.insert(1, evenings);
 }
 
-fn three_on_break(window: &mut Window) {
-    three(window);
-    on_break(window);
+fn three_on_break<S: Acts>(screen: &mut S) {
+    three(screen);
+    on_break(screen);
 }
 
 /// Three seconds into a break of five minutes.
-fn on_break(window: &mut Window) {
-    let now = window.data.now;
-    window.data.running[0].on_break = Some(Span {
+fn on_break<S: Acts>(screen: &mut S) {
+    let now = screen.data_mut().now;
+    screen.data_mut().running[0].on_break = Some(Span {
         from: now + -3,
         until: now + (5 * 60 - 3),
     });
 }
 
-fn focus_on_break(window: &mut Window) {
-    focus(window);
-    on_break(window);
+fn focus_on_break<S: Acts>(screen: &mut S) {
+    focus(screen);
+    on_break(screen);
 }
 
-fn wait(block: fn(&mut Window), window: &mut Window, asked: Asked) {
-    block(window);
-    let now = window.data.now;
+fn wait<S: Acts>(block: fn(&mut S), screen: &mut S, asked: Asked) {
+    block(screen);
+    let now = screen.data_mut().now;
     let span = Span {
         from: now,
         until: now + 30,
     };
-    window.data.running[0].step = Step::Waiting(asked, span);
+    screen.data_mut().running[0].step = Step::Waiting(asked, span);
 }
 
 /// The wait before it took 30 seconds.
-fn ready(block: fn(&mut Window), window: &mut Window, asked: Asked) {
-    block(window);
-    let now = window.data.now + 30;
-    window.data.now = now;
+fn ready<S: Acts>(block: fn(&mut S), screen: &mut S, asked: Asked) {
+    block(screen);
+    let now = screen.data_mut().now + 30;
+    screen.data_mut().now = now;
     let span = Span {
         from: now,
         until: now + 2 * 60,
     };
-    window.data.running[0].step = Step::Ready(asked, span);
+    screen.data_mut().running[0].step = Step::Ready(asked, span);
 }
 
 /// On Wednesday 30 December 2026.
@@ -469,7 +493,7 @@ fn data() -> Data {
             ),
         ],
         apps: apps
-            .map(|name| App {
+            .map(|name| model::App {
                 id: name.into(),
                 name: name.into(),
                 icon: None,

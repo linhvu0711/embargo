@@ -1,10 +1,16 @@
 //! What each screen does with a press: it asks Embargo, and then it shows what
 //! is true now, or why nothing was done.
 
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use embargo_core::{Press, Reply, Request, View};
+use rune::{Tx, WakeKey};
 
 use crate::model::{Act, BlockId, Data, Level, ListId};
 use crate::view::Rules;
+
+/// The next second.
+const SECOND: WakeKey = WakeKey::new(1);
 
 /// Does this to the block. Gives what Embargo knows after it, or the words
 /// for the person.
@@ -24,6 +30,17 @@ pub trait Acts: 'static {
     fn rules(&self) -> Option<&dyn Rules>;
     /// Asks the person about the emergency pass, to end this block.
     fn ask_pass(&mut self, block: BlockId);
+
+    /// Shows what Embargo knows now. Says if anything can look different.
+    fn refresh(&mut self) -> bool {
+        let Some(view) = self.rules().map(|rules| rules.view()) else {
+            return false;
+        };
+        let data = self.data_mut();
+        let before = data.now;
+        data.show(view);
+        data.now != before
+    }
 
     fn act(&mut self, block: BlockId, act: Act) {
         match act {
@@ -77,4 +94,20 @@ pub trait Acts: 'static {
         self.data_mut().take(None, answer);
         reply
     }
+}
+
+/// Draws a screen each second, and only while someone can see it.
+pub(crate) fn each_second<S: Acts>(screen: &mut S, tx: &mut Tx) -> bool {
+    if !tx.window_visible() {
+        return false;
+    }
+    tx.wake_after_key(SECOND, rest_of_second());
+    screen.refresh()
+}
+
+/// How long the second that runs now still takes.
+fn rest_of_second() -> Duration {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let part = now.unwrap_or_default().subsec_nanos();
+    Duration::from_secs(1) - Duration::from_nanos(part.into())
 }

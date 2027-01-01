@@ -472,7 +472,7 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
     let list = if data.lists.is_empty() {
         lists::new_button(look, Kind::Plain)
     } else {
-        let select = lists::select(window, look, lists::IN_SHEET, form.list);
+        let select = Window::list_select(window, look, lists::IN_SHEET, form.list);
         parts::off_when(held, select)
     };
     let what = parts::card(look)

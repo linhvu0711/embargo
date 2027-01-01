@@ -89,6 +89,7 @@ impl Data {
         self.running = running.collect();
         self.pass = view.next_pass.is_none();
         self.next_pass = view.next_pass.map_or(self.now + PASS_AGAIN, moment);
+        self.quit_after = view.quit_after.map(moment);
         self.appearance = view.appearance;
     }
 }

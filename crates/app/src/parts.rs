@@ -368,6 +368,35 @@ fn choice_words(look: &Look, words: &str, lit: bool) -> El {
         .nowrap()
 }
 
+/// A line of the menu under the menu bar icon, with small words at its end.
+pub fn menu_row(look: &Look, picture: &'static Icon, words: &str, end: &str) -> El {
+    let dim = look.ink_text.alpha(0.75);
+    let small = text(end)
+        .font(look::font(13.0, 500.0, 20.0))
+        .color(look.text2)
+        .group_color(dim);
+    row()
+        .role("button")
+        .hover_group()
+        .h(32.0)
+        .px(9.0)
+        .gap(9.0)
+        .items_center()
+        .radius(10.0)
+        .hover_fill(look.ink)
+        .child(icon(picture, 16.0).color(look.text2).group_color(dim))
+        .child(
+            text(words)
+                .font(look::font(13.0, 500.0, 20.0))
+                .color(look.text)
+                .group_color(look.ink_text)
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        )
+        .child(small)
+}
+
 /// Text to type in. `hint` shows while it is empty.
 pub fn field(look: &Look, typed: &TextEdit, name: &str, hint: &str) -> El {
     let weight = if typed.text.is_empty() { 400.0 } else { 500.0 };

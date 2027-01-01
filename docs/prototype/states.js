@@ -70,6 +70,10 @@ addEventListener('load', () => {
     open('connect an AI app')
     document.querySelector(`[data-a=ai][data-v="${app}"]`).click()
   }
+  const menu = (level) => {
+    block(level)
+    set('menu', 'open')
+  }
   const waitIsOver = () => {
     passed += 30000
   }
@@ -224,14 +228,32 @@ addEventListener('load', () => {
       document.querySelector('[data-a=edit-list][data-v=evenings]').click()
       document.querySelector('[data-a=del-list]').click()
     },
+    'menu-idle': () => menu('none'),
+    'menu-one': () => menu('hard'),
+    'menu-many': () => menu('three'),
+    'menu-form'() {
+      menu('hard')
+      document.querySelector('[data-a=menu-form]').click()
+    },
+    'menu-pass'() {
+      menu('locked')
+      document.querySelector('#menu [data-a=pass]').click()
+    },
+    'menu-empty'() {
+      set('data', 'empty')
+      menu('none')
+    },
+    'menu-locked': () => menu('locked'),
   }
   set('theme', theme)
   set('block', 'none')
   states[name]()
   document.getElementById('sp-root').remove()
-  // The window alone, at the top left.
+  // The window or the menu alone, at the top left.
   const style = document.createElement('style')
-  style.textContent =
-    'body #desk{inset:0 auto auto 0;width:1280px;height:814px}#bar{display:none}#desk .win{left:0;top:0;transform:none;box-shadow:none}'
+  style.textContent = '#bar{display:none}body #desk{inset:0 auto auto 0;width:1280px;height:814px'
+  style.textContent += name.startsWith('menu')
+    ? ';background:#808080}#front{display:none}#desk #menu{left:60px!important;top:5px}'
+    : '}#desk .win{left:0;top:0;transform:none;box-shadow:none}'
   document.head.append(style)
 })

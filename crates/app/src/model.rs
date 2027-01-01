@@ -233,6 +233,8 @@ pub struct Data {
     pub pass: bool,
     /// When a used pass comes back, or would if the person used it now.
     pub next_pass: Moment,
+    /// When Embargo can quit, while a block on Hard or Locked runs.
+    pub quit_after: Option<Moment>,
     pub appearance: Appearance,
     /// Why the last thing a person asked for was not done, and the running
     /// block it was about.

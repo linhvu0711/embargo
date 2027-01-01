@@ -11,6 +11,7 @@ pub mod icons;
 pub mod lists;
 pub mod look;
 mod marks;
+pub mod menu;
 pub mod model;
 pub mod parts;
 mod ring;

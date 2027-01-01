@@ -69,6 +69,14 @@ pub static CUP: Icon = icon!(
     "cup",
     r#"<path fill="currentColor" stroke="none" d="M4 8.500h12.500v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16.5 10.300h1a2.7 2.7 0 0 1 0 5.400h-1.200M8 3.200v2.300M12.3 3.200v2.3" stroke-width="2"/>"#
 );
+pub static WINDOW: Icon = icon!(
+    "wind",
+    r#"<rect x="3.5" y="5" width="17" height="14" rx="3.5"/><path d="M3.5 9.500h17"/>"#
+);
+pub static POWER: Icon = icon!(
+    "power",
+    r#"<path d="M12 3.500v8M7.3 6.800a7.3 7.3 0 1 0 9.4 0"/>"#
+);
 pub static BACK: Icon = icon!("back", r#"<path d="M14.5 6l-6 6 6 6"/>"#);
 pub static PLAY: Icon = icon!(
     "play",

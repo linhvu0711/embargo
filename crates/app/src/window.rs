@@ -1,14 +1,14 @@
 //! Embargo's window: the side bar and the open page.
 
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use embargo_core::{Appearance, Reply, Request, Update};
+use embargo_core::{Reply, Request, Update};
 use rune::{
     Align, AppSpec, Current, Cx, El, Icon, ScrollSpec, Tx, WakeKey, col, el, icon, row, text,
 };
 
 use crate::acts::Acts;
-use crate::blocks::StartForm;
+use crate::blocks::{StartForm, Starts};
 use crate::command::{self, Change, Command};
 use crate::dialogs::{Dialog, dialog};
 use crate::guide::{self, AiApp};
@@ -18,7 +18,7 @@ use crate::model::{BlockId, Data, Level, ListId, ScheduledId};
 use crate::parts::{self, Kind};
 use crate::schedule::BlockForm;
 use crate::view::Rules;
-use crate::{appearance, blocks, icons, lists, schedule, settings};
+use crate::{acts, appearance, blocks, icons, lists, schedule, settings};
 
 /// Wix Madefor Display. Its licence goes into the app beside it.
 static FONTS: &[&[u8]] = &[include_bytes!("../assets/WixMadeforDisplay.ttf")];
@@ -28,9 +28,7 @@ const DRAG_HEIGHT: f32 = 52.0;
 const SIDE_WIDTH: f32 = 208.0;
 /// Beside what a page shows.
 const MARGIN: f32 = 24.0;
-/// The next second.
-const SECOND: WakeKey = WakeKey::new(1);
-/// The check on a Copy button goes away.
+/// The check on a Copy button goes away. `acts` has the first key.
 const COPIED: WakeKey = WakeKey::new(2);
 const COPIED_FOR: Duration = Duration::from_millis(1500);
 
@@ -81,12 +79,20 @@ impl Sheet {
     }
 }
 
-/// What the start card on the Blocks page would start.
+/// What a form in place would start.
 pub struct Quick {
     /// None for the first list.
-    list: Option<ListId>,
+    pub(crate) list: Option<ListId>,
     pub minutes: u16,
     pub level: Level,
+}
+
+impl Quick {
+    /// The first list, until the person picks one.
+    pub(crate) fn list(&self, data: &Data) -> Option<ListId> {
+        let chosen = self.list.and_then(|id| data.list(id));
+        chosen.or(data.lists.first()).map(|list| list.id)
+    }
 }
 
 impl Default for Quick {
@@ -176,16 +182,6 @@ impl Window {
         window
     }
 
-    /// Shows what Embargo knows now. Says if anything can look different.
-    fn refresh(&mut self) -> bool {
-        let Some(rules) = &self.rules else {
-            return false;
-        };
-        let before = self.data.now;
-        self.data.show(rules.view());
-        self.data.now != before
-    }
-
     /// The person changed something, so an old refusal says nothing any more.
     pub(crate) fn edited(&mut self) {
         self.data.refused = None;
@@ -209,13 +205,13 @@ impl Window {
         match self.sheets.last() {
             Some(Sheet::Start(form)) => form.list,
             Some(Sheet::Block(form)) => form.list,
-            _ => self.quick_list(),
+            _ => self.quick.list(&self.data),
         }
     }
 
-    pub(crate) fn quick_list(&self) -> Option<ListId> {
-        let chosen = self.quick.list.and_then(|id| self.data.list(id));
-        chosen.or(self.data.lists.first()).map(|list| list.id)
+    pub(crate) fn list_select(&self, look: &Look, key: &str, chosen: Option<ListId>) -> El {
+        let open: fn(&mut Self) = |window| window.list_menu = true;
+        lists::select(&self.data, look, key, chosen, self.list_menu, open)
     }
 
     pub(crate) fn pick_list(&mut self, list: ListId) {
@@ -230,13 +226,13 @@ impl Window {
     }
 
     pub fn open_start(&mut self) {
-        let form = StartForm::new(self.quick_list());
+        let form = StartForm::new(self.quick.list(&self.data));
         self.sheets.push(Sheet::Start(form));
     }
 
     /// From the start card, for a length it does not have.
     pub fn open_own_length(&mut self) {
-        let mut form = StartForm::new(self.quick_list());
+        let mut form = StartForm::new(self.quick.list(&self.data));
         form.minutes = None;
         form.level = self.quick.level;
         self.sheets.push(Sheet::Start(form));
@@ -413,9 +409,35 @@ impl Window {
         }
     }
 
-    pub(crate) fn set_appearance(&mut self, choice: Appearance, tx: &mut Tx) {
-        self.ask(Request::Appearance(choice));
-        tx.set_color_scheme(appearance::scheme(self.data.appearance));
+    /// From the menu. An open form stays, so that no change is lost.
+    pub fn go_to(&mut self, page: Page) {
+        if self.sheets.is_empty() {
+            self.open_page(page);
+        }
+    }
+
+    /// Says why not on the page.
+    pub fn may_quit(&mut self) -> bool {
+        self.refresh();
+        let Some(end) = self.data.quit_after else {
+            return true;
+        };
+        let words = format!("You can quit Embargo after {}.", end.clock());
+        self.data.refused = Some((None, words));
+        false
+    }
+}
+
+impl Starts for Window {
+    fn quick_mut(&mut self) -> &mut Quick {
+        &mut self.quick
+    }
+
+    fn start_quick(&mut self) {
+        let Quick { minutes, level, .. } = self.quick;
+        if let Some(list) = self.quick.list(&self.data) {
+            self.start_block(list, minutes, level);
+        }
     }
 }
 
@@ -447,13 +469,8 @@ pub fn spec() -> AppSpec<Window> {
     }
 }
 
-/// Draws each second, and only while someone can see it.
 fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
-    if !tx.window_visible() {
-        return false;
-    }
-    tx.wake_after_key(SECOND, rest_of_second());
-    let mut changed = window.refresh();
+    let mut changed = acts::each_second(window, tx);
     if window.copied.is_some_and(|at| at.elapsed() >= COPIED_FOR) {
         window.copied = None;
         changed = true;
@@ -474,27 +491,8 @@ fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// How long the second that runs now still takes.
-fn rest_of_second() -> Duration {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH);
-    let part = now.unwrap_or_default().subsec_nanos();
-    Duration::from_secs(1) - Duration::from_nanos(part.into())
-}
-
 pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
-    let mut look = Look::new(appearance::is_dark(
-        window.data.appearance,
-        cx.system_dark(),
-    ));
-    if cx.system_reduced_transparency() {
-        // With "Reduce transparency" on, Rune leaves out the blur behind a menu.
-        look.glass = look.glass.alpha(1.0);
-    }
-    let look = &look;
-    cx.foreground(look.text);
-    cx.web_focus();
-    cx.focus_ring(3.0, 2.0, look.focus.alpha(0.6));
-    parts::tips(look, cx);
+    let look = &appearance::look(window.data.appearance, cx);
     let width = cx.window_width() - SIDE_WIDTH - 2.0 * MARGIN;
     row()
         .w_full()
@@ -524,7 +522,22 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
         }))
         .children(lists::found(window, look).into_iter().flatten())
         .children(dialog(window, look).map(|dialog| above(look, dialog).key("dialog")))
-        .children(window.list_menu.then(|| lists::menu(window, look, cx)))
+        .children(window.list_menu.then(|| {
+            let button = if window.sheets.is_empty() {
+                lists::IN_PLACE
+            } else {
+                lists::IN_SHEET
+            };
+            lists::menu(
+                &window.data,
+                look,
+                cx,
+                button,
+                window.chosen_list(),
+                Window::pick_list,
+                Window::dismiss,
+            )
+        }))
 }
 
 /// Puts a sheet or a dialog in the middle and dims what is behind it.

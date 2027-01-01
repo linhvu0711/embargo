@@ -20,7 +20,7 @@ done
 cargo build --locked -p embargo-app --example pictures
 app="$PWD/target/debug/examples/pictures"
 
-known="$("$app" --list-scenes)"
+known="$("$app" --list-scenes; "$app" --window menu --list-scenes)"
 for name in "$@"; do
   grep -qx -- "$name" <<< "$known" || usage
 done
@@ -33,16 +33,19 @@ cp docs/prototype/states.js "$work/"
 sed 's|<head>|<head><script src="states.js"></script>|' docs/prototype/embargo.html > "$work/prototype.html"
 
 pair() {
-  local name="$1" theme="$2" shot="$1-$2"
-  RUNE_CPU_FIRST=only "$app" --snap "$work/$shot.png" --scene "$name" --theme "$theme" --scale 2 --settle
+  local name="$1" theme="$2" shot="$1-$2" window=() size=(920 760)
+  case "$name" in
+    menu-*) window=(--window menu --size 1280x814) size=(458 835) ;;
+  esac
+  RUNE_CPU_FIRST=only "$app" "${window[@]}" --snap "$work/$shot.png" --scene "$name" --theme "$theme" --scale 2 --settle
   cat > "$work/$shot.html" <<HTML
-<body style="margin:0;display:flex;gap:20px;background:#808080;overflow:hidden">
-<img src="$shot.png" width="920" height="760">
+<body style="margin:0;display:flex;gap:20px;background:#808080;overflow:hidden;align-items:start">
+<img src="$shot.png" width="${size[0]}">
 <iframe src="prototype.html#$name/$theme" style="border:0;width:1280px;height:814px;flex:none"></iframe>
 HTML
   "$chrome" --headless --hide-scrollbars --force-device-scale-factor=2 --force-prefers-reduced-motion \
     --font-render-hinting=none --allow-file-access-from-files --virtual-time-budget=3000 \
-    --user-data-dir="$work/$shot-profile" --window-size=1860,760 \
+    --user-data-dir="$work/$shot-profile" --window-size=$((2 * size[0] + 20)),${size[1]} \
     --screenshot="$out/$shot.png" "file://$work/$shot.html" 2> "$work/$shot.log" \
     || { cat "$work/$shot.log" >&2; return 1; }
   echo "$out/$shot.png"

@@ -3,12 +3,13 @@
 use embargo_core::Length;
 use rune::{El, TextEdit, Tx, col, el, row, text};
 
+use crate::acts::Acts;
 use crate::look::{self, Look, Ramp, font, title};
-use crate::model::{Level, ListId};
+use crate::model::{Data, Level, ListId};
 use crate::parts::{self, Kind};
 use crate::ring::ring;
-use crate::time::length;
-use crate::window::{self, Foot, Sheet, Window};
+use crate::time::{Moment, length};
+use crate::window::{self, Foot, Quick, Sheet, Window};
 use crate::{card, icons, lists, schedule};
 
 /// In minutes. The ring is full at the last one.
@@ -98,6 +99,69 @@ fn no_lists(look: &Look) -> El {
     parts::empty(look, tile, "Nothing is blocked", words, new)
 }
 
+/// A screen with a form that starts a block in place.
+pub(crate) trait Starts: Acts {
+    fn quick_mut(&mut self) -> &mut Quick;
+    /// Starts what the form says.
+    fn start_quick(&mut self);
+}
+
+fn quick_end(quick: &Quick, data: &Data) -> Moment {
+    data.now + i64::from(quick.minutes) * 60
+}
+
+/// The list, the length and the level, and the button that starts the block.
+/// `other` is for a length that is not here, and `refused` stands above the
+/// button.
+pub(crate) fn form_in_place<S: Starts>(
+    quick: &Quick,
+    data: &Data,
+    look: &Look,
+    select: El,
+    other: Option<El>,
+    refused: Option<El>,
+) -> El {
+    let (minutes, level) = (quick.minutes, quick.level);
+    let lengths = LENGTHS.map(|choice| {
+        parts::segment(look, &length(choice), choice == minutes)
+            .key(format!("length-{choice}"))
+            .on_press(move |screen: &mut S| screen.quick_mut().minutes = choice)
+    });
+    let levels = Level::ALL.map(|choice| {
+        parts::level_segment(look, choice, choice == level)
+            .key(choice.name())
+            .on_press(move |screen: &mut S| screen.quick_mut().level = choice)
+    });
+    let end = quick_end(quick, data).clock();
+    let (picture, start) = match level {
+        Level::Locked => (&icons::LOCKED, format!("Lock until {end}")),
+        _ => (&icons::PLAY, format!("Start, until {end}")),
+    };
+    let start = parts::large_button(look, Kind::Level(level.tone()), picture, &start)
+        .key("start")
+        .on_press(S::start_quick);
+    col()
+        .gap(11.0)
+        .child(select)
+        .child(
+            parts::segmented(look, "Length")
+                .children(lengths)
+                .children(other),
+        )
+        .child(parts::segmented(look, "Level").children(levels))
+        .child(
+            text(level.words())
+                .font(font(12.0, 400.0, 16.0))
+                .color(look.text2)
+                .wrap()
+                .min_h(32.0)
+                .mt(-3.0)
+                .mx(2.0),
+        )
+        .children(refused)
+        .child(start)
+}
+
 /// Starts a block in place.
 fn start_card(window: &Window, look: &Look) -> El {
     let (minutes, level) = (window.quick.minutes, window.quick.level);
@@ -124,59 +188,24 @@ fn start_card(window: &Window, look: &Look) -> El {
                 .font(title(18.0, 700.0, 24.0)),
         )
         .child(small(&about).font(font(13.0, 400.0, 20.0)).wrap());
-
-    let lengths = LENGTHS.map(|choice| {
-        parts::segment(look, &length(choice), choice == minutes)
-            .key(format!("length-{choice}"))
-            .on_press(move |window: &mut Window| window.quick.minutes = choice)
-    });
+    let select = Window::list_select(
+        window,
+        look,
+        lists::IN_PLACE,
+        window.quick.list(&window.data),
+    );
     let other = parts::segment(look, "Other", false)
         .key("length-other")
         .role("button")
         .on_press(Window::open_own_length);
-    let levels = Level::ALL.map(|choice| {
-        parts::level_segment(look, choice, choice == level)
-            .key(choice.name())
-            .on_press(move |window: &mut Window| window.quick.level = choice)
-    });
-    let end = (window.data.now + i64::from(minutes) * 60).clock();
-    let (picture, start) = match level {
-        Level::Locked => (&icons::LOCKED, format!("Lock until {end}")),
-        _ => (&icons::PLAY, format!("Start, until {end}")),
-    };
-    let start = parts::large_button(look, Kind::Level(tone), picture, &start)
-        .key("start")
-        .on_press(move |window: &mut Window| {
-            if let Some(list) = window.quick_list() {
-                window.start_block(list, minutes, level);
-            }
-        });
+    let end = quick_end(&window.quick, data).clock();
+    let form = form_in_place::<Window>(&window.quick, data, look, select, Some(other), None);
     let form = col()
         .grow(1.0)
         .min_w(0.0)
         .gap(11.0)
         .child(heading)
-        .child(lists::select(
-            window,
-            look,
-            lists::IN_PLACE,
-            window.quick_list(),
-        ))
-        .child(
-            parts::segmented(look, "Length")
-                .children(lengths)
-                .child(other),
-        )
-        .child(parts::segmented(look, "Level").children(levels))
-        .child(
-            small(level.words())
-                .font(font(12.0, 400.0, 16.0))
-                .wrap()
-                .min_h(32.0)
-                .mt(-3.0)
-                .mx(2.0),
-        )
-        .child(start);
+        .child(form);
 
     let full = f32::from(LENGTHS[LENGTHS.len() - 1]);
     let lit = (f32::from(minutes) / full * 48.0).round().max(4.0) as u8;
@@ -261,7 +290,7 @@ pub(crate) fn sheet(window: &Window, form: &StartForm, look: &Look) -> El {
     let lengths = parts::segmented(look, "Length")
         .children(lengths)
         .child(other);
-    let list = lists::select(window, look, lists::IN_SHEET, form.list);
+    let list = Window::list_select(window, look, lists::IN_SHEET, form.list);
     let about = until.unwrap_or_default();
     let card = parts::card(look)
         .child(parts::form_row(look, &icons::LISTS, "List", "", [list]))

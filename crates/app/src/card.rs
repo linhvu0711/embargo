@@ -26,6 +26,26 @@ const SMALL_HEIGHT: f32 = 123.0;
 /// gets the room.
 const ROOM_FOR_CHIP: f32 = 664.0;
 
+/// How wide the ring of a small card is.
+const SMALL_WALL: f32 = 88.0;
+
+/// Where the buttons of a card stand.
+#[derive(Clone, Copy)]
+enum Stand {
+    Beside,
+    /// Under the words, and as wide as the card. The words get at least this
+    /// height.
+    Under {
+        gap: f32,
+        words: f32,
+    },
+}
+
+const IN_ROW: Stand = Stand::Under {
+    gap: 10.0,
+    words: 30.0,
+};
+
 const SCENE: f32 = 236.0;
 const CIRCLES: [(f32, f32); 2] = [(352.0, 0.14), (512.0, 0.09)];
 /// Where the items stand, from the middle of the ring.
@@ -105,7 +125,7 @@ pub fn large<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> 
             .center()
             .child(circle)
     });
-    let strip = controls::<S>(data, block, look, false)
+    let strip = controls::<S>(data, block, look, Stand::Beside)
         .px(12.0)
         .py(10.0)
         .radius(16.0)
@@ -123,14 +143,70 @@ pub fn large<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> 
 
 /// One of two or three blocks that run at the same time.
 pub fn small<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> El {
-    let tone = block.tone();
     let roomy = width >= ROOM_FOR_CHIP;
-    let picture = match block.on_break {
-        Some(_) => &icons::CUP,
-        None => block.level.icon(),
+    let name = name_line(block, roomy);
+    let time = time_lines(data, block, if roomy { 34.0 } else { 31.0 }, 6.0);
+    let content = row()
+        .grow(1.0)
+        .px(16.0)
+        .py(14.0)
+        .gap(18.0)
+        .items_center()
+        .child(small_wall(data, block, SMALL_WALL))
+        .child(col().grow(1.0).min_w(0.0).gap(9.0).child(name).child(time))
+        .child(controls::<S>(data, block, look, IN_ROW).w(300.0));
+    small_ground(block, [width, SMALL_HEIGHT]).child(content)
+}
+
+/// In the menu the parts of a card stand under each other. `tight` is for
+/// more than one card.
+pub fn in_menu<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32, tight: bool) -> El {
+    let (height, wall, digits) = if tight {
+        (196.0, 0.68 * SMALL_WALL, 28.0)
+    } else {
+        (240.0, SMALL_WALL, 34.0)
     };
-    let side = 88.0;
-    let name = row()
+    let (above, below, line) = if tight {
+        (6.0, 8.0, 4.0)
+    } else {
+        (12.0, 12.0, 6.0)
+    };
+    let time = row()
+        .mt(above)
+        .mb(below)
+        .gap(14.0)
+        .items_center()
+        .child(small_wall(data, block, wall))
+        .child(time_lines(data, block, digits, line));
+    let content = col()
+        .child(name_line(block, true))
+        .child(time)
+        .child(controls::<S>(
+            data,
+            block,
+            look,
+            Stand::Under {
+                gap: if tight { 7.0 } else { 10.0 },
+                words: 0.0,
+            },
+        ));
+    let content = if tight {
+        content.pt(11.0).px(13.0).pb(12.0)
+    } else {
+        content.padding(14.0)
+    };
+    small_ground(block, [width, height]).child(content)
+}
+
+fn small_ground(block: &Running, size: [f32; 2]) -> El {
+    let tone = block.tone();
+    ground(&tone, 18.0, size)
+        .key(format!("block-{}", block.id.0))
+        .box_shadow(look::cast(6.0, 18.0, tone.ramp.1.alpha(0.25)))
+}
+
+fn name_line(block: &Running, with_chip: bool) -> El {
+    row()
         .gap(8.0)
         .items_center()
         .child(
@@ -140,32 +216,26 @@ pub fn small<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> 
                 .min_w(0.0)
                 .truncate(),
         )
-        .children(roomy.then(|| chip(block.level)));
-    let time = col()
-        .gap(6.0)
-        .child(timer(data, block, if roomy { 34.0 } else { 31.0 }))
-        .child(
-            words(&about_time(block))
-                .font(font(12.5, 400.0, 20.0))
-                .opacity(0.92),
-        );
-    let content = row()
-        .grow(1.0)
-        .px(16.0)
-        .py(14.0)
-        .gap(18.0)
-        .items_center()
-        .child(
-            el().size(side, side)
-                .child(wall(data, block, side, 0.15))
-                .child(middle(icon(picture, 26.0).color(WHITE))),
-        )
-        .child(col().grow(1.0).min_w(0.0).gap(9.0).child(name).child(time))
-        .child(controls::<S>(data, block, look, true).w(300.0));
-    ground(&tone, 18.0, [width, SMALL_HEIGHT])
-        .key(format!("block-{}", block.id.0))
-        .box_shadow(look::cast(6.0, 18.0, tone.ramp.1.alpha(0.25)))
-        .child(content)
+        .children(with_chip.then(|| chip(block.level)))
+}
+
+fn time_lines(data: &Data, block: &Running, size: f32, gap: f32) -> El {
+    col().gap(gap).child(timer(data, block, size)).child(
+        words(&about_time(block))
+            .font(font(12.5, 400.0, 20.0))
+            .opacity(0.92),
+    )
+}
+
+/// The ring with the level in it, or a cup on a break.
+fn small_wall(data: &Data, block: &Running, side: f32) -> El {
+    let picture = match block.on_break {
+        Some(_) => &icons::CUP,
+        None => block.level.icon(),
+    };
+    el().size(side, side)
+        .child(wall(data, block, side, 0.15))
+        .child(middle(icon(picture, side / SMALL_WALL * 26.0).color(WHITE)))
 }
 
 /// The colors behind a card.
@@ -238,19 +308,17 @@ fn about_time(block: &Running) -> String {
     }
 }
 
-/// What a person can do with the block. In a row it is narrow, and the
-/// buttons are under the words.
-fn controls<S: Acts>(data: &Data, block: &Running, look: &Look, narrow: bool) -> El {
+/// What a person can do with the block.
+fn controls<S: Acts>(data: &Data, block: &Running, look: &Look, stand: Stand) -> El {
     let main = Kind::White(block.tone());
     let button = |key, kind, picture, words: &str, act| {
         let id = block.id;
         let button = parts::button(look, kind, picture, words)
             .key(key)
             .on_press(move |screen: &mut S, _: &mut Tx| screen.act(id, act));
-        if narrow {
-            button.grow(1.0).px(8.0)
-        } else {
-            button
+        match stand {
+            Stand::Beside => button,
+            Stand::Under { .. } => button.grow(1.0).px(8.0),
         }
     };
     let back = match block.on_break {
@@ -330,15 +398,16 @@ fn controls<S: Acts>(data: &Data, block: &Running, look: &Look, narrow: bool) ->
         _ => None,
     };
     let buttons = row().gap(8.0).children(buttons);
-    let controls = if narrow {
-        let about = row().min_h(30.0).items_center().child(about.grow(1.0));
-        col().gap(10.0).child(about).child(buttons)
-    } else {
-        row()
+    let controls = match stand {
+        Stand::Under { gap, words } => {
+            let about = row().min_h(words).items_center().child(about.grow(1.0));
+            col().gap(gap).child(about).child(buttons)
+        }
+        Stand::Beside => row()
             .gap(12.0)
             .items_center()
             .child(about.grow(1.0).min_w(0.0))
-            .child(buttons)
+            .child(buttons),
     };
     col().gap(8.0).child(controls).children(refused)
 }

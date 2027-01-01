@@ -1,6 +1,7 @@
-//! The menu bar icon, the window and the block screen.
+//! The app: the window, the menu bar, the block screen and the engine.
 
 mod block_screen;
+mod menu_bar;
 
 use std::sync::{Mutex, OnceLock};
 use std::thread;
@@ -8,6 +9,8 @@ use std::thread;
 use block_screen::BlockScreen;
 use embargo_app::appearance;
 use embargo_app::command::{Change, LINK, PROGRAM};
+use embargo_app::menu::Go;
+use embargo_app::model::ListId;
 use embargo_app::view::Rules;
 use embargo_app::window::{self, Ask, Window};
 use embargo_core::{Refusal, Reply, Request, Update, View};
@@ -16,10 +19,10 @@ use embargo_mac::{
     BROWSERS, Blocker, Event, System, Updates, app_icon, come_to_front, command_link,
     installed_apps, is_in_front, open_page, start_is_quiet,
 };
-use rune::{App, AppHandle, Chrome, Pixels, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
+use menu_bar::MenuBar;
+use rune::{App, AppHandle, Chrome, Pixels, QuitReason, QuitResponse, Tx};
 use rune_notify::Notification;
 
-const QUIT: &str = "quit";
 /// Starts Embargo with no window, as the `embargo` command does.
 const NO_WINDOW: &str = "--no-window";
 
@@ -30,14 +33,13 @@ const WHATS_NEW: &str = concat!(
     env!("CARGO_PKG_VERSION")
 );
 
-/// 22 points at twice the pixels. macOS colors it to suit the menu bar.
-const MENU_BAR_ICON: &[u8] = include_bytes!("../assets/menu-bar.png");
-
 /// Twice the widest icon on a screen with two pixels a point.
 const ICON_SIDE: u32 = 128;
 
 /// `on_reopen` takes a plain function, which holds no handle of its own.
 static WINDOW: OnceLock<AppHandle<Window>> = OnceLock::new();
+/// The menu takes a plain function too.
+static MENU_BAR: OnceLock<MenuBar> = OnceLock::new();
 
 /// Nothing when this Embargo can't update itself.
 static UPDATES: OnceLock<Updates> = OnceLock::new();
@@ -79,12 +81,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
 
     let screen = BlockScreen::add_to(&mut app);
-    let handle = WINDOW.get_or_init(|| app.handle());
+    let window = WINDOW.get_or_init(|| app.handle());
     let blocker = Blocker::start(BROWSERS, move |event| match event {
         Event::Cover(cover) => screen.cover(cover),
         Event::Uncover => screen.uncover(),
         Event::PageShown { .. } => {}
     })?;
+    let menu_bar = MenuBar::add_to(&mut app);
+    let menu_bar = MENU_BAR.get_or_init(|| menu_bar);
     let updates = Updates::start(|update| {
         *UPDATE.lock().unwrap() = update;
         show_updates();
@@ -92,9 +96,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(updates) = updates {
         UPDATES.get_or_init(|| updates);
     }
+    // A click on a notice can also start Embargo, so this comes first.
+    rune_notify::on_click(|click| {
+        if click.id == UPDATED {
+            open_page(WHATS_NEW);
+        }
+    });
+    let look = Mutex::new(None);
     let until = Mutex::new(None);
     let engine = Engine::start(&folder, System, move |news| {
         blocker.block(news.held);
+        menu_bar.show(&news.view);
+        let now = Some(news.view.appearance);
+        if std::mem::replace(&mut *look.lock().unwrap(), now) != now {
+            window.set_color_scheme(appearance::scheme(news.view.appearance));
+        }
         if let Some(updates) = updates
             && std::mem::replace(&mut *until.lock().unwrap(), news.until) != news.until
         {
@@ -102,24 +118,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     })?;
     let rules = InProcess(engine.handle());
-    let scheme = appearance::scheme(rules.view().appearance);
-    let app = app.color_scheme(scheme).init(|| new_window(rules));
-    let icon = TrayIcon::from_png(MENU_BAR_ICON)?.template(true);
-    // Only `Quit` until #6 brings the full menu.
-    let menu = TraySpec::new("embargo", "Embargo", icon)
-        .tooltip("Embargo")
-        .menu(vec![TrayItem::action(QUIT, "Quit Embargo")]);
-    let _tray = Tray::new(menu, move |event| match event {
-        TrayEvent::Activate { .. } => show_window(),
-        TrayEvent::Menu(id) if id == QUIT => handle.quit(),
-        _ => {}
-    })?;
-    // A click on a notice can also start Embargo, so this comes first.
-    rune_notify::on_click(|click| {
-        if click.id == UPDATED {
-            open_page(WHATS_NEW);
-        }
-    });
+    menu_bar.start(rules.clone(), go)?;
+    menu_bar.show(&rules.view());
+    let app = app
+        .on_quit_request_with_reason(may_quit)
+        .init(|| new_window(rules));
     if engine.was_updated() {
         let title = concat!("Updated to ", env!("CARGO_PKG_VERSION"));
         rune_notify::post(&Notification::new(UPDATED, title).body("See what is new"));
@@ -128,7 +131,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The window asks the engine straight, not over the socket.
+/// The screens ask the engine straight, not over the socket.
+#[derive(Clone)]
 struct InProcess(Handle);
 
 impl Rules for InProcess {
@@ -174,6 +178,36 @@ fn show_updates() {
         let updates = updates();
         window.update(|window, _| window.updates = updates);
     }
+}
+
+fn go(what: Go) {
+    if let Some(menu_bar) = MENU_BAR.get() {
+        menu_bar.close();
+    }
+    let Some(window) = WINDOW.get() else {
+        return;
+    };
+    match what {
+        Go::Away => {}
+        Go::Open(page) => {
+            window.update(move |window, _| window.go_to(page));
+            show_window();
+        }
+        Go::NewList => {
+            window.update(|window, _| window.open_list(ListId::NEW));
+            show_window();
+        }
+        Go::Quit => window.request_quit(),
+    }
+}
+
+/// A strict block also holds Embargo itself, but never the whole Mac.
+fn may_quit(window: &mut Window, why: QuitReason, _: &mut Tx) -> QuitResponse {
+    if why == QuitReason::SessionEnd || window.may_quit() {
+        return QuitResponse::Quit;
+    }
+    show_window();
+    QuitResponse::Defer
 }
 
 fn show_window() {

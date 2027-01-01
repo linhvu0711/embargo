@@ -5,6 +5,7 @@ mod apps;
 mod block_page;
 mod browsers;
 pub mod command_link;
+mod displays;
 mod front;
 mod icon;
 mod system;
@@ -18,6 +19,7 @@ use std::time::Instant;
 use embargo_core::{Held, Why};
 
 pub use browsers::{BROWSERS, Browser, Tabs};
+pub use displays::place_of_icon;
 pub use front::{come_to_front, is_in_front};
 pub use icon::{Icon, app_icon};
 pub use system::{System, installed_apps};
@@ -66,6 +68,10 @@ pub struct Rect {
 }
 
 impl Rect {
+    fn has(self, (x, y): (f64, f64)) -> bool {
+        (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
+    }
+
     /// The smallest one that holds both.
     fn around(self, other: Rect) -> Rect {
         let x = self.x.min(other.x);

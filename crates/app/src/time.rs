@@ -172,6 +172,20 @@ pub fn left(seconds: i64) -> String {
     }
 }
 
+/// A timer with little room: "2h 24m", "54m" or "40s".
+pub fn short(seconds: i64) -> String {
+    let seconds = seconds.max(0);
+    if seconds < MINUTE {
+        return format!("{seconds}s");
+    }
+    let minutes = (seconds + MINUTE - 1) / MINUTE;
+    if minutes < 60 {
+        format!("{minutes}m")
+    } else {
+        format!("{}h {:02}m", minutes / 60, minutes % 60)
+    }
+}
+
 /// "a 30 s wait" or "an 8 min wait"
 pub fn a_wait(seconds: i64) -> String {
     match seconds {

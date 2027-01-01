@@ -1,8 +1,9 @@
 //! The Settings page.
 
-use embargo_core::{Appearance, Failed, Update};
+use embargo_core::{Appearance, Failed, Request, Update};
 use rune::{El, LoopSpec, Span, Tx, col, rich, row, text};
 
+use crate::acts::Acts;
 use crate::command::{Change, Command};
 use crate::icons;
 use crate::look::{Look, Ramp, font};
@@ -39,7 +40,9 @@ fn appearance(window: &Window, look: &Look) -> El {
     let choices = choices.map(|(choice, picture, name)| {
         parts::icon_segment(look, picture, name, choice == window.data.appearance)
             .key(name)
-            .on_press(move |window: &mut Window, tx: &mut Tx| window.set_appearance(choice, tx))
+            .on_press(move |window: &mut Window| {
+                window.ask(Request::Appearance(choice));
+            })
     });
     let choices = parts::segmented(look, "Appearance").children(choices);
     line(
