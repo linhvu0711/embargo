@@ -132,6 +132,10 @@ fn ok(words: String) -> String {
     format!("{} {words}", paint(GREEN, "✔"))
 }
 
+pub fn opening() -> String {
+    paint(GREY, "Opening Embargo…")
+}
+
 pub fn failed(problem: &str) -> String {
     format!("{} {problem}", paint(RED, "✘"))
 }

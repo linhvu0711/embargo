@@ -74,6 +74,6 @@ fn fits(width: usize, columns: Option<usize>) -> bool {
 }
 
 /// How many columns it takes on screen. Colour codes take none.
-fn width(text: &str) -> usize {
+pub fn width(text: &str) -> usize {
     strip_str(text).to_string().width()
 }
