@@ -5,11 +5,12 @@
 #   --command    a second program to put in, for Terminal, called as the app is
 #                in lower case. The app's own program is then called <name>App:
 #                a Mac's disk takes Embargo and embargo for one name.
-#   --resources  every file after it goes into the app's Resources folder
+#   --resources  every file after it goes into the app's Resources folder;
+#                <name>.icns is the app's icon
 # EMBARGO_SIGN=local signs for this Mac only, also when a certificate is there.
 set -euo pipefail
 
-usage() { sed -n '3,8p' "$0" >&2; exit 64; }
+usage() { sed -n '3,9p' "$0" >&2; exit 64; }
 
 [ $# -ge 4 ] || usage
 for value in "$1" "$2" "$3" "$4"; do
@@ -53,6 +54,7 @@ cat > "$new/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>$program</string>
+  <key>CFBundleIconFile</key><string>$name</string>
   <key>CFBundleIdentifier</key><string>$id</string>
   <key>CFBundleName</key><string>$name</string>
   <key>CFBundlePackageType</key><string>APPL</string>

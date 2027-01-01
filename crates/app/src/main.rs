@@ -17,6 +17,9 @@ const QUIT: &str = "quit";
 /// Starts Embargo with no window, as the `embargo` command does.
 const NO_WINDOW: &str = "--no-window";
 
+/// 22 points at twice the pixels. macOS colors it to suit the menu bar.
+const MENU_BAR_ICON: &[u8] = include_bytes!("../assets/menu-bar.png");
+
 /// Twice the widest icon on a screen with two pixels a point.
 const ICON_SIDE: u32 = 128;
 
@@ -64,8 +67,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Event::PageShown { .. } => {}
     })?;
     let _engine = Engine::start(&folder, System, move |held| blocker.block(held))?;
+    let icon = TrayIcon::from_png(MENU_BAR_ICON)?.template(true);
     // Only `Quit` until #6 brings the full menu.
-    let menu = TraySpec::new("embargo", "Embargo", icon())
+    let menu = TraySpec::new("embargo", "Embargo", icon)
         .tooltip("Embargo")
         .menu(vec![TrayItem::action(QUIT, "Quit Embargo")]);
     let _tray = Tray::new(menu, move |event| match event {
@@ -96,22 +100,4 @@ fn read_icons() {
     if let Err(error) = started {
         eprintln!("The apps show no icons: {error}");
     }
-}
-
-/// A circle with a bar, 22 points at twice the pixels. macOS colors a
-/// template image to suit the menu bar. Drawn here until #4 brings the icon.
-fn icon() -> TrayIcon {
-    const SIZE: u32 = 44;
-    let middle = (SIZE as f32 - 1.0) / 2.0;
-    let mut pixels = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let (dx, dy) = (x as f32 - middle, y as f32 - middle);
-            let ring = 2.5 - (dx.hypot(dy) - 15.0).abs();
-            let bar = (2.5 - dy.abs()).min(9.0 - dx.abs());
-            let alpha = ring.max(bar).clamp(0.0, 1.0) * 255.0;
-            pixels.extend([0, 0, 0, alpha.round() as u8]);
-        }
-    }
-    TrayIcon::rgba(SIZE, SIZE, pixels).template(true)
 }
