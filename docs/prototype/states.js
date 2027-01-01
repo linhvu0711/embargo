@@ -6,6 +6,13 @@ addEventListener('load', () => {
   const [name, theme] = location.hash.slice(1).split('/')
   const set = (id, value) => StatePanel.set(id, value)
   const states = {
+    lists() {
+      set('page', 'lists')
+    },
+    'lists-empty'() {
+      set('data', 'empty')
+      set('page', 'lists')
+    },
     settings() {
       set('page', 'settings')
     },

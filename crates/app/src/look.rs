@@ -119,9 +119,8 @@ impl Look {
         if self.dark {
             el.box_shadow(cast(1.0, 2.0, Color::srgb(0x000000).alpha(0.3)))
         } else {
-            let shade = Color::srgb(0x11161f);
-            el.box_shadow(cast(1.0, 2.0, shade.alpha(0.06)))
-                .box_shadow(cast(6.0, 18.0, shade.alpha(0.045)))
+            el.box_shadow(cast(1.0, 2.0, shade(0.06)))
+                .box_shadow(cast(6.0, 18.0, shade(0.045)))
         }
     }
 
@@ -135,6 +134,11 @@ impl Look {
                 .box_shadow(cast(18.0, 50.0, Color::srgb(0x0e1624).alpha(0.3)))
         }
     }
+}
+
+/// The dark blue of shadows.
+pub fn shade(alpha: f32) -> Color {
+    Color::srgb(0x11161f).alpha(alpha)
 }
 
 /// A shadow straight down.

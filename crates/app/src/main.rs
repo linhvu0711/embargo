@@ -3,29 +3,32 @@
 mod block_screen;
 
 use std::sync::OnceLock;
+use std::thread;
 
 use block_screen::BlockScreen;
 use embargo_app::appearance::Saved;
+use embargo_app::sample;
 use embargo_app::window::{self, Window};
 use embargo_engine::Engine;
-use embargo_mac::{BROWSERS, Blocker, Event, System};
-use rune::{App, AppHandle, Chrome, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
+use embargo_mac::{BROWSERS, Blocker, Event, System, app_icon};
+use rune::{App, AppHandle, Chrome, Pixels, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
 const QUIT: &str = "quit";
 /// Starts Embargo with no window, as the `embargo` command does.
 const NO_WINDOW: &str = "--no-window";
-/// Embargo's own folder, in the home folder.
-const FOLDER: &str = "Library/Application Support/Embargo";
+
+/// Twice the widest icon on a screen with two pixels a point.
+const ICON_SIDE: u32 = 128;
 
 /// `on_reopen` takes a plain function, which holds no handle of its own.
 static WINDOW: OnceLock<AppHandle<Window>> = OnceLock::new();
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let quiet = std::env::args().any(|argument| argument == NO_WINDOW);
-    let home = std::env::home_dir().ok_or("This person has no home folder.")?;
-    let saved = Saved::new(home.join(FOLDER));
+    let folder = embargo_engine::folder().ok_or("Embargo can't find the person's home folder.")?;
+    let saved = Saved::new(folder.clone());
     let scheme = saved.read().scheme();
-    let mut app = App::new_with(window::spec(), || Window::with_saved(saved))
+    let mut app = App::new_with(window::spec(), || Window::new(sample::data(), Some(saved)))
         // Rune reads the arguments too, and `--no-window` is not one of its own.
         .args([])
         .chrome(Chrome {
@@ -38,6 +41,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .accessory()
         .keep_running()
         .release_gpu_when_closed()
+        .on_ready({
+            let mut started = false;
+            move |_| {
+                if !std::mem::replace(&mut started, true) {
+                    read_icons();
+                }
+            }
+        })
         .on_reopen(|_, _, _| {
             WINDOW.get().map(AppHandle::open);
             true
@@ -50,7 +61,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Event::Uncover => screen.uncover(),
         Event::PageShown { .. } => {}
     })?;
-    let folder = embargo_engine::folder().ok_or("Embargo can't find the person's home folder.")?;
     let _engine = Engine::start(&folder, System, move |held| blocker.block(held))?;
     // Only `Quit` until #6 brings the full menu.
     let menu = TraySpec::new("embargo", "Embargo", icon())
@@ -63,6 +73,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     app.run();
     Ok(())
+}
+
+/// Waits for the first window, so a start with no window reads none.
+fn read_icons() {
+    let Some(window) = WINDOW.get() else { return };
+    let started = thread::Builder::new().name("app-icons".into()).spawn(|| {
+        let icons: Vec<_> = sample::data()
+            .apps
+            .iter()
+            .map(|app| app_icon(&app.id, ICON_SIDE))
+            .map(|icon| icon.map(|icon| Pixels::from_rgba(icon.side, icon.side, icon.rgba)))
+            .collect();
+        window.update(|window, _| {
+            for (app, icon) in window.data.apps.iter_mut().zip(icons) {
+                app.icon = icon;
+            }
+        });
+    });
+    if let Err(error) = started {
+        eprintln!("The apps show no icons: {error}");
+    }
 }
 
 /// A circle with a bar, 22 points at twice the pixels. macOS colors a

@@ -1,10 +1,11 @@
 //! Embargo's window: the side bar and the open page.
 
-use rune::{AppSpec, Color, Current, Cx, El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{AppSpec, Current, Cx, El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
 
 use crate::appearance::{Appearance, Saved};
 use crate::look::{self, Look};
-use crate::{icons, parts, settings};
+use crate::model::{Data, ListId};
+use crate::{icons, lists, parts, settings};
 
 /// Wix Madefor Display. Its licence goes into the app beside it.
 static FONTS: &[&[u8]] = &[include_bytes!("../assets/WixMadeforDisplay.ttf")];
@@ -43,16 +44,21 @@ impl Page {
 #[derive(Default)]
 pub struct Window {
     pub page: Page,
+    pub data: Data,
     pub(crate) appearance: Appearance,
+    /// The list card under the pointer.
+    pub(crate) pointed_list: Option<ListId>,
     saved: Option<Saved>,
 }
 
 impl Window {
-    /// Keeps the appearance between two runs.
-    pub fn with_saved(saved: Saved) -> Self {
+    /// With `saved`, the appearance stays the same between two runs.
+    pub fn new(data: Data, saved: Option<Saved>) -> Self {
+        let appearance = saved.as_ref().map(Saved::read).unwrap_or_default();
         Self {
-            appearance: saved.read(),
-            saved: Some(saved),
+            data,
+            appearance,
+            saved,
             ..Self::default()
         }
     }
@@ -73,7 +79,7 @@ pub fn spec() -> AppSpec<Window> {
         min_size: Some((840.0, 560.0)),
         fonts: FONTS,
         families: ("Wix Madefor Display", "ui-monospace"),
-        ..AppSpec::new("Embargo", (920.0, 760.0), Window::default, view)
+        ..AppSpec::without_init("Embargo", (920.0, 760.0), view)
     }
 }
 
@@ -94,21 +100,38 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
                 .window_drag(),
         )
         .child(side(window, look))
+        .child(match window.page {
+            Page::Blocks => page("Blocks", None, el()),
+            Page::Lists => lists::page(window, look),
+            Page::Settings => settings::page(window, look),
+        })
+}
+
+/// The title of a page, the button beside it, and what scrolls below.
+pub(crate) fn page(name: &str, action: Option<El>, body: El) -> El {
+    let head = row()
+        .h(66.0)
+        .pt(18.0)
+        .pb(14.0)
+        .px(24.0)
+        .gap(8.0)
+        .items_center()
         .child(
-            col().grow(1.0).child(head(window.page)).child(
-                col()
-                    .key(window.page.name())
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .px(24.0)
-                    .pb(26.0)
-                    .scroll(ScrollSpec::default())
-                    .child(match window.page {
-                        Page::Blocks | Page::Lists => el(),
-                        Page::Settings => settings::page(window, look),
-                    }),
-            ),
+            text(name)
+                .role("heading")
+                .font(look::title(24.0, 700.0, 30.0))
+                .grow(1.0),
         )
+        .children(action);
+    let body = col()
+        .key(format!("{name}-page"))
+        .grow(1.0)
+        .min_h(0.0)
+        .px(24.0)
+        .pb(26.0)
+        .scroll(ScrollSpec::default())
+        .child(body);
+    col().grow(1.0).min_w(0.0).child(head).child(body)
 }
 
 /// macOS draws the three window buttons in the space at the top.
@@ -148,21 +171,5 @@ fn nav(look: &Look, page: Page, open: bool) -> El {
     line.current(Current::Page)
         .fill(look.nav)
         .box_shadow(look::edge(0.5, look.edge))
-        .box_shadow(look::cast(1.0, 3.0, Color::srgb(0x11161f).alpha(0.08)))
-}
-
-fn head(page: Page) -> El {
-    row()
-        .h(66.0)
-        .pt(18.0)
-        .pb(14.0)
-        .px(24.0)
-        .gap(8.0)
-        .items_center()
-        .child(
-            text(page.name())
-                .role("heading")
-                .font(look::title(24.0, 700.0, 30.0))
-                .grow(1.0),
-        )
+        .box_shadow(look::cast(1.0, 3.0, look::shade(0.08)))
 }

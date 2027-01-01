@@ -4,7 +4,7 @@ use rune::{El, Tx, col, row, text};
 
 use crate::appearance::Appearance;
 use crate::look::{Look, Ramp, font};
-use crate::window::Window;
+use crate::window::{self, Window};
 use crate::{icons, parts};
 
 pub fn page(window: &Window, look: &Look) -> El {
@@ -23,7 +23,7 @@ pub fn page(window: &Window, look: &Look) -> El {
             .key(name)
             .on_press(move |window: &mut Window, tx: &mut Tx| window.set_appearance(choice, tx))
     });
-    parts::card(look).child(
+    let card = parts::card(look).child(
         row()
             .min_h(60.0)
             .px(16.0)
@@ -38,5 +38,6 @@ pub fn page(window: &Window, look: &Look) -> El {
                     .child(text(words).font(font(12.0, 400.0, 17.0)).color(look.text2)),
             )
             .child(parts::segmented(look, "Appearance").children(choices)),
-    )
+    );
+    window::page("Settings", None, card)
 }

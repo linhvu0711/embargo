@@ -44,3 +44,8 @@ pub static MOON: Icon = icon!(
     "moon",
     r#"<path fill="currentColor" stroke="none" d="M20.300 14.300A8.800 8.800 0 0 1 9.700 3.700a8.800 8.800 0 1 0 10.600 10.600z"/>"#
 );
+pub static PLUS: Icon = icon!("plus", r#"<path d="M12 5v14M5 12h14" stroke-width="2.4"/>"#);
+pub static CALENDAR: Icon = icon!(
+    "cal",
+    r#"<rect x="4" y="5.5" width="16" height="14.5" rx="4"/><path d="M4 10.500h16M8.5 3.500v3.500M15.5 3.500v3.5"/>"#
+);
