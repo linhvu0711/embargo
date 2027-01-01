@@ -11,13 +11,14 @@ cd "$(dirname "$0")/.."
 # GitHub's Macs read up to twice what a real Mac reads.
 idle_cpu=1
 [ -z "${GITHUB_ACTIONS:-}" ] || idle_cpu=2
-# Loose until ten runs on GitHub's Macs set them.
-LIMITS="Start-up|900|ms
-Hiding an app|900|ms
-Window|900|ms
+# 1.5 times the highest of 10 runs on GitHub's Macs, rounded up to the next
+# 50 ms, 5 MB or 0.5%. The idle CPU has a goal of its own.
+LIMITS="Start-up|750|ms
+Hiding an app|550|ms
+Window|300|ms
 Idle CPU|$idle_cpu|%
 Idle memory|30|MB
-Busy CPU|3|%"
+Busy CPU|2|%"
 
 TRIES=5
 # Of the idle and the busy measurement, which take half a minute each.
