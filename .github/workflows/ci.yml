@@ -59,26 +59,19 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings
 
   mac:
-    name: Checks (${{ matrix.system }})
+    # GitHub often has no macOS 27 Mac free. The browser check covers macOS 27
+    # when it is started by hand.
+    name: Checks (macOS 26)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # GitHub often has no macOS 27 Mac free, so no pull request waits for
-        # one. Main runs there, and saves the files the browser check reads.
-        include: >-
-          ${{ fromJSON(github.event_name == 'pull_request'
-          && '[{"system": "macOS 26", "runner": "macos-26"}]'
-          || '[{"system": "macOS 26", "runner": "macos-26"}, {"system": "macOS 27", "runner": "xcode-27"}]') }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The browser check and the app build read these files too.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ${{ matrix.runner }}
+          shared-key: macos-26
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # In release, so the app and the tests share one set of libraries.
       - run: cargo test --release --workspace --locked
