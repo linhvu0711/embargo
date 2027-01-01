@@ -374,7 +374,8 @@ impl BlockForm {
         let (Some(start), Some(end)) = self.times() else {
             return Err("Type a time like 09:30.".into());
         };
-        let hours = Hours::new(start, end).map_err(|same| same.to_string())?;
+        let hours = Hours::new(start, end);
+        let hours = hours.map_err(|_| "Start and end are the same time.")?;
         let held = data.holder(self.id).and(data.scheduled(self.id));
         match held.map(|block| (block.start, block.end)) {
             Some((start, end)) if !hours.cover(Hours { start, end }) => Err(format!(
