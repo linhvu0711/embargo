@@ -1,6 +1,6 @@
 //! The words each answer is printed in.
 
-use embargo_core::{List, Refusal, Reply, Running, Scheduled, Status};
+use embargo_core::{Damaged, List, Refusal, Reply, Running, Scheduled, Status};
 
 pub fn text(reply: &Reply) -> String {
     match reply {
@@ -43,10 +43,22 @@ fn status(status: &Status) -> String {
         format!("Next: {} starts {at}{}.", next.name, next.starts)
     });
     lines(
-        empty
-            .into_iter()
+        (status.damaged.as_ref().map(damaged).into_iter())
+            .chain(empty)
             .chain(status.running.iter().map(running))
             .chain(next),
+    )
+}
+
+fn damaged(damaged: &Damaged) -> String {
+    let went_on = if damaged.had_copy {
+        "went on with the last good copy"
+    } else {
+        "started empty"
+    };
+    format!(
+        "Embargo couldn't read its saved file, so it {went_on}. The old file is {}.",
+        damaged.kept_as
     )
 }
 

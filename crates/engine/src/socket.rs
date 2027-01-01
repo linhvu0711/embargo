@@ -12,7 +12,7 @@ use std::time::Duration;
 use embargo_core::{Refusal, Reply, Request};
 use serde::{Deserialize, Serialize};
 
-use crate::{Keeper, now, since_1970};
+use crate::{Keeper, since_1970};
 
 const NAME: &str = "embargo.sock";
 const SIZE: u64 = 64 * 1024;
@@ -107,12 +107,7 @@ impl Drop for Server {
 fn answer(keeper: &Keeper, stream: &UnixStream) -> io::Result<()> {
     limit_waits(stream, REQUEST_TIME)?;
     let message: Message<Request> = read_line(stream.take(SIZE))?;
-    let answer = keeper.change(|state, mac| {
-        if since_1970() > message.until {
-            return Ok(None);
-        }
-        state.answer(message.request, now(), mac).map(Some)
-    });
+    let answer = keeper.answer(message.request, message.until);
     match answer.transpose() {
         Some(answer) => write_line(stream, &answer),
         None => Ok(()),

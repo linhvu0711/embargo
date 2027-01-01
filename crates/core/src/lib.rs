@@ -19,7 +19,7 @@ pub use app::{Step, next_step};
 pub use block::{BlockId, Length, Level, Running};
 pub use browser::{Answer, Watch, Why};
 pub use list::{App, Held, List, ListId};
-pub use request::{Next, Refusal, Reply, Request, Status};
+pub use request::{Damaged, Next, Refusal, Reply, Request, Status};
 pub use scheduled::Scheduled;
 pub use site::Site;
 pub use state::State;

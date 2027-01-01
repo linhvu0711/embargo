@@ -14,7 +14,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fmt};
 
-use embargo_core::{Held, Mac, Refusal, State, Timestamp};
+use embargo_core::{Damaged, Held, Mac, Refusal, Reply, Request, State, Timestamp};
 
 pub use socket::ask;
 
@@ -117,9 +117,16 @@ impl Drop for Ticker {
     }
 }
 
+struct Kept {
+    state: State,
+    /// Whether the file holds this state.
+    saved: bool,
+}
+
 /// Holds the state, and the one way to change it.
 struct Keeper {
-    state: Mutex<State>,
+    kept: Mutex<Kept>,
+    damaged: Option<Damaged>,
     file: SavedFile,
     mac: Box<dyn Mac + Send + Sync>,
     on_held: Box<dyn Fn(Held) + Send + Sync>,
@@ -132,11 +139,16 @@ impl Keeper {
         on_held: impl Fn(Held) + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let file = SavedFile::new(folder);
-        let mut state = file.read()?;
+        let (mut state, damaged) = file.read(now())?;
         state.tick(now(), &mac);
         on_held(state.held());
         Ok(Self {
-            state: Mutex::new(state),
+            // The first tick saves what the start changed.
+            kept: Mutex::new(Kept {
+                state,
+                saved: false,
+            }),
+            damaged,
             file,
             mac: Box::new(mac),
             on_held: Box::new(on_held),
@@ -144,33 +156,43 @@ impl Keeper {
     }
 
     fn tick(&self, at: Timestamp) {
-        // A change that isn't saved is made again at the next tick.
-        let _ = self.change(|state, mac| {
-            state.tick(at, mac);
-            Ok(())
-        });
+        let mut kept = self.kept.lock().unwrap();
+        let mut next = kept.state.clone();
+        next.tick(at, &*self.mac);
+        // Time goes on also when the disk is full. The next tick saves it.
+        let saved = (kept.saved && next == kept.state) || self.file.save(&next).is_ok();
+        self.keep(&mut kept, next, saved);
     }
 
-    /// Requests and ticks both change the state here. Each waits for the one
-    /// before it to be saved, so none is lost.
-    fn change<T>(
-        &self,
-        edit: impl FnOnce(&mut State, &dyn Mac) -> Result<T, Refusal>,
-    ) -> Result<T, Refusal> {
-        let mut state = self.state.lock().unwrap();
-        let mut next = state.clone();
-        let result = edit(&mut next, &*self.mac)?;
-        if next != *state {
-            self.file.save(&next).map_err(|_| Refusal::NotSaved)?;
-            let held = next.held();
-            let changed = held != state.held();
-            *state = next;
-            // Still under the lock, so the last call holds what is true.
-            if changed {
-                (self.on_held)(held);
-            }
+    /// `None` when the request waited until after that time, since 1970.
+    ///
+    /// Each request waits for the one before it to be saved, so none is lost.
+    fn answer(&self, request: Request, until: Duration) -> Result<Option<Reply>, Refusal> {
+        let mut kept = self.kept.lock().unwrap();
+        if since_1970() > until {
+            return Ok(None);
         }
-        Ok(result)
+        let mut next = kept.state.clone();
+        let mut reply = next.answer(request, now(), &*self.mac)?;
+        if next != kept.state {
+            self.file.save(&next).map_err(|_| Refusal::NotSaved)?;
+            self.keep(&mut kept, next, true);
+        }
+        if let Reply::Status(status) = &mut reply {
+            status.damaged = self.damaged.clone();
+        }
+        Ok(Some(reply))
+    }
+
+    /// Called under the lock, so the last call of `on_held` holds what is
+    /// true.
+    fn keep(&self, kept: &mut Kept, next: State, saved: bool) {
+        let held = next.held();
+        let changed = held != kept.state.held();
+        *kept = Kept { state: next, saved };
+        if changed {
+            (self.on_held)(held);
+        }
     }
 }
 
@@ -189,11 +211,11 @@ mod tests {
     use std::sync::Barrier;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use embargo_core::{App, Reply, Request};
+    use embargo_core::App;
 
     use super::*;
 
-    struct NoApps;
+    pub(crate) struct NoApps;
 
     impl Mac for NoApps {
         fn find_app(&self, _: &str) -> Option<App> {
@@ -206,10 +228,10 @@ mod tests {
     }
 
     /// An empty folder, gone at the end of the test.
-    struct TempFolder(PathBuf);
+    pub(crate) struct TempFolder(pub(crate) PathBuf);
 
     impl TempFolder {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             static COUNT: AtomicU32 = AtomicU32::new(0);
             let name = format!(
                 "embargo-{}-{}",
@@ -238,7 +260,7 @@ mod tests {
             .unwrap()
     }
 
-    fn new_list(name: String) -> Request {
+    pub(crate) fn new_list(name: String) -> Request {
         Request::NewList {
             name,
             apps: vec![],
@@ -301,6 +323,37 @@ mod tests {
             panic!("the answer holds the status");
         };
         assert_eq!(status.running, []);
+    }
+
+    #[test]
+    fn ends_a_block_also_when_it_cant_save() {
+        // Given
+        let folder = TempFolder::new();
+        let mode = |mode| fs::set_permissions(&folder.0, Permissions::from_mode(mode)).unwrap();
+        let keeper = Keeper::open(&folder.0, NoApps, |_| {}).unwrap();
+        let start = Request::Start {
+            list: "blocked".into(),
+            length: "5m".into(),
+            level: "easy".into(),
+        };
+        for request in [new_list("blocked".into()), start] {
+            keeper.answer(request, Duration::MAX).unwrap();
+        }
+        let end = Timestamp(now().0 + 5 * 60);
+        let held = || keeper.kept.lock().unwrap().state.held();
+        // When
+        mode(0o500);
+        keeper.tick(end);
+        let refused = keeper.answer(new_list("Video".into()), Duration::MAX);
+        mode(0o700);
+        // Then
+        assert_eq!(refused, Err(Refusal::NotSaved));
+        assert_eq!(held(), Held::default());
+        // When
+        keeper.tick(end);
+        // Then
+        let (saved, _) = keeper.file.read(end).unwrap();
+        assert_eq!(saved, keeper.kept.lock().unwrap().state);
     }
 
     #[test]

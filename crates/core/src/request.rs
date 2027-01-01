@@ -107,6 +107,18 @@ pub enum Reply {
 pub struct Status {
     pub running: Vec<Running>,
     pub next: Option<Next>,
+    /// Filled in by the engine, which reads the file.
+    pub damaged: Option<Damaged>,
+}
+
+/// The saved file couldn't be read when Embargo started.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Damaged {
+    /// The name that the file has now.
+    pub kept_as: String,
+    /// Whether Embargo went on with the last good copy. If not, it started
+    /// empty.
+    pub had_copy: bool,
 }
 
 /// The scheduled block that starts next.

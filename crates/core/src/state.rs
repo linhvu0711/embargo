@@ -229,6 +229,7 @@ impl State {
                     .map(|block| self.setup.show(block, now, mac))
                     .collect(),
                 next: self.next(now, mac),
+                damaged: None,
             })),
             Request::Start {
                 list,
