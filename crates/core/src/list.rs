@@ -59,6 +59,15 @@ pub struct List {
     pub sites: Vec<Site>,
 }
 
+impl List {
+    pub(crate) fn held(&self) -> Held {
+        Held {
+            sites: self.sites.iter().map(|site| site.as_str().into()).collect(),
+            apps: self.apps.iter().map(|app| app.id.clone()).collect(),
+        }
+    }
+}
+
 /// The apps and sites that are blocked right now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Held {

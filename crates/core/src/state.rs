@@ -1,6 +1,6 @@
 //! All that Embargo knows, and the one place where it changes.
 
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
@@ -10,8 +10,8 @@ use crate::list::{never_blocked, same};
 use crate::scheduled::ScheduledBlock;
 use crate::time::day_of;
 use crate::{
-    App, BlockId, Days, Held, Hours, Length, Level, List, ListId, Mac, Next, Refusal, Reply,
-    Request, Running, Scheduled, ScheduledId, Site, Status, Timestamp, View, When,
+    App, Appearance, BlockId, Days, Held, Hours, Length, Level, List, ListId, Mac, Next, Press,
+    Refusal, Reply, Request, Running, Scheduled, ScheduledId, Site, Status, Timestamp, View, When,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -44,6 +44,7 @@ struct Here {
     stopped: Vec<Stopped>,
     /// When the emergency pass was last used.
     pass_used: Option<Timestamp>,
+    appearance: Appearance,
 }
 
 /// How long after the emergency pass the next one comes, in seconds.
@@ -73,11 +74,10 @@ impl State {
     }
 
     /// The emergency pass: ends every Locked block. It is no `Request`, so the
-    /// command can't send it. #6 brings its button.
+    /// command can't send it.
     pub fn use_pass(&mut self, now: Timestamp, mac: &dyn Mac) -> Result<(), Refusal> {
         self.tick(now, mac);
-        let again = self.here.pass_used.map(|used| used.after(PASS_AGAIN));
-        if let Some(again) = again.filter(|again| now < *again) {
+        if let Some(again) = self.next_pass(now) {
             return Err(Refusal::PassUsed {
                 again: When::new(again, now, mac),
             });
@@ -94,6 +94,12 @@ impl State {
         }
         self.here.pass_used = Some(now);
         Ok(())
+    }
+
+    /// When the next pass comes, once this one is used.
+    fn next_pass(&self, now: Timestamp) -> Option<Timestamp> {
+        let again = self.here.pass_used.map(|used| used.after(PASS_AGAIN));
+        again.filter(|again| now < *again)
     }
 
     /// Does what time alone brings. Called often, and it catches up after
@@ -130,13 +136,12 @@ impl State {
     pub fn held(&self) -> Held {
         let mut held = Held::default();
         for block in &self.here.blocks {
-            if block.break_ends.is_some() {
+            if block.rest.is_some() {
                 continue;
             }
-            let list = self.setup.list_of(block);
-            held.apps.extend(list.apps.iter().map(|app| app.id.clone()));
-            held.sites
-                .extend(list.sites.iter().map(|site| site.as_str().into()));
+            let list = self.setup.list_of(block).held();
+            held.apps.extend(list.apps);
+            held.sites.extend(list.sites);
         }
         drop_repeats(&mut held.apps, String::eq);
         drop_repeats(&mut held.sites, String::eq);
@@ -144,15 +149,19 @@ impl State {
     }
 
     pub fn view(&self, now: Timestamp, mac: &dyn Mac) -> View {
+        let when = |at| When::new(at, now, mac);
         View {
-            now: When::new(now, now, mac),
+            now: when(now),
             today: day_of(now, mac),
             lists: self.setup.lists.clone(),
             scheduled: self.show_all_scheduled(now, mac),
             running: self.show_running(now, mac),
             next: self
                 .next(now, mac)
-                .map(|(next, starts)| (next.id, When::new(starts, now, mac))),
+                .map(|(next, starts)| (next.id, when(starts))),
+            next_pass: self.next_pass(now).map(when),
+            quit_after: self.strict(|_| true).map(|block| when(block.ends)),
+            appearance: self.here.appearance,
         }
     }
 
@@ -286,33 +295,27 @@ impl State {
                 Ok(Reply::Started(shown))
             }
             Request::Break { minutes, block } => {
-                let length = BreakLength::new(minutes)?;
                 let place = self.place_of(block.as_deref())?;
-                if let Some(wait) = self.wait_for(Wish::Break, place, now, mac)? {
-                    return Ok(wait);
-                }
-                let ends = self.here.blocks[place].take_break(length, now);
-                Ok(Reply::OnBreak {
-                    name: self.name_at(place),
-                    until: When::new(ends, now, mac),
-                })
+                self.press(Press::Break(minutes), place, now, mac)
             }
             Request::EndBreak { block } => {
                 let place = self.place_of(block.as_deref())?;
-                let name = self.name_at(place);
-                match self.here.blocks[place].break_ends.take() {
-                    Some(_) => Ok(Reply::BreakEnded(name)),
-                    None => Err(Refusal::NoBreak(name)),
-                }
+                self.press(Press::EndBreak, place, now, mac)
             }
             Request::Stop { block } => {
                 let place = self.place_of(block.as_deref())?;
-                if let Some(wait) = self.wait_for(Wish::Stop, place, now, mac)? {
-                    return Ok(wait);
-                }
-                let name = self.name_at(place);
-                self.end_early(place);
-                Ok(Reply::Stopped(name))
+                self.press(Press::Stop, place, now, mac)
+            }
+            Request::Press { block, press } => {
+                let mut blocks = self.here.blocks.iter();
+                let place = blocks
+                    .position(|one| one.id == block)
+                    .ok_or_else(|| Refusal::NoSuchBlock(block.to_string()))?;
+                self.press(press, place, now, mac)
+            }
+            Request::Appearance(appearance) => {
+                self.here.appearance = appearance;
+                Ok(Reply::Done)
             }
             Request::ScheduledBlocks => {
                 Ok(Reply::ScheduledBlocks(self.show_all_scheduled(now, mac)))
@@ -537,6 +540,45 @@ impl State {
             .min_by_key(|(_, starts)| *starts)
     }
 
+    /// The one way for the command and the screens to act on a block.
+    fn press(
+        &mut self,
+        press: Press,
+        place: usize,
+        now: Timestamp,
+        mac: &dyn Mac,
+    ) -> Result<Reply, Refusal> {
+        let name = self.name_at(place);
+        match press {
+            Press::Break(minutes) => {
+                let length = BreakLength::new(minutes)?;
+                if let Some(wait) = self.wait_for(Wish::Break(length), place, now, mac)? {
+                    return Ok(wait);
+                }
+                let ends = self.here.blocks[place].take_break(length, now);
+                Ok(Reply::OnBreak {
+                    name,
+                    until: When::new(ends, now, mac),
+                })
+            }
+            Press::EndBreak => match self.here.blocks[place].rest.take() {
+                Some(_) => Ok(Reply::BreakEnded(name)),
+                None => Err(Refusal::NoBreak(name)),
+            },
+            Press::Stop => {
+                if let Some(wait) = self.wait_for(Wish::Stop, place, now, mac)? {
+                    return Ok(wait);
+                }
+                self.end_early(place);
+                Ok(Reply::Stopped(name))
+            }
+            Press::KeepGoing => {
+                self.here.blocks[place].keep_going();
+                Ok(Reply::Done)
+            }
+        }
+    }
+
     /// The reply when the person has to wait first.
     fn wait_for(
         &mut self,
@@ -554,7 +596,7 @@ impl State {
                 until: When::new(block.ends, now, mac),
             });
         }
-        Ok(match block.ask_for(wish, level, now) {
+        Ok(match block.ask_for(wish, level, now, mac) {
             Answer::Now => None,
             Answer::Wait { seconds } => Some(Reply::Wait { name, seconds }),
         })
@@ -644,6 +686,7 @@ impl Setup {
     }
 
     fn show(&self, block: &Block, now: Timestamp, mac: &dyn Mac) -> Running {
+        let when = |at| When::new(at, now, mac);
         Running {
             id: block.id,
             name: self.name_of(block).into(),
@@ -653,10 +696,13 @@ impl Setup {
                 Source::Scheduled(id) => Some(id),
             },
             level: self.level_of(block),
-            started: When::new(block.started, now, mac),
+            started: when(block.started),
             seconds_left: block.ends.0 - now.0,
-            until: When::new(block.ends, now, mac),
-            break_until: block.break_ends.map(|ends| When::new(ends, now, mac)),
+            until: when(block.ends),
+            break_from: block.rest.map(|rest| when(rest.from)),
+            break_until: block.rest.map(|rest| when(rest.until)),
+            wait: block.wait(),
+            stage: block.stage(now, mac),
         }
     }
 
@@ -1021,13 +1067,14 @@ mod tests {
             Break,
             EndBreak,
             Stop,
+            KeepGoing,
         }
         use Ask::*;
         const DONE: i64 = 0;
         /// The level, then when each request comes, what it is, how long the
         /// answer says to wait, and whether everything is open after it.
         type Run = (&'static str, &'static [(i64, Ask, i64, bool)]);
-        let runs: [Run; 5] = [
+        let runs: [Run; 7] = [
             (
                 "hard",
                 &[
@@ -1061,6 +1108,26 @@ mod tests {
             ),
             ("hard", &[(0, Break, 30, false), (149, Break, DONE, true)]),
             ("hard", &[(0, Break, 30, false), (150, Break, 30, false)]),
+            (
+                "hard",
+                &[
+                    (0, Break, 30, false),
+                    (20, KeepGoing, DONE, false),
+                    (40, Break, 30, false),
+                ],
+            ),
+            (
+                "hard",
+                &[
+                    (0, Break, 30, false),
+                    (30, Break, DONE, true),
+                    (40, Stop, 60, true),
+                    (50, KeepGoing, DONE, true),
+                    (110, Stop, 60, true),
+                    (329, KeepGoing, DONE, true),
+                    (330, KeepGoing, DONE, false),
+                ],
+            ),
             ("easy", &[(0, Break, DONE, true), (0, Stop, DONE, true)]),
         ];
         for (level, asks) in runs {
@@ -1077,6 +1144,10 @@ mod tests {
                     Break => take_break(5, "Social"),
                     EndBreak => Request::EndBreak { block: None },
                     Stop => Request::Stop { block: None },
+                    KeepGoing => Request::Press {
+                        block: BlockId(2),
+                        press: Press::KeepGoing,
+                    },
                 };
                 // When
                 // Saved and read again, as when the app restarts.
@@ -1093,6 +1164,37 @@ mod tests {
                 let is_open = state.held() == Held::default();
                 assert_eq!((waited, is_open), (*wait, *open), "{ask:?} at {seconds} s");
             }
+        }
+    }
+
+    #[test]
+    fn presses_only_the_block_a_screen_names() {
+        let stop = Request::Press {
+            block: BlockId(2),
+            press: Press::Stop,
+        };
+        let table = [
+            (at(0, 10, 0).after(-1), Ok(Reply::Stopped("Social".into()))),
+            (at(0, 10, 0), Err(Refusal::NoSuchBlock("2".into()))),
+        ];
+        for (pressed, expected) in table {
+            // Given
+            let mut state = State::default();
+            for request in [
+                new_list("Social", &["Slack"], &[]),
+                start("Social", "1h", "easy"),
+                new_list("2", &["Slack"], &[]),
+                start("2", "3h", "easy"),
+            ] {
+                state.answer(request, at(0, 9, 0), &TestMac).unwrap();
+            }
+            // When
+            let answer = state.answer(stop.clone(), pressed, &TestMac);
+            // Then
+            assert_eq!(answer, expected);
+            let left = status(&mut state, pressed).running;
+            let names: Vec<_> = left.iter().map(|block| block.name.as_str()).collect();
+            assert_eq!(names, ["2"]);
         }
     }
 
