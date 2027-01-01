@@ -14,6 +14,7 @@ mod scheduled;
 mod site;
 mod state;
 mod time;
+mod update;
 
 pub use app::{Step, next_step};
 pub use block::{BlockId, Length, Level, Running};
@@ -24,6 +25,7 @@ pub use scheduled::{Scheduled, ScheduledId};
 pub use site::Site;
 pub use state::{Now, State};
 pub use time::{Day, Days, Hours, TimeOfDay, Timestamp, When};
+pub use update::{Failed, Update};
 
 /// What the rules ask the Mac they run on.
 pub trait Mac {

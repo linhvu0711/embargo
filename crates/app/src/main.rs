@@ -13,8 +13,8 @@ use embargo_app::window::{self, Window};
 use embargo_core::{Refusal, Reply, Request, View};
 use embargo_engine::{Engine, Handle};
 use embargo_mac::{
-    BROWSERS, Blocker, Event, System, app_icon, come_to_front, command_link, installed_apps,
-    is_in_front,
+    BROWSERS, Blocker, Event, System, Updates, app_icon, come_to_front, command_link,
+    installed_apps, is_in_front, start_is_quiet,
 };
 use rune::{App, AppHandle, Chrome, Pixels, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
@@ -32,7 +32,7 @@ const ICON_SIDE: u32 = 128;
 static WINDOW: OnceLock<AppHandle<Window>> = OnceLock::new();
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let quiet = std::env::args().any(|argument| argument == NO_WINDOW);
+    let quiet = start_is_quiet() || std::env::args().any(|argument| argument == NO_WINDOW);
     let folder = embargo_engine::folder().ok_or("Embargo can't find the person's home folder.")?;
     let saved = Saved::new(folder.clone());
     let scheme = saved.read().scheme();
@@ -75,7 +75,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Event::Uncover => screen.uncover(),
         Event::PageShown { .. } => {}
     })?;
-    let engine = Engine::start(&folder, System, move |now| blocker.block(now.held))?;
+    let updates = Updates::start(|_| {});
+    let engine = Engine::start(&folder, System, move |now| {
+        blocker.block(now.held);
+        if let Some(updates) = updates {
+            updates.blocks_run_until(now.until);
+        }
+    })?;
     let rules = InProcess(engine.handle());
     let app = app.init(move || {
         let mut window = Window::open(rules, saved);
