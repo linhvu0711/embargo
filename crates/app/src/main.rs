@@ -10,7 +10,7 @@ use embargo_app::appearance::Saved;
 use embargo_app::sample;
 use embargo_app::window::{self, Window};
 use embargo_engine::Engine;
-use embargo_mac::{BROWSERS, Blocker, Event, System, app_icon, come_to_front};
+use embargo_mac::{BROWSERS, Blocker, Event, System, app_icon, come_to_front, is_in_front};
 use rune::{App, AppHandle, Chrome, Pixels, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
 const QUIT: &str = "quit";
@@ -56,7 +56,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .on_reopen(|_, _, _| {
-            show_window();
+            // The `embargo` command opens the app again when it still starts,
+            // and leaves it behind the other apps.
+            if is_in_front() {
+                show_window();
+            }
             true
         });
 
