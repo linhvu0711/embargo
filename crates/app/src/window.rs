@@ -306,7 +306,12 @@ fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
 }
 
 pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
-    let look = &Look::new(window.appearance.is_dark(cx.system_dark()));
+    let mut look = Look::new(window.appearance.is_dark(cx.system_dark()));
+    if cx.system_reduced_transparency() {
+        // With "Reduce transparency" on, Rune leaves out the blur behind a menu.
+        look.glass = look.glass.alpha(1.0);
+    }
+    let look = &look;
     cx.foreground(look.text);
     cx.web_focus();
     cx.focus_ring(3.0, 2.0, look.focus.alpha(0.6));
