@@ -147,6 +147,9 @@ impl State {
                 remove_sites,
             } => {
                 let mut list = self.setup.list(&list)?.clone();
+                if !(remove_apps.is_empty() && remove_sites.is_empty()) {
+                    self.refuse_looser_list(list.id, now, mac)?;
+                }
                 // Looked up on the list itself, so an app that left the Mac
                 // can still go.
                 for text in &remove_apps {
@@ -173,6 +176,7 @@ impl State {
             }
             Request::DeleteList { list } => {
                 let List { id, name, .. } = self.setup.list(&list)?.clone();
+                self.refuse_looser_list(id, now, mac)?;
                 let users = self.setup.scheduled.iter();
                 let by: Vec<String> = users
                     .filter(|scheduled| scheduled.list == id)
@@ -314,6 +318,7 @@ impl State {
             }
             Request::DeleteScheduled { block } => {
                 let ScheduledBlock { id, name, .. } = self.setup.scheduled(&block)?.clone();
+                self.refuse_looser(|block| block.is_from(id), now, mac)?;
                 self.setup.scheduled.retain(|one| one.id != id);
                 self.here.blocks.retain(|block| !block.is_from(id));
                 self.here.stopped.retain(|one| one.id != id);
@@ -359,6 +364,36 @@ impl State {
         self.setup.name_of(&self.here.blocks[place]).into()
     }
 
+    /// The one of these that runs on Hard or Locked, and the last to end
+    /// when there are more.
+    fn strict(&self, is: impl Fn(&Block) -> bool) -> Option<&Block> {
+        self.here
+            .blocks
+            .iter()
+            .filter(|block| is(block) && self.setup.level_of(block) > Level::Easy)
+            .max_by_key(|block| block.ends)
+    }
+
+    fn refuse_looser(
+        &self,
+        is: impl Fn(&Block) -> bool,
+        now: Timestamp,
+        mac: &dyn Mac,
+    ) -> Result<(), Refusal> {
+        match self.strict(is) {
+            None => Ok(()),
+            Some(block) => Err(Refusal::OnlyStricter {
+                name: self.setup.name_of(block).into(),
+                level: self.setup.level_of(block),
+                until: When::new(block.ends, now, mac),
+            }),
+        }
+    }
+
+    fn refuse_looser_list(&self, id: ListId, now: Timestamp, mac: &dyn Mac) -> Result<(), Refusal> {
+        self.refuse_looser(|block| self.setup.list_of(block).id == id, now, mac)
+    }
+
     fn end_early(&mut self, place: usize) {
         let block = self.here.blocks.remove(place);
         if let Source::Scheduled(id) = block.of {
@@ -386,12 +421,23 @@ impl State {
                 .map(|other| &other.name),
         )?;
         let shown = self.setup.show_scheduled(&scheduled);
+        let mut olds = self.setup.scheduled.iter();
+        if olds.any(|old| old.id == id && scheduled.is_looser_than(old)) {
+            self.refuse_looser(|block| block.is_from(id), now, mac)?;
+        }
+        // The hours alone could end it early, when the clock was set back.
+        let at_least = self
+            .strict(|block| block.is_from(id))
+            .map(|block| block.ends);
         // A block that runs, or that was stopped, goes on to the new end.
-        match scheduled.ends(now, mac) {
+        match scheduled.ends(now, mac).max(at_least) {
             Some(ends) => {
                 for block in &mut self.here.blocks {
                     if block.is_from(id) {
                         block.ends = ends;
+                        if scheduled.level == Level::Locked {
+                            block.lock();
+                        }
                     }
                 }
                 for stopped in &mut self.here.stopped {
@@ -697,6 +743,35 @@ mod tests {
         }
     }
 
+    /// Changes `Work`. Each field is named as in the command.
+    fn change_work(fields: &[(&str, &str)]) -> Request {
+        let field = |name| {
+            let (_, value) = fields.iter().find(|(field, _)| *field == name)?;
+            Some((*value).into())
+        };
+        Request::ChangeScheduled {
+            block: "Work".into(),
+            name: field("name"),
+            list: field("list"),
+            days: field("days"),
+            start: field("start"),
+            end: field("end"),
+            level: field("level"),
+        }
+    }
+
+    fn change_social(add_sites: &[&str], remove_sites: &[&str]) -> Request {
+        let texts = |sites: &[&str]| sites.iter().map(|site| (*site).into()).collect();
+        Request::ChangeList {
+            list: "Social".into(),
+            name: None,
+            add_apps: vec![],
+            add_sites: texts(add_sites),
+            remove_apps: vec![],
+            remove_sites: texts(remove_sites),
+        }
+    }
+
     fn switch(block: &str, on: bool) -> Request {
         Request::SwitchScheduled {
             block: block.into(),
@@ -755,17 +830,7 @@ mod tests {
                 cant_block("System Settings"),
             ),
             (new_list("Work", &["Embargo"], &[]), cant_block("Embargo")),
-            (
-                Request::ChangeList {
-                    list: "Social".into(),
-                    name: None,
-                    add_apps: vec![],
-                    add_sites: vec![],
-                    remove_apps: vec![],
-                    remove_sites: vec!["youtube.com".into()],
-                },
-                Refusal::NoItems,
-            ),
+            (change_social(&[], &["youtube.com"]), Refusal::NoItems),
             (start("Social", "4m", "easy"), Refusal::BadLength),
             (start("Social", "1441m", "easy"), Refusal::BadLength),
             (take_break(4, "Social"), Refusal::BadBreak),
@@ -940,15 +1005,6 @@ mod tests {
             (night, at(6, 7, 0), None),
             (short, at(6, 1, 29), Some(at(6, 1, 30))),
         ];
-        let change = |days: Option<&str>, start: Option<&str>| Request::ChangeScheduled {
-            block: "Work".into(),
-            name: None,
-            list: None,
-            days: days.map(Into::into),
-            start: start.map(Into::into),
-            end: None,
-            level: None,
-        };
         for ((days, start, end), now, ends) in table {
             let made = |days, start| new_scheduled("Work", Some(days), start, end, "easy");
             let ways = [
@@ -958,8 +1014,8 @@ mod tests {
                     switch("Work", false),
                     switch("Work", true),
                 ],
-                vec![made("wed", start), change(Some(days), None)],
-                vec![made(days, "08:00"), change(None, Some(start))],
+                vec![made("wed", start), change_work(&[("days", days)])],
+                vec![made(days, "08:00"), change_work(&[("start", start)])],
             ];
             for way in ways {
                 let mut state = State::default();
@@ -978,6 +1034,111 @@ mod tests {
                 assert_eq!((off.running, off.next), (vec![], None), "{now:?}");
             }
         }
+    }
+
+    #[test]
+    fn gets_only_stricter_while_hard_runs() {
+        // Given
+        let monday = at(0, 10, 0);
+        let work_on = |level: &str| {
+            let mut state = State::default();
+            for request in [
+                new_list("Social", &["Slack"], &["youtube.com"]),
+                new_list("Video", &[], &["vimeo.com"]),
+                start("Social", "24h", "easy"),
+                new_scheduled("Work", Some("mon"), "09:00", "17:00", level),
+            ] {
+                state.answer(request, monday, &TestMac).unwrap();
+            }
+            state
+        };
+        let delete_list = Request::DeleteList {
+            list: "Social".into(),
+        };
+        let delete_work = Request::DeleteScheduled {
+            block: "Work".into(),
+        };
+        let looser = [
+            change_social(&[], &["youtube.com"]),
+            delete_list.clone(),
+            change_work(&[("start", "09:30")]),
+            change_work(&[("end", "16:59")]),
+            change_work(&[("days", "tue")]),
+            change_work(&[("level", "easy")]),
+            change_work(&[("list", "Video")]),
+            switch("Work", false),
+            delete_work,
+        ];
+        let stricter = [
+            change_social(&["x.com"], &[]),
+            change_work(&[("name", "Focus")]),
+            change_work(&[("end", "18:00")]),
+            change_work(&[("end", "08:00")]),
+            change_work(&[("days", "mon,tue")]),
+            change_work(&[("level", "locked")]),
+        ];
+        let refused = Refusal::OnlyStricter {
+            name: "Work".into(),
+            level: Level::Hard,
+            until: When::new(at(0, 17, 0), monday, &TestMac),
+        };
+        let in_use = Refusal::ListInUse {
+            list: "Social".into(),
+            by: vec!["Work".into()],
+        };
+        let rows = (looser.iter().map(|request| (request, true)))
+            .chain(stricter.iter().map(|request| (request, false)));
+        for (request, is_looser) in rows {
+            for (level, refusal) in [
+                ("hard", is_looser.then_some(&refused)),
+                ("easy", (*request == delete_list).then_some(&in_use)),
+            ] {
+                // When
+                let answer = work_on(level).answer(request.clone(), monday, &TestMac);
+                // Then
+                assert_eq!(answer.err().as_ref(), refusal, "{request:?} on {level}");
+            }
+        }
+    }
+
+    #[test]
+    fn lets_nobody_out_of_a_block_by_changing_it() {
+        // Given
+        let mut state = State::default();
+        for (seconds, request) in [
+            (0, new_list("Social", &["Slack"], &[])),
+            (
+                0,
+                new_scheduled("Work", Some("mon"), "09:00", "17:00", "hard"),
+            ),
+            (0, take_break(5, "Work")),
+            (30, take_break(5, "Work")),
+            (31, Request::Stop { block: None }),
+        ] {
+            state
+                .answer(request, at(0, 10, 0).after(seconds), &TestMac)
+                .unwrap();
+        }
+        // When
+        let lock = change_work(&[("level", "locked")]);
+        state.answer(lock, at(0, 10, 1), &TestMac).unwrap();
+        // Then
+        assert_ne!(state.held(), Held::default());
+        for request in [take_break(5, "Work"), Request::Stop { block: None }] {
+            let refused = Refusal::Locked {
+                name: "Work".into(),
+                until: When::new(at(0, 17, 0), at(0, 10, 2), &TestMac),
+            };
+            let answer = state.answer(request, at(0, 10, 2), &TestMac);
+            assert_eq!(answer, Err(refused));
+        }
+        // When
+        // The clock was set back to before its hours.
+        let rename = change_work(&[("name", "Focus")]);
+        state.answer(rename, at(0, 8, 0), &TestMac).unwrap();
+        // Then
+        let running = status(&mut state, at(0, 8, 0)).running;
+        assert_eq!(running[0].until.at, at(0, 17, 0));
     }
 
     #[test]

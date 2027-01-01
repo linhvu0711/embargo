@@ -9,7 +9,7 @@ use core::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BlockId, List, Running, Scheduled, When};
+use crate::{BlockId, Level, List, Running, Scheduled, When};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Request {
@@ -153,6 +153,12 @@ pub enum Refusal {
         name: String,
         until: When,
     },
+    /// The change would make a running Hard or Locked block weaker.
+    OnlyStricter {
+        name: String,
+        level: Level,
+        until: When,
+    },
     /// The change couldn't be written to the disk.
     NotSaved,
 }
@@ -225,6 +231,11 @@ impl fmt::Display for Refusal {
                 f,
                 "{name} is Locked until {until}. Only the emergency pass ends it, \
                  and that is only in the Embargo app."
+            ),
+            Self::OnlyStricter { name, level, until } => write!(
+                f,
+                "{name} runs on {level} until {until}. \
+                 Until then it and its list can only get stricter."
             ),
             Self::NotSaved => f.write_str("Embargo couldn't save, so nothing changed."),
         }

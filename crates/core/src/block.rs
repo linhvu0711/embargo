@@ -176,6 +176,12 @@ impl Block {
         }
     }
 
+    /// Locked has no breaks and no early stop, so none goes on or waits.
+    pub(crate) fn lock(&mut self) {
+        self.ask = None;
+        self.break_ends = None;
+    }
+
     /// 30 seconds, twice as long after each break, and 8 minutes at most.
     fn wait(&self) -> i64 {
         30 << self.breaks.min(4)

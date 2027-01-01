@@ -91,6 +91,12 @@ const DAYS: [Day; 7] = [
 #[serde(try_from = "Vec<Day>")]
 pub struct Days(Vec<Day>);
 
+impl Days {
+    pub(crate) fn cover(&self, others: &Self) -> bool {
+        others.0.iter().all(|day| self.0.contains(day))
+    }
+}
+
 impl TryFrom<Vec<Day>> for Days {
     type Error = Refusal;
 
@@ -188,9 +194,18 @@ impl Hours {
             .find(|start| *start > now)
     }
 
+    pub(crate) fn cover(self, other: Self) -> bool {
+        let end = |hours: Self| (hours.nights(), hours.end);
+        self.start <= other.start && end(self) >= end(other)
+    }
+
     fn end_on(self, start: Date, mac: &dyn Mac) -> Timestamp {
-        let nights = i64::from(self.end <= self.start);
-        moment(start.plus(nights), self.end, mac)
+        moment(start.plus(self.nights()), self.end, mac)
+    }
+
+    /// How many nights lie between its start and its end.
+    fn nights(self) -> i64 {
+        i64::from(self.end <= self.start)
     }
 }
 
