@@ -70,18 +70,22 @@ jobs:
           brew update --quiet
           export HOMEBREW_NO_AUTO_UPDATE=1
           printf '%s\n' ${{ matrix.mac.casks }} | xargs -n 1 -P 4 brew install --quiet --cask
-      # Without saved build files: to fetch them takes as long as this build.
-      - name: Build the check
-        id: build
+      # The checks on main save these files for macOS 26. On macOS 27 the check
+      # is built from nothing.
+      - name: Get the saved build files
+        id: saved
         background: true
-        run: cargo build --release --locked --workspace --bin check_browsers
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ matrix.mac.runner }}
+          save-if: false
       - name: Allow Embargo to see the browsers' pages
         run: >-
           bash scripts/allow-browsers.sh com.apple.Safari com.google.Chrome com.microsoft.edgemac
           com.brave.Browser com.vivaldi.Vivaldi com.operasoftware.Opera net.imput.helium
       - name: Start each browser the Mac has once
         run: bash scripts/first-start.sh ${{ matrix.mac.has-apps }}
-      - wait: [build]
+      - wait: [saved]
       - name: Check the browsers the Mac has
         run: bash scripts/check-browsers.sh --times ${{ matrix.mac.has }}
       - wait: [install]
