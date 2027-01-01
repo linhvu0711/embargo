@@ -3,8 +3,8 @@
 mod block_screen;
 
 use block_screen::BlockScreen;
-use embargo_core::Blocklist;
-use embargo_mac::{BROWSERS, Blocker, Event};
+use embargo_engine::Engine;
+use embargo_mac::{BROWSERS, Blocker, Event, System};
 use rune::{App, AppSpec, Cx, El, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, el};
 
 const QUIT: &str = "quit";
@@ -25,6 +25,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let screen = BlockScreen::add_to(&mut app);
     let handle = app.handle();
+    let blocker = Blocker::start(BROWSERS, move |event| match event {
+        Event::Cover(cover) => screen.cover(cover),
+        Event::Uncover => screen.uncover(),
+        Event::PageShown { .. } => {}
+    })?;
+    let folder = embargo_engine::folder().ok_or("Embargo can't find the person's home folder.")?;
+    let _engine = Engine::start(&folder, System, move |held| blocker.block(held))?;
     // Only `Quit` until #6 brings the full menu.
     let menu = TraySpec::new("embargo", "Embargo", icon())
         .tooltip("Embargo")
@@ -33,11 +40,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if matches!(event, TrayEvent::Menu(id) if id == QUIT) {
             handle.quit();
         }
-    })?;
-    let _blocker = Blocker::start(Blocklist::fixed(), BROWSERS, move |event| match event {
-        Event::Cover(cover) => screen.cover(cover),
-        Event::Uncover => screen.uncover(),
-        Event::PageShown { .. } => {}
     })?;
     app.run();
     Ok(())

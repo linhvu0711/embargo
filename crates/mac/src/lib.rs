@@ -4,15 +4,17 @@ pub mod apple_events;
 mod apps;
 mod block_page;
 mod browsers;
+mod system;
 mod windows;
 
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use embargo_core::{Blocklist, Why};
+use embargo_core::{Held, Why};
 
 pub use browsers::{BROWSERS, Browser, Tabs};
+pub use system::System;
 
 use block_page::BlockPage;
 
@@ -69,22 +71,31 @@ impl Rect {
     }
 }
 
+/// What is blocked now. Every round reads it again.
+type Shared = Arc<Mutex<Arc<Held>>>;
+
 /// Blocks for as long as the process runs.
 pub struct Blocker {
-    _private: (),
+    held: Shared,
 }
 
 impl Blocker {
-    /// `on_event` is called from the blocker's own threads.
+    /// Blocks nothing yet. `on_event` is called from the blocker's own
+    /// threads.
     pub fn start(
-        list: Blocklist,
         browsers: &'static [Browser],
         on_event: impl Fn(Event) + Send + Sync + 'static,
     ) -> io::Result<Blocker> {
         let on_event: apps::OnEvent = Arc::new(on_event);
         let on_page = on_event.clone();
         let page = BlockPage::start(move |address, at| on_page(Event::PageShown { address, at }))?;
-        apps::watch(list, browsers, page, on_event)?;
-        Ok(Blocker { _private: () })
+        let held = Shared::default();
+        apps::watch(held.clone(), browsers, page, on_event)?;
+        Ok(Blocker { held })
+    }
+
+    /// Blocks this from now on, and nothing else.
+    pub fn block(&self, held: Held) {
+        *self.held.lock().unwrap() = Arc::new(held);
     }
 }

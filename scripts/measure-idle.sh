@@ -11,10 +11,21 @@ limit="${1-1}"
 [[ $# -le 1 && "$limit" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { sed -n '3,4p' scripts/measure-idle.sh >&2; exit 64; }
 
 bash scripts/build-app.sh
-pkill -x Embargo || true
-bash scripts/wait-for.sh 10 "the Embargo that was running to quit" bash -c '! pgrep -x Embargo > /dev/null'
-open target/Embargo.app
-trap 'pkill -x Embargo || true' EXIT
+pkill -x EmbargoApp || true
+bash scripts/wait-for.sh 10 "the Embargo that was running to quit" bash -c '! pgrep -x EmbargoApp > /dev/null'
+
+# A home folder of its own, so the person's lists and blocks are never touched.
+# Under /tmp, since the path of a socket holds 104 bytes at most.
+home="$(mktemp -d /tmp/embargo.XXXXXX)"
+finish() {
+  pkill -x EmbargoApp || true
+  rm -rf "$home"
+}
+trap finish EXIT
+open --env "HOME=$home" target/Embargo.app
+embargo() { HOME="$home" target/Embargo.app/Contents/MacOS/embargo "$@" > /dev/null; }
+embargo list new Idle --app Calculator --site youtube.com
+embargo start Idle 1h easy
 
 # The block screen has been up once, as it has on most days.
 open -a Calculator
@@ -24,7 +35,7 @@ bash scripts/wait-for.sh 10 "the block screen to close" bash -c 'bash scripts/ha
 open -a Safari https://example.com/
 bash scripts/wait-for.sh 60 "a window of Safari" bash scripts/has-window.sh Safari
 
-pid="$(pgrep -x Embargo)"
+pid="$(pgrep -x EmbargoApp)"
 # ps gives hours, minutes and seconds with colons between.
 cpu_seconds() { ps -o time= -p "$pid" | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; print s }'; }
 before="$(cpu_seconds)"

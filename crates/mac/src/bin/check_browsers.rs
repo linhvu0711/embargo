@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
 use block2::RcBlock;
-use embargo_core::{Blocklist, Why};
+use embargo_core::{Held, Why};
 use embargo_mac::apple_events::{Code, Descriptor, Failure, Permission, Target, WINDOW};
 use embargo_mac::{BROWSERS, Blocker, Browser, Event, Place, Tabs};
 use objc2::MainThreadMarker;
@@ -241,20 +241,21 @@ fn check(row: &'static [Browser], folder: &Path, times: bool) -> Vec<String> {
     lines
 }
 
-fn list() -> Blocklist {
-    Blocklist {
+fn list() -> Held {
+    Held {
         apps: Vec::new(),
-        ..Blocklist::fixed()
+        sites: vec!["youtube.com".into()],
     }
 }
 
 fn start(row: &'static [Browser]) -> Receiver<Event> {
     let (sender, events) = mpsc::channel();
     // It ends with this process.
-    Blocker::start(list(), row, move |event| {
+    let blocker = Blocker::start(row, move |event| {
         let _ = sender.send(event);
     })
     .expect("the page server starts");
+    blocker.block(list());
     events
 }
 

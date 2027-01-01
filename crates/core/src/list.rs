@@ -1,23 +1,71 @@
-//! What is on the blocklist, and whether an app or a page is on it.
+//! The lists a person makes, and what is blocked right now.
 
-use alloc::{string::String, vec, vec::Vec};
+use alloc::{string::String, vec::Vec};
 
-/// The apps and sites that are blocked.
-#[derive(Clone, Debug)]
-pub struct Blocklist {
+use serde::{Deserialize, Serialize};
+
+use crate::Site;
+use crate::site::host;
+
+/// Stays the same when the list gets another name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListId(pub(crate) u64);
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct App {
+    /// The bundle ID.
+    pub id: String,
+    /// The name the person knows it by.
+    pub name: String,
+}
+
+impl App {
+    /// Whether a person means this app by what they typed.
+    pub(crate) fn is(&self, text: &str) -> bool {
+        is_app(text, &self.id, &self.name)
+    }
+}
+
+fn is_app(text: &str, id: &str, name: &str) -> bool {
+    id.eq_ignore_ascii_case(text) || same(name, text)
+}
+
+/// Names that differ only in case are the same name.
+pub(crate) fn same(one: &str, other: &str) -> bool {
+    one.to_lowercase() == other.to_lowercase()
+}
+
+/// The apps nobody can block: bundle ID and name.
+const NEVER: [(&str, &str); 3] = [
+    ("com.apple.finder", "Finder"),
+    ("com.apple.systempreferences", "System Settings"),
+    ("io.github.linhvu0711.embargo", "Embargo"),
+];
+
+/// The name of the app that can't be blocked, when the text means one.
+pub(crate) fn never_blocked(text: &str) -> Option<&'static str> {
+    let (_, name) = NEVER.iter().find(|(id, name)| is_app(text, id, name))?;
+    Some(name)
+}
+
+/// A named set of apps and sites.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct List {
+    pub id: ListId,
+    pub name: String,
+    pub apps: Vec<App>,
+    pub sites: Vec<Site>,
+}
+
+/// The apps and sites that are blocked right now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Held {
     pub sites: Vec<String>,
+    /// Bundle IDs.
     pub apps: Vec<String>,
 }
 
-impl Blocklist {
-    /// Stands in for the person's own lists until #3 brings them.
-    pub fn fixed() -> Self {
-        Self {
-            sites: vec!["youtube.com".into()],
-            apps: vec!["com.apple.calculator".into()],
-        }
-    }
-
+impl Held {
     pub fn blocks_app(&self, bundle_id: &str) -> bool {
         self.apps.iter().any(|app| app == bundle_id)
     }
@@ -36,24 +84,16 @@ impl Blocklist {
     }
 }
 
-/// The host in lower case. A browser reads `\` as `/`, and shows the source
-/// of a page under an address with `view-source:` in front.
-fn host(address: &str) -> Option<String> {
-    let (_, rest) = address.split_once("://")?;
-    let end = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
-    let host = rest[..end].rsplit('@').next()?;
-    let host = host.split(':').next()?;
-    Some(host.trim_end_matches('.').to_ascii_lowercase())
-}
-
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use super::*;
 
     #[test]
     fn blocks_the_site_and_its_subdomains_only() {
         // Given
-        let list = Blocklist {
+        let list = Held {
             sites: vec!["youtube.com".into()],
             apps: vec![],
         };

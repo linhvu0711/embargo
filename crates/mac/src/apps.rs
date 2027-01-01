@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use embargo_core::{Blocklist, Step, Why, next_step};
+use embargo_core::{Step, Why, next_step};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
 use objc2_foundation::{NSArray, NSString};
@@ -14,7 +14,7 @@ use objc2_foundation::{NSArray, NSString};
 use crate::block_page::BlockPage;
 use crate::browsers::{Browser, Hold, Watched};
 use crate::windows::{self, Windows};
-use crate::{Cover, Event, Place, Rect};
+use crate::{Cover, Event, Place, Rect, Shared};
 
 const ROUND: Duration = Duration::from_millis(150);
 
@@ -54,13 +54,13 @@ impl Pick {
 }
 
 pub(crate) fn watch(
-    list: Blocklist,
+    held: Shared,
     browsers: &'static [Browser],
     page: BlockPage,
     on_event: OnEvent,
 ) -> io::Result<()> {
     let mut watcher = Watcher {
-        list: Arc::new(list),
+        held,
         browsers,
         page,
         on_event,
@@ -80,7 +80,7 @@ pub(crate) fn watch(
 }
 
 struct Watcher {
-    list: Arc<Blocklist>,
+    held: Shared,
     browsers: &'static [Browser],
     page: BlockPage,
     on_event: OnEvent,
@@ -93,16 +93,21 @@ struct Watcher {
 
 impl Watcher {
     fn round(&mut self) {
+        let held = self.held.lock().unwrap().clone();
         let mut running = Vec::new();
-        for id in &self.list.apps {
+        for id in &held.apps {
             running.extend(processes(id).into_iter().map(|app| (app, Some(Why::App))));
         }
         let mut watched = HashMap::new();
         for browser in self.browsers {
-            if self.list.blocks_app(browser.bundle_id) {
+            if held.blocks_app(browser.bundle_id) {
                 continue;
             }
             for app in processes(browser.bundle_id) {
+                if held.sites.is_empty() {
+                    self.bring_back(&app);
+                    continue;
+                }
                 let Some(tabs) = self.watch_tabs(browser, app.processIdentifier()) else {
                     continue;
                 };
@@ -147,7 +152,7 @@ impl Watcher {
     /// A thread that can't start now is tried again next round.
     fn watch_tabs(&self, browser: &'static Browser, pid: i32) -> Option<Arc<Watched>> {
         let known = self.watched.get(&pid).cloned();
-        known.or_else(|| Watched::start(browser, pid, self.list.clone(), self.page.clone()).ok())
+        known.or_else(|| Watched::start(browser, pid, self.held.clone(), self.page.clone()).ok())
     }
 
     /// Show a browser again that was hidden while macOS asked about it.
