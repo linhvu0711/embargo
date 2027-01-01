@@ -1,11 +1,45 @@
 // Puts the prototype in one fixed state, for scripts/pictures.sh.
 // The address says which, as #settings/light.
 'use strict'
-performance.now = () => 0 // the clock stands still
+let passed = 0
+performance.now = () => passed // the clock stands still
 addEventListener('load', () => {
   const [name, theme] = location.hash.slice(1).split('/')
   const set = (id, value) => StatePanel.set(id, value)
+  const block = (level, step = 'running') => {
+    set('block', level)
+    set('step', step)
+  }
+  // The panel has no wait for a stop, so press the button for it.
+  const askToStop = (step) => {
+    block('hard', step)
+    document.querySelector('[data-a=end]').click()
+  }
+  const waitIsOver = () => {
+    passed += 30000
+  }
   const states = {
+    easy: () => block('easy'),
+    hard: () => block('hard'),
+    locked: () => block('locked'),
+    'pass-used'() {
+      block('locked')
+      set('pass', 'used')
+    },
+    'wait-break': () => block('hard', 'waiting'),
+    'ready-break': () => block('hard', 'ready'),
+    'wait-stop': () => askToStop('running'),
+    'ready-stop'() {
+      askToStop('running')
+      waitIsOver()
+    },
+    'break-easy': () => block('easy', 'on a break'),
+    'break-hard': () => block('hard', 'on a break'),
+    'break-wait-stop': () => askToStop('on a break'),
+    'break-ready-stop'() {
+      askToStop('on a break')
+      waitIsOver()
+    },
     lists() {
       set('page', 'lists')
     },

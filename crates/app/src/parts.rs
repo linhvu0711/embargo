@@ -1,9 +1,9 @@
 //! The small parts every screen is made of. Each gives back an element, and
 //! the caller says what a press does.
 
-use rune::{Color, Cx, El, HelpLook, Icon, col, el, icon, row, text};
+use rune::{Color, Cx, Drag, El, HelpLook, Icon, Tx, col, el, icon, row, text};
 
-use crate::look::{self, Look, Ramp};
+use crate::look::{self, Look, Ramp, Tone};
 
 /// Seconds the pointer rests on an icon before its words show.
 const TIP_DELAY: f64 = 0.35;
@@ -123,6 +123,10 @@ pub enum Kind {
     Plain,
     /// The one most people want.
     Main,
+    /// On a block card, the one most people want.
+    White(Tone),
+    /// On a block card.
+    Clear,
 }
 
 pub fn button(look: &Look, kind: Kind, picture: Option<&'static Icon>, words: &str) -> El {
@@ -139,6 +143,15 @@ pub fn icon_button(look: &Look, kind: Kind, picture: &'static Icon, name: &str) 
     icon_tip(button, name)
         .w(34.0)
         .child(icon(picture, 16.0).color(color))
+}
+
+/// A button that does nothing now, and looks it.
+pub fn off_when(off: bool, button: El) -> El {
+    if off {
+        button.disabled(true).opacity(0.38)
+    } else {
+        button
+    }
 }
 
 /// A button with nothing in it yet, and the color of its words.
@@ -159,5 +172,112 @@ fn face(look: &Look, kind: Kind) -> (El, Color) {
             button.fill(look.ink).hover_fill(look.ink_hover),
             look.ink_text,
         ),
+        Kind::White(tone) => (
+            button
+                .fill(Color::WHITE)
+                .hover_fill(tone.pale)
+                .box_shadow(look::cast(2.0, 8.0, Color::BLACK.alpha(0.16))),
+            tone.deep,
+        ),
+        Kind::Clear => (
+            button
+                .fill(Color::WHITE.alpha(0.169))
+                .hover_fill(Color::WHITE.alpha(0.259)),
+            Color::WHITE,
+        ),
     }
+}
+
+/// The lengths of a break, in minutes.
+const SHORTEST: u8 = 5;
+const LONGEST: u8 = 30;
+const STEP: u8 = 5;
+/// The bar reaches past the middle of the handle at its two ends.
+const BEFORE: f32 = 26.0;
+const AFTER: f32 = 12.0;
+
+/// Picks the length of a break, on a block card.
+pub fn slider<S: 'static>(
+    tone: &Tone,
+    minutes: u8,
+    pick: impl Fn(&mut S, u8, &mut Tx) + Copy + 'static,
+) -> El {
+    let part = |minutes: u8| f32::from(minutes - SHORTEST) / f32::from(LONGEST - SHORTEST);
+    let white = Color::WHITE;
+    let end = |minutes: u8| {
+        text(minutes.to_string())
+            .font(look::font(12.0, 700.0, 20.0).features("tnum"))
+            .color(white.alpha(0.9))
+    };
+    // Everything on the bar stands in a part of it as wide as the handle moves.
+    let way = || el().pin(Some(BEFORE), Some(0.0), Some(AFTER), Some(0.0));
+    let at = |part: f32, top: f32, side: f32| {
+        el().pin(None, Some(top), None, None)
+            .left_frac(part)
+            .ml(-side / 2.0)
+            .size(side, side)
+            .radius(side / 2.0)
+    };
+    let dots = (SHORTEST..=LONGEST).step_by(STEP.into()).map(|dot| {
+        let color = if dot < minutes {
+            tone.ramp.0.alpha(0.55)
+        } else {
+            white.alpha(0.85)
+        };
+        at(part(dot), 13.0, 4.0).fill(color)
+    });
+    let handle = at(part(minutes), 3.0, 24.0)
+        .fill(white)
+        .hover_scale(1.1)
+        .box_shadow(look::cast(3.0, 8.0, Color::BLACK.alpha(0.35)))
+        .box_shadow(look::edge(4.5, white.alpha(0.35)))
+        .box_shadow(look::edge(3.5, tone.ramp.0));
+    let bar = || el().h(14.0).radius(7.0);
+    let track = el()
+        .key("length")
+        .role("slider")
+        .label("Break length")
+        .range_value(minutes.into(), SHORTEST.into(), LONGEST.into())
+        .range_step(STEP.into())
+        .a11y_value(format!("{minutes} minutes"))
+        .on_drag(move |state: &mut S, drag: &mut Drag, tx: &mut Tx| {
+            let part = (drag.x - BEFORE) / (drag.w - BEFORE - AFTER);
+            let steps = part.clamp(0.0, 1.0) * f32::from((LONGEST - SHORTEST) / STEP);
+            pick(state, SHORTEST + steps.round() as u8 * STEP, tx);
+        })
+        .on_step(move |state: &mut S, steps, tx: &mut Tx| {
+            let minutes = i32::from(minutes) + steps * i32::from(STEP);
+            pick(
+                state,
+                minutes.clamp(SHORTEST.into(), LONGEST.into()) as u8,
+                tx,
+            );
+        })
+        .grow(1.0)
+        .min_w(0.0)
+        .h(30.0)
+        .child(
+            bar()
+                .pin(Some(0.0), Some(8.0), Some(0.0), None)
+                .fill(white.alpha(0.259))
+                .border(1.0, white.alpha(0.18)),
+        )
+        .child(
+            way()
+                .child(
+                    bar()
+                        .pin(Some(-BEFORE), Some(8.0), None, None)
+                        .right_frac(1.0 - part(minutes))
+                        .fill(white),
+                )
+                .children(dots)
+                .child(handle),
+        );
+    row()
+        .gap(9.0)
+        .items_center()
+        .min_w(0.0)
+        .child(end(SHORTEST))
+        .child(track)
+        .child(end(LONGEST))
 }

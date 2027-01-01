@@ -1,12 +1,15 @@
 //! Embargo's screens, apart from macOS, so any computer can draw them.
 
 pub mod appearance;
+mod blocks;
+mod card;
 pub mod icons;
 mod lists;
 pub mod look;
 mod marks;
 pub mod model;
 pub mod parts;
+mod ring;
 pub mod sample;
 mod settings;
 pub mod time;

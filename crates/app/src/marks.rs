@@ -7,19 +7,36 @@ use crate::look::{cast, font};
 use crate::model::{App, Item};
 
 /// How wide a picture is with the clear space around it, without it, and how
-/// large its letter is.
+/// large its letter is. One that floats has a deep shadow.
 #[derive(Clone, Copy)]
 pub struct Size {
     outer: f32,
     inner: f32,
     letter: f32,
+    floats: bool,
 }
 
 pub const LARGE: Size = Size {
     outer: 46.0,
     inner: 38.0,
     letter: 18.0,
+    floats: false,
 };
+pub const MIDDLE: Size = Size {
+    outer: 34.0,
+    inner: 28.0,
+    letter: 14.0,
+    floats: false,
+};
+
+impl Size {
+    pub const fn floating(self) -> Self {
+        Self {
+            floats: true,
+            ..self
+        }
+    }
+}
 
 pub fn item_icon(item: &Item, apps: &[App], size: Size) -> El {
     let space = el().size(size.outer, size.outer).center();
@@ -28,7 +45,12 @@ pub fn item_icon(item: &Item, apps: &[App], size: Size) -> El {
             let app = apps.iter().find(|app| app.id == *id);
             // An app's own icon has the clear space in it.
             if let Some(pixels) = app.and_then(|app| app.icon.as_ref()) {
-                return space.pixels(pixels);
+                let icon = space.pixels(pixels);
+                return if size.floats {
+                    icon.drop_shadow(0.0, 6.0, 20.0, Color::BLACK.alpha(0.3))
+                } else {
+                    icon
+                };
             }
             space.child(letter(app.map_or(id, |app| &app.name), size))
         }
@@ -59,6 +81,11 @@ fn ground(size: Size, colors: &[(f32, u32)]) -> El {
         .radius(size.inner * 0.24)
         .border(0.5, Color::WHITE.alpha(0.19))
         .box_shadow(cast(1.0, 2.0, Color::BLACK.alpha(0.2)));
+    let square = if size.floats {
+        square.box_shadow(cast(6.0, 20.0, Color::BLACK.alpha(0.3)))
+    } else {
+        square
+    };
     match colors {
         [(_, color)] => square.fill(Color::srgb(*color)),
         _ => {

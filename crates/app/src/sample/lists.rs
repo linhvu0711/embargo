@@ -29,7 +29,7 @@ const APPS: [(&str, &str); 22] = [
     ("net.imput.helium", "Helium"),
 ];
 
-const SOCIAL: ListId = ListId(1);
+pub const SOCIAL: ListId = ListId(1);
 const NEWS: ListId = ListId(2);
 const EVENINGS: ListId = ListId(3);
 

@@ -194,6 +194,7 @@ pub fn digits(size: f32) -> TextStyle {
     TextStyle::new(size * DIGITS_SCALE, 700.0)
         .lh(size)
         .tracking(-0.03 * size)
+        .features("tnum")
 }
 
 /// The two ends of a gradient.

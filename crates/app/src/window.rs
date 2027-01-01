@@ -1,17 +1,23 @@
 //! Embargo's window: the side bar and the open page.
 
-use rune::{AppSpec, Current, Cx, El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{AppSpec, Current, Cx, El, Icon, ScrollSpec, Tx, WakeKey, col, el, icon, row, text};
 
 use crate::appearance::{Appearance, Saved};
 use crate::look::{self, Look};
-use crate::model::{Data, ListId};
-use crate::{icons, lists, parts, settings};
+use crate::model::{Act, BlockId, Data, ListId};
+use crate::sample;
+use crate::{blocks, icons, lists, parts, settings};
 
 /// Wix Madefor Display. Its licence goes into the app beside it.
 static FONTS: &[&[u8]] = &[include_bytes!("../assets/WixMadeforDisplay.ttf")];
 
 /// The top of the window moves it.
 const DRAG_HEIGHT: f32 = 52.0;
+const SIDE_WIDTH: f32 = 208.0;
+/// Beside what a page shows.
+const MARGIN: f32 = 24.0;
+/// The next second.
+const SECOND: WakeKey = WakeKey::new(1);
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Page {
@@ -63,6 +69,10 @@ impl Window {
         }
     }
 
+    pub(crate) fn act(&mut self, block: BlockId, act: Act) {
+        sample::running::act(&mut self.data, block, act);
+    }
+
     pub(crate) fn set_appearance(&mut self, choice: Appearance, tx: &mut Tx) {
         self.appearance = choice;
         tx.set_color_scheme(choice.scheme());
@@ -77,10 +87,20 @@ impl Window {
 pub fn spec() -> AppSpec<Window> {
     AppSpec {
         min_size: Some((840.0, 560.0)),
+        poll: Some(poll),
         fonts: FONTS,
         families: ("Wix Madefor Display", "ui-monospace"),
         ..AppSpec::without_init("Embargo", (920.0, 760.0), view)
     }
+}
+
+/// Draws each second, and only while someone can see it.
+fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
+    if !tx.window_visible() {
+        return false;
+    }
+    tx.wake_after_key(SECOND, sample::running::rest_of_second());
+    sample::running::tick(&mut window.data)
 }
 
 pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
@@ -88,6 +108,7 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
     cx.foreground(look.text);
     cx.focus_ring(3.0, 2.0, look.focus.alpha(0.6));
     parts::tips(look, cx);
+    let width = cx.window_width() - SIDE_WIDTH - 2.0 * MARGIN;
     row()
         .w_full()
         .h_full()
@@ -101,7 +122,7 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
         )
         .child(side(window, look))
         .child(match window.page {
-            Page::Blocks => page("Blocks", None, el()),
+            Page::Blocks => blocks::page(window, look, width),
             Page::Lists => lists::page(window, look),
             Page::Settings => settings::page(window, look),
         })
@@ -113,7 +134,7 @@ pub(crate) fn page(name: &str, action: Option<El>, body: El) -> El {
         .h(66.0)
         .pt(18.0)
         .pb(14.0)
-        .px(24.0)
+        .px(MARGIN)
         .gap(8.0)
         .items_center()
         .child(
@@ -127,7 +148,7 @@ pub(crate) fn page(name: &str, action: Option<El>, body: El) -> El {
         .key(format!("{name}-page"))
         .grow(1.0)
         .min_h(0.0)
-        .px(24.0)
+        .px(MARGIN)
         .pb(26.0)
         .scroll(ScrollSpec::default())
         .child(body);
@@ -137,13 +158,17 @@ pub(crate) fn page(name: &str, action: Option<El>, body: El) -> El {
 /// macOS draws the three window buttons in the space at the top.
 fn side(window: &Window, look: &Look) -> El {
     col()
-        .w(208.0)
+        .w(SIDE_WIDTH)
         .pt(51.0)
         .px(12.0)
         .gap(3.0)
         .fill(look.side)
         .border_sides([0.0, 1.0, 0.0, 0.0], look.edge)
-        .children(Page::ALL.map(|page| nav(look, page, page == window.page)))
+        .children(Page::ALL.map(|page| {
+            let dot = window.data.running.first().filter(|_| page == Page::Blocks);
+            nav(look, page, page == window.page)
+                .children(dot.map(|block| el().size(8.0, 8.0).radius(4.0).fill(block.tone().mark)))
+        }))
 }
 
 fn nav(look: &Look, page: Page, open: bool) -> El {
@@ -163,7 +188,8 @@ fn nav(look: &Look, page: Page, open: bool) -> El {
             text(page.name())
                 .font(look::font(14.0, if open { 600.0 } else { 500.0 }, 20.0))
                 .color(color)
-                .group_color(look.text),
+                .group_color(look.text)
+                .grow(1.0),
         );
     if !open {
         return line.hover_fill(look.hover);

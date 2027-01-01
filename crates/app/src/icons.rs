@@ -49,3 +49,24 @@ pub static CALENDAR: Icon = icon!(
     "cal",
     r#"<rect x="4" y="5.5" width="16" height="14.5" rx="4"/><path d="M4 10.500h16M8.5 3.500v3.500M15.5 3.500v3.5"/>"#
 );
+pub static EASY: Icon = icon!(
+    "easy",
+    r#"<rect fill="currentColor" stroke="none" x="4.5" y="10.5" width="15" height="10.5" rx="3.2"/><path d="M8 11V7.300a4 4 0 0 1 7.5-1.9" stroke-width="2.3"/>"#
+);
+pub static HARD: Icon = icon!(
+    "hard",
+    r#"<path d="M7 3.600h10M7 20.400h10" stroke-width="2.3"/><path fill="currentColor" stroke="none" d="M7.7 4.500v2.700c0 2.5 2.8 3.5 3.4 4.8-.6 1.3-3.4 2.3-3.4 4.800v2.700h8.600v-2.700c0-2.5-2.8-3.5-3.4-4.8.6-1.3 3.4-2.3 3.4-4.800V4.500z"/>"#
+);
+pub static LOCKED: Icon = icon!(
+    "locked",
+    r#"<rect fill="currentColor" stroke="none" x="4.5" y="10.5" width="15" height="10.5" rx="3.2"/><path d="M8 11V7.500a4 4 0 0 1 8 0V11" stroke-width="2.3"/>"#
+);
+pub static STOP: Icon = icon!(
+    "stop",
+    r#"<rect fill="currentColor" stroke="none" x="5.5" y="5.5" width="13" height="13" rx="3.5"/>"#
+);
+pub static CUP: Icon = icon!(
+    "cup",
+    r#"<path fill="currentColor" stroke="none" d="M4 8.500h12.500v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16.5 10.300h1a2.7 2.7 0 0 1 0 5.400h-1.200M8 3.200v2.300M12.3 3.200v2.3" stroke-width="2"/>"#
+);
+pub static BACK: Icon = icon!("back", r#"<path d="M14.5 6l-6 6 6 6"/>"#);

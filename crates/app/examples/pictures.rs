@@ -1,8 +1,11 @@
 //! Every screen in one fixed state each, for `scripts/pictures.sh`. The data
 //! is the prototype's, and stays when the app's sample data goes.
 
-use embargo_app::model::{App, Data, Item, Level, List, ListId, Scheduled, ScheduledId};
-use embargo_app::time::TimeOfDay;
+use embargo_app::model::{
+    App, Asked, BlockId, Data, Item, Level, List, ListId, Running, Scheduled, ScheduledId, Span,
+    Step,
+};
+use embargo_app::time::{Moment, TimeOfDay};
 use embargo_app::window::{self, Page, Window};
 use rune::AppSpec;
 
@@ -10,6 +13,28 @@ use rune::AppSpec;
 type Scene = (&'static str, fn(&mut Window));
 
 static SCENES: &[Scene] = &[
+    ("easy", |window| social(window, Level::Easy)),
+    ("hard", focus),
+    ("locked", |window| social(window, Level::Locked)),
+    ("pass-used", |window| {
+        social(window, Level::Locked);
+        window.data.pass = false;
+    }),
+    ("wait-break", |window| wait(focus, window, Asked::Break)),
+    ("ready-break", |window| ready(focus, window, Asked::Break)),
+    ("wait-stop", |window| wait(focus, window, Asked::Stop)),
+    ("ready-stop", |window| ready(focus, window, Asked::Stop)),
+    ("break-easy", |window| {
+        social(window, Level::Easy);
+        on_break(window);
+    }),
+    ("break-hard", focus_on_break),
+    ("break-wait-stop", |window| {
+        wait(focus_on_break, window, Asked::Stop);
+    }),
+    ("break-ready-stop", |window| {
+        ready(focus_on_break, window, Asked::Stop);
+    }),
     ("lists", |window| window.page = Page::Lists),
     ("lists-empty", |window| {
         window.data.lists.clear();
@@ -22,9 +47,84 @@ static SCENES: &[Scene] = &[
 fn main() {
     let spec = AppSpec {
         scenes: SCENES,
+        poll: None,
         ..window::spec()
     };
     spec.with_init(|| Window::new(data(), None)).run();
+}
+
+/// The block `Social`, at 12:20:14.
+fn social(window: &mut Window, level: Level) {
+    window.data.now = at(12, 20) + 14;
+    window.data.running = vec![running(1, "Social", 1, level, at(12, 0), at(14, 0))];
+}
+
+/// The block `Afternoon focus`, at 14:36:12.
+fn focus(window: &mut Window) {
+    window.data.now = at(14, 36) + 12;
+    window.data.running = vec![running(
+        2,
+        "Afternoon focus",
+        1,
+        Level::Hard,
+        at(13, 0),
+        at(17, 0),
+    )];
+}
+
+/// Three seconds into a break of five minutes.
+fn on_break(window: &mut Window) {
+    let now = window.data.now;
+    window.data.running[0].on_break = Some(Span {
+        from: now + -3,
+        until: now + (5 * 60 - 3),
+    });
+}
+
+fn focus_on_break(window: &mut Window) {
+    focus(window);
+    on_break(window);
+}
+
+fn wait(block: fn(&mut Window), window: &mut Window, asked: Asked) {
+    block(window);
+    let now = window.data.now;
+    let span = Span {
+        from: now,
+        until: now + 30,
+    };
+    window.data.running[0].step = Step::Waiting(asked, span);
+}
+
+fn ready(block: fn(&mut Window), window: &mut Window, asked: Asked) {
+    block(window);
+    let now = window.data.now;
+    let span = Span {
+        from: now,
+        until: now + 2 * 60,
+    };
+    window.data.running[0].step = Step::Ready(asked, span);
+}
+
+/// On Wednesday 30 December 2026.
+fn at(hour: u16, minute: u16) -> Moment {
+    Moment::new(20_817, TimeOfDay(hour * 60 + minute))
+}
+
+fn running(id: u32, name: &str, list: u32, level: Level, start: Moment, end: Moment) -> Running {
+    Running {
+        id: BlockId(id),
+        name: name.into(),
+        list: ListId(list),
+        scheduled: None,
+        level,
+        start,
+        end,
+        pick: 5,
+        wait: 30,
+        step: Step::Running,
+        on_break: None,
+    }
 }
 
 fn data() -> Data {
@@ -63,6 +163,10 @@ fn data() -> Data {
                 icon: None,
             })
             .into(),
+        now: at(12, 55) + 20,
+        running: Vec::new(),
+        pass: true,
+        next_pass: at(0, 0) + 7 * 24 * 60 * 60,
     }
 }
 
