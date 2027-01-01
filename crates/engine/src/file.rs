@@ -12,16 +12,33 @@ const VERSION: u32 = 1;
 const NAME: &str = "embargo.json";
 const BACKUP: &str = "embargo.backup.json";
 
+/// The version of Embargo that runs.
+const APP: &str = env!("CARGO_PKG_VERSION");
+
 /// Generic, so that it is written from a borrowed state.
 #[derive(Serialize, Deserialize)]
 struct Saved<S> {
+    /// The form of the file.
     version: u32,
+    /// The version of Embargo that wrote it.
+    app: String,
     #[serde(flatten)]
     state: S,
 }
 
+/// What a start finds.
+pub(crate) struct Opened {
+    pub state: State,
+    pub damaged: Option<Damaged>,
+    /// Another version of Embargo wrote the file.
+    pub was_updated: bool,
+}
+
 enum Found {
-    Good(State),
+    Good {
+        state: State,
+        was_updated: bool,
+    },
     Missing,
     /// It has this name now.
     Damaged(String),
@@ -39,32 +56,60 @@ impl SavedFile {
     }
 
     /// An empty state when nothing was saved yet, or when no copy is good.
-    pub(crate) fn read(&self, now: Timestamp) -> io::Result<(State, Option<Damaged>)> {
+    pub(crate) fn read(&self, now: Timestamp) -> io::Result<Opened> {
         let kept_as = match self.find(NAME, now)? {
-            Found::Good(state) => return Ok((state, None)),
+            Found::Good { state, was_updated } => {
+                return Ok(Opened {
+                    state,
+                    damaged: None,
+                    was_updated,
+                });
+            }
             Found::Missing => None,
             Found::Damaged(kept_as) => Some(kept_as),
         };
-        let (state, kept_as, had_copy) = match self.find(BACKUP, now)? {
-            Found::Good(state) => (state, kept_as, true),
-            Found::Missing => (State::default(), kept_as, false),
-            Found::Damaged(copy) => (State::default(), kept_as.or(Some(copy)), false),
+        let (state, was_updated, kept_as, had_copy) = match self.find(BACKUP, now)? {
+            Found::Good { state, was_updated } => (state, was_updated, kept_as, true),
+            Found::Missing => (State::default(), false, kept_as, false),
+            Found::Damaged(copy) => (State::default(), false, kept_as.or(Some(copy)), false),
         };
-        let damaged = kept_as.map(|kept_as| Damaged { kept_as, had_copy });
-        Ok((state, damaged))
+        Ok(Opened {
+            state,
+            damaged: kept_as.map(|kept_as| Damaged { kept_as, had_copy }),
+            was_updated,
+        })
     }
 
     /// A file that can't be read gets another name, so no save replaces it.
     fn find(&self, name: &str, now: Timestamp) -> io::Result<Found> {
         let path = self.folder.join(name);
         match fs::read(&path).and_then(|bytes| decode(&bytes)) {
-            Ok(state) => Ok(Found::Good(state)),
+            Ok(saved) => {
+                let was_updated = saved.app != APP;
+                if was_updated && let Err(error) = self.keep_from(&saved.app, &path) {
+                    // Embargo must still block.
+                    eprintln!("The file of Embargo {} was not copied: {error}", saved.app);
+                }
+                Ok(Found::Good {
+                    state: saved.state,
+                    was_updated,
+                })
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Found::Missing),
             Err(_) => {
                 let kept_as = self.free_name(now);
                 fs::rename(path, self.folder.join(&kept_as))?;
                 Ok(Found::Damaged(kept_as))
             }
+        }
+    }
+
+    /// A save puts a new file in place, so a second name keeps the old one.
+    fn keep_from(&self, version: &str, path: &Path) -> io::Result<()> {
+        let copy = self.folder.join(format!("embargo.from-{version}.json"));
+        match fs::remove_file(&copy) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => fs::hard_link(path, copy),
         }
     }
 
@@ -80,6 +125,7 @@ impl SavedFile {
     pub(crate) fn save(&self, state: &State) -> io::Result<()> {
         let saved = Saved {
             version: VERSION,
+            app: APP.into(),
             state,
         };
         let bytes = serde_json::to_vec_pretty(&saved)?;
@@ -103,18 +149,20 @@ impl SavedFile {
     }
 }
 
-fn decode(bytes: &[u8]) -> io::Result<State> {
+fn decode(bytes: &[u8]) -> io::Result<Saved<State>> {
     let saved: Saved<State> = serde_json::from_slice(bytes)?;
     if saved.version != VERSION || !saved.state.is_sound() {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    Ok(saved.state)
+    Ok(saved)
 }
 
 #[cfg(test)]
 mod tests {
     use std::fs::Permissions;
     use std::os::unix::fs::PermissionsExt;
+
+    use embargo_core::{Reply, Request};
 
     use super::*;
     use crate::tests::{NoApps, TempFolder, new_list};
@@ -123,6 +171,11 @@ mod tests {
 
     fn add_list(state: &mut State, name: &str) {
         state.answer(new_list(name.into()), NOW, &NoApps).unwrap();
+    }
+
+    fn read(file: &SavedFile) -> (State, Option<Damaged>) {
+        let opened = file.read(NOW).unwrap();
+        (opened.state, opened.damaged)
     }
 
     #[test]
@@ -140,7 +193,7 @@ mod tests {
                 fs::write(folder.0.join(name), half).unwrap();
             }
             // When
-            let (state, damaged) = file.read(NOW).unwrap();
+            let (state, damaged) = read(&file);
             // Then
             let expected = if had_copy { social } else { State::default() };
             assert_eq!(state, expected);
@@ -157,7 +210,7 @@ mod tests {
                 assert_eq!(fs::read(folder.0.join(name)).unwrap(), half);
             }
             // What was kept is not read again.
-            let (again, damaged) = file.read(NOW).unwrap();
+            let (again, damaged) = read(&file);
             assert_eq!((again, damaged), (state, None));
         }
     }
@@ -179,10 +232,60 @@ mod tests {
         mode(0o700);
         // Then
         assert!(failed.is_err());
-        assert_eq!(file.read(NOW).unwrap(), (old, None));
+        assert_eq!(read(&file), (old, None));
         // When
         file.save(&new).unwrap();
         // Then
-        assert_eq!(file.read(NOW).unwrap(), (new, None));
+        assert_eq!(read(&file), (new, None));
+    }
+
+    #[test]
+    fn copies_the_file_of_another_version_before_it_saves() {
+        // Given
+        let folder = TempFolder::new();
+        let file = SavedFile::new(&folder.0);
+        let mut state = State::default();
+        add_list(&mut state, "Social");
+        file.save(&state).unwrap();
+        let path = folder.0.join(NAME);
+        let text = fs::read_to_string(&path).unwrap();
+        let old = text.replace(&format!(r#""app": "{APP}""#), r#""app": "0.9.0""#);
+        fs::write(&path, &old).unwrap();
+        // When
+        file.read(NOW).unwrap();
+        add_list(&mut state, "Video");
+        file.save(&state).unwrap();
+        // Then
+        let copy = fs::read_to_string(folder.0.join("embargo.from-0.9.0.json"));
+        assert_eq!(copy.ok(), Some(old));
+    }
+
+    #[test]
+    fn opens_the_file_of_every_release() {
+        let released = Path::new(env!("CARGO_MANIFEST_DIR")).join("released");
+        for entry in fs::read_dir(released).unwrap() {
+            // Given
+            let path = entry.unwrap().path();
+            let folder = TempFolder::new();
+            fs::copy(&path, folder.0.join(NAME)).unwrap();
+            // When
+            let (mut state, damaged) = read(&SavedFile::new(&folder.0));
+            let mut ask = |request| state.answer(request, NOW, &NoApps).unwrap();
+            let lists = ask(Request::Lists);
+            let scheduled = ask(Request::ScheduledBlocks);
+            // Then
+            assert_eq!(damaged, None, "{path:?}");
+            let Reply::Lists(lists) = lists else {
+                panic!("the answer holds the lists");
+            };
+            assert!(lists.iter().any(|list| list.name == "Social"), "{path:?}");
+            let Reply::ScheduledBlocks(scheduled) = scheduled else {
+                panic!("the answer holds the scheduled blocks");
+            };
+            assert!(
+                scheduled.iter().any(|block| block.name == "Work"),
+                "{path:?}"
+            );
+        }
     }
 }

@@ -2,25 +2,33 @@
 
 mod block_screen;
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 
 use block_screen::BlockScreen;
 use embargo_app::appearance::Saved;
 use embargo_app::command::{Change, LINK, PROGRAM};
 use embargo_app::view::Rules;
-use embargo_app::window::{self, Window};
-use embargo_core::{Refusal, Reply, Request, View};
+use embargo_app::window::{self, Ask, Window};
+use embargo_core::{Refusal, Reply, Request, Update, View};
 use embargo_engine::{Engine, Handle};
 use embargo_mac::{
-    BROWSERS, Blocker, Event, System, app_icon, come_to_front, command_link, installed_apps,
-    is_in_front,
+    BROWSERS, Blocker, Event, System, Updates, app_icon, come_to_front, command_link,
+    installed_apps, is_in_front, open_page, start_is_quiet,
 };
 use rune::{App, AppHandle, Chrome, Pixels, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
+use rune_notify::Notification;
 
 const QUIT: &str = "quit";
 /// Starts Embargo with no window, as the `embargo` command does.
 const NO_WINDOW: &str = "--no-window";
+
+/// The notice after an update.
+const UPDATED: &str = "updated";
+const WHATS_NEW: &str = concat!(
+    "https://github.com/linhvu0711/embargo/releases/tag/v",
+    env!("CARGO_PKG_VERSION")
+);
 
 /// 22 points at twice the pixels. macOS colors it to suit the menu bar.
 const MENU_BAR_ICON: &[u8] = include_bytes!("../assets/menu-bar.png");
@@ -31,8 +39,13 @@ const ICON_SIDE: u32 = 128;
 /// `on_reopen` takes a plain function, which holds no handle of its own.
 static WINDOW: OnceLock<AppHandle<Window>> = OnceLock::new();
 
+/// Nothing when this Embargo can't update itself.
+static UPDATES: OnceLock<Updates> = OnceLock::new();
+/// For a window that opens later.
+static UPDATE: Mutex<Update> = Mutex::new(Update::Unknown);
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let quiet = std::env::args().any(|argument| argument == NO_WINDOW);
+    let quiet = start_is_quiet() || std::env::args().any(|argument| argument == NO_WINDOW);
     let folder = embargo_engine::folder().ok_or("Embargo can't find the person's home folder.")?;
     let saved = Saved::new(folder.clone());
     let scheme = saved.read().scheme();
@@ -75,13 +88,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Event::Uncover => screen.uncover(),
         Event::PageShown { .. } => {}
     })?;
-    let engine = Engine::start(&folder, System, move |held| blocker.block(held))?;
-    let rules = InProcess(engine.handle());
-    let app = app.init(move || {
-        let mut window = Window::open(rules, saved);
-        window.change_command = Some(change_command);
-        window
+    let updates = Updates::start(|update| {
+        *UPDATE.lock().unwrap() = update;
+        show_updates();
     });
+    if let Some(updates) = updates {
+        UPDATES.get_or_init(|| updates);
+    }
+    let engine = Engine::start(&folder, System, move |now| {
+        blocker.block(now.held);
+        if let Some(updates) = updates {
+            updates.blocks_run_until(now.until);
+        }
+    })?;
+    let rules = InProcess(engine.handle());
+    let app = app.init(move || new_window(rules, saved));
     let icon = TrayIcon::from_png(MENU_BAR_ICON)?.template(true);
     // Only `Quit` until #6 brings the full menu.
     let menu = TraySpec::new("embargo", "Embargo", icon)
@@ -92,6 +113,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         TrayEvent::Menu(id) if id == QUIT => handle.quit(),
         _ => {}
     })?;
+    // A click on a notice can also start Embargo, so this comes first.
+    rune_notify::on_click(|click| {
+        if click.id == UPDATED {
+            open_page(WHATS_NEW);
+        }
+    });
+    if engine.was_updated() {
+        let title = concat!("Updated to ", env!("CARGO_PKG_VERSION"));
+        rune_notify::post(&Notification::new(UPDATED, title).body("See what is new"));
+    }
     app.run();
     Ok(())
 }
@@ -106,6 +137,37 @@ impl Rules for InProcess {
 
     fn view(&self) -> View {
         self.0.view()
+    }
+}
+
+fn new_window(rules: InProcess, saved: Saved) -> Window {
+    let mut window = Window::open(rules, saved);
+    window.change_command = Some(change_command);
+    window.updates = updates();
+    window.on_updates = Some(Box::new(|ask| {
+        let Some(updates) = UPDATES.get() else { return };
+        match ask {
+            Ask::Check => updates.check(),
+            Ask::Automatic(on) => updates.set_automatic(on),
+        }
+        show_updates();
+    }));
+    window
+}
+
+/// Call it on the main thread.
+fn updates() -> window::Updates {
+    window::Updates {
+        automatic: UPDATES.get().is_some_and(|updates| updates.is_automatic()),
+        state: UPDATE.lock().unwrap().clone(),
+        ..window::Updates::default()
+    }
+}
+
+fn show_updates() {
+    if let Some(window) = WINDOW.get() {
+        let updates = updates();
+        window.update(|window, _| window.updates = updates);
     }
 }
 

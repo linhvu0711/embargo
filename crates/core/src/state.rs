@@ -20,6 +20,14 @@ pub struct State {
     here: Here,
 }
 
+/// What the blocks do right now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Now {
+    pub held: Held,
+    /// When the last running block ends.
+    pub until: Option<When>,
+}
+
 /// What the person set up.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Setup {
@@ -156,6 +164,12 @@ impl State {
     fn show_all_scheduled(&self, now: Timestamp, mac: &dyn Mac) -> Vec<Scheduled> {
         let show = |scheduled| self.setup.show_scheduled(scheduled, now, mac);
         self.setup.scheduled.iter().map(show).collect()
+    }
+
+    /// When the last running block ends. One on a break still runs.
+    pub fn runs_until(&self, now: Timestamp, mac: &dyn Mac) -> Option<When> {
+        let last = self.here.blocks.iter().map(|block| block.ends).max()?;
+        Some(When::new(last, now, mac))
     }
 
     /// Whether everything that a block names is there. Only a file that
@@ -725,6 +739,7 @@ fn read_sites(typed: &[String]) -> Result<Vec<Site>, Refusal> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::string::ToString;
     use alloc::vec;
 
     use super::*;
@@ -972,6 +987,29 @@ mod tests {
             let held = state.held();
             assert_eq!(held.apps, apps, "{when:?}");
             assert_eq!(held.sites, sites, "{when:?}");
+        }
+    }
+
+    #[test]
+    fn says_until_when_blocks_run_also_on_a_break() {
+        // Given
+        let mut state = State::default();
+        for (request, when) in [
+            (new_list("Social", &[], &["youtube.com"]), at(0, 14, 0)),
+            (new_list("Video", &[], &["vimeo.com"]), at(0, 14, 0)),
+            (start("Social", "1h", "easy"), at(0, 14, 0)),
+            (start("Video", "2h", "easy"), at(0, 14, 10)),
+            (take_break(15, "Social"), at(0, 14, 20)),
+            (take_break(15, "Video"), at(0, 14, 20)),
+        ] {
+            state.answer(request, when, &TestMac).unwrap();
+        }
+        for (now, until) in [(at(0, 14, 20), Some("16:10")), (at(0, 16, 10), None)] {
+            // When
+            state.tick(now, &TestMac);
+            // Then
+            let runs_until = state.runs_until(now, &TestMac);
+            assert_eq!(runs_until.map(|when| when.to_string()).as_deref(), until);
         }
     }
 

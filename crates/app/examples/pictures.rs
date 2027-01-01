@@ -11,7 +11,8 @@ use embargo_app::model::{
     Step,
 };
 use embargo_app::time::{Moment, TimeOfDay};
-use embargo_app::window::{self, Page, Sheet, Window};
+use embargo_app::window::{self, Page, Sheet, Updates, Window};
+use embargo_core::{Day, Failed, Timestamp, Update, When};
 use rune::{AppSpec, TextEdit};
 
 /// A name, which `docs/prototype/states.js` has too, and how to get there.
@@ -82,13 +83,13 @@ static SCENES: &[Scene] = &[
         nothing(window);
         window.page = Page::Lists;
     }),
-    ("settings", |window| window.page = Page::Settings),
+    ("settings", |window| updates(window, Update::UpToDate)),
     ("settings-installed", |window| {
-        window.page = Page::Settings;
+        updates(window, Update::UpToDate);
         window.command = Command::Installed;
     }),
     ("settings-failed", |window| {
-        window.page = Page::Settings;
+        updates(window, Update::UpToDate);
         window.command = Command::Failed(String::new());
     }),
     ("guide", |window| guide(window, AiApp::ClaudeCode)),
@@ -98,6 +99,26 @@ static SCENES: &[Scene] = &[
         guide(window, AiApp::ClaudeCode);
         window.copied = Some(Instant::now());
     }),
+    ("updates-checking", |window| {
+        updates(window, Update::Checking)
+    }),
+    ("updates-waiting", |window| {
+        focus(window);
+        let until = When {
+            at: Timestamp(0),
+            days_ahead: 0,
+            day: Day::Wednesday,
+            time: "17:00".parse().unwrap(),
+        };
+        updates(window, ready_to_install(Some(until)));
+    }),
+    ("updates-failed", |window| {
+        updates(window, Update::Failed(Failed::Download("1.2".into())));
+    }),
+    ("updates-ready", |window| {
+        updates(window, ready_to_install(None))
+    }),
+    ("updates-unknown", |window| updates(window, Update::Unknown)),
     ("start", Window::open_start),
     ("start-other", Window::open_own_length),
     ("start-no-lists", |window| {
@@ -200,6 +221,23 @@ fn main() {
         ..window::spec()
     };
     spec.with_init(|| Window::new(data())).run();
+}
+
+/// The Settings page of Embargo 1.1.
+fn updates(window: &mut Window, state: Update) {
+    window.page = Page::Settings;
+    window.updates = Updates {
+        version: "1.1",
+        automatic: true,
+        state,
+    };
+}
+
+fn ready_to_install(until: Option<When>) -> Update {
+    Update::Ready {
+        version: "1.2".into(),
+        until,
+    }
 }
 
 fn nothing(window: &mut Window) {

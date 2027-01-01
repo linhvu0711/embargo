@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "app": "1.0.0",
+  "setup": {
+    "last_id": 4,
+    "lists": [
+      {
+        "id": 1,
+        "name": "Social",
+        "apps": [
+          {
+            "id": "com.apple.MobileSMS",
+            "name": "Messages"
+          }
+        ],
+        "sites": [
+          "youtube.com"
+        ]
+      }
+    ],
+    "scheduled": [
+      {
+        "id": 2,
+        "name": "Work",
+        "list": 1,
+        "days": [
+          "monday",
+          "tuesday",
+          "wednesday",
+          "thursday",
+          "friday"
+        ],
+        "hours": {
+          "start": "09:00",
+          "end": "17:00"
+        },
+        "level": "hard",
+        "on": true
+      }
+    ]
+  },
+  "here": {
+    "blocks": [
+      {
+        "id": 3,
+        "of": {
+          "scheduled": 2
+        },
+        "started": 1798794000,
+        "ends": 1798822800,
+        "breaks": 0,
+        "ask": null,
+        "break_ends": null
+      },
+      {
+        "id": 4,
+        "of": {
+          "instant": {
+            "list": 1,
+            "level": "easy"
+          }
+        },
+        "started": 1798812155,
+        "ends": 1798819355,
+        "breaks": 0,
+        "ask": null,
+        "break_ends": null
+      }
+    ],
+    "stopped": [],
+    "pass_used": null
+  }
+}

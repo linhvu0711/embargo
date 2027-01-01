@@ -56,10 +56,14 @@ addEventListener('load', () => {
   const settings = (command) => {
     set('page', 'settings')
     set('cli', command)
-    // The rows below Appearance stay out until #10 and #11 add them.
+    // The row below Appearance stays out until #10 adds it.
     const style = document.createElement('style')
-    style.textContent = '.card:first-child > .row + .row{display:none}'
+    style.textContent = '.card:first-child > .row:nth-child(2){display:none}'
     document.head.append(style)
+  }
+  const updates = (state) => {
+    settings('not installed')
+    set('update', state)
   }
   const guide = (app) => {
     settings('not installed')
@@ -144,6 +148,15 @@ addEventListener('load', () => {
       window.setTimeout = () => 0 // the check stays
       document.querySelector('.how [data-a=copy]').click()
     },
+    'updates-checking': () => updates('checking'),
+    'updates-waiting'() {
+      block('hard')
+      updates('waits for block')
+    },
+    'updates-failed': () => updates('failed'),
+    // The prototype has no picture of these two. The nearest ones:
+    'updates-ready': () => updates('waits for block'),
+    'updates-unknown': () => settings('not installed'),
     start: () => open('start'),
     'start-other': () => document.querySelector('[data-a=q-other]').click(),
     'start-no-lists'() {

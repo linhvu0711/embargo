@@ -195,17 +195,18 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "embargo-app"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "embargo-core",
  "embargo-engine",
  "embargo-mac",
  "rune",
+ "rune-notify",
 ]
 
 [[package]]
 name = "embargo-cli"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "anstream",
  "anstyle",
@@ -221,7 +222,7 @@ dependencies = [
 
 [[package]]
 name = "embargo-core"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -229,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "embargo-engine"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "embargo-core",
  "serde",
@@ -238,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "embargo-mac"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "block2",
  "embargo-core",
@@ -1184,6 +1185,19 @@ version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=08f34d9e8789480cb0285aad6dedb102ddcc7a0d#08f34d9e8789480cb0285aad6dedb102ddcc7a0d"
 dependencies = [
  "rune-alloc",
+]
+
+[[package]]
+name = "rune-notify"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=08f34d9e8789480cb0285aad6dedb102ddcc7a0d#08f34d9e8789480cb0285aad6dedb102ddcc7a0d"
+dependencies = [
+ "js-sys",
+ "rune-core",
+ "rune-dbus",
+ "rune-objc",
+ "rune-win32",
+ "wasm-bindgen",
 ]
 
 [[package]]

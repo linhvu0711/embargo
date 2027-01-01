@@ -83,6 +83,12 @@ pub static CLOCK: Icon = icon!(
     "clock",
     r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.500V12l3 2"/>"#
 );
+pub static AGAIN: Icon = icon!("re", r#"<path d="M19 12a7 7 0 1 1-2-4.900M19 4v4h-4"/>"#);
+/// Embargo's own.
+pub static MARK: Icon = icon!(
+    "mark",
+    r#"<circle cx="12" cy="12" r="8.6" stroke-width="3.6" stroke-linecap="butt" stroke-dasharray="5.35 1.405" stroke-dashoffset="2.7"/><path d="M8.6 12h6.8" stroke-width="3"/>"#
+);
 pub static PEN: Icon = icon!("pen", r#"<path d="M5 19l1-4L16 5l3 3L9 18z"/>"#);
 pub static TRASH: Icon = icon!(
     "trash",
