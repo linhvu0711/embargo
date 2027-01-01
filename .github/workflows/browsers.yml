@@ -24,51 +24,71 @@ concurrency:
 
 jobs:
   browsers:
-    name: Browsers (${{ matrix.system }})
+    name: Browsers (${{ matrix.mac.name }})
     strategy:
       fail-fast: false
       matrix:
+        # Two Macs share macOS 26 and no more: each one GitHub is slow to give
+        # holds up the whole result. `has` comes with the Mac, and `gets` is
+        # installed. The apps and the casks are the same browsers by their
+        # other names.
+        mac:
+          - name: macOS 26, 1 of 2
+            runner: macos-26
+            has: Safari Firefox
+            has-apps: Safari Firefox
+            gets: Opera Helium
+            gets-apps: Opera Helium
+            casks: opera helium-browser
+          - name: macOS 26, 2 of 2
+            runner: macos-26
+            has: Chrome Edge
+            has-apps: '"Google Chrome" "Microsoft Edge"'
+            gets: Brave Vivaldi
+            gets-apps: '"Brave Browser" Vivaldi'
+            casks: brave-browser vivaldi
+          - name: macOS 27
+            runner: xcode-27
+            has: Safari Chrome Edge Firefox
+            has-apps: Safari "Google Chrome" "Microsoft Edge" Firefox
+            gets: Brave Opera Vivaldi Helium
+            gets-apps: '"Brave Browser" Opera Vivaldi Helium'
+            casks: brave-browser opera vivaldi helium-browser
         # GitHub often has no macOS 27 Mac free, so only a run started by hand
         # asks for one.
-        include: >-
-          ${{ fromJSON(github.event_name == 'pull_request'
-          && '[{"system": "macOS 26", "runner": "macos-26"}]'
-          || '[{"system": "macOS 26", "runner": "macos-26"}, {"system": "macOS 27", "runner": "xcode-27"}]') }}
-    runs-on: ${{ matrix.runner }}
+        exclude: ${{ fromJSON(github.event_name == 'pull_request' && '[{"mac":{"runner":"xcode-27"}}]' || '[]') }}
+    runs-on: ${{ matrix.mac.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Each one starts as soon as its own download is in.
-      - name: Install and start the browsers the Mac lacks
+      # It opens none of them: a new window would take the front from the
+      # browser under test.
+      - name: Install the browsers the Mac lacks
         id: install
         background: true
         run: |
           brew update --quiet
           export HOMEBREW_NO_AUTO_UPDATE=1
-          xargs -L 1 -P 4 bash -c 'brew install --quiet --cask "$0" && bash scripts/first-start.sh "$1"' <<'LIST'
-          brave-browser "Brave Browser"
-          vivaldi Vivaldi
-          opera Opera
-          helium-browser Helium
-          LIST
-      # The checks on main save these files for macOS 26. On macOS 27 everything
-      # is built again.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ${{ matrix.runner }}
-          save-if: false
+          printf '%s\n' ${{ matrix.mac.casks }} | xargs -n 1 -P 4 brew install --quiet --cask
+      # Without saved build files: to fetch them takes as long as this build.
+      - name: Build the check
+        id: build
+        background: true
+        run: cargo build --release --locked --workspace --bin check_browsers
       - name: Allow Embargo to see the browsers' pages
         run: >-
           bash scripts/allow-browsers.sh com.apple.Safari com.google.Chrome com.microsoft.edgemac
           com.brave.Browser com.vivaldi.Vivaldi com.operasoftware.Opera net.imput.helium
-      - name: Build Embargo and the check
-        id: build
-        background: true
-        run: |
-          bash scripts/build-app.sh
-          cargo build --release --locked --workspace --bin check_browsers
       - name: Start each browser the Mac has once
-        run: bash scripts/first-start.sh Safari "Google Chrome" "Microsoft Edge" Firefox
-      - wait: [install, build]
-      - name: Check the browsers
-        run: bash scripts/check-browsers.sh --times Safari Chrome Brave Edge Opera Vivaldi Helium Firefox
+        run: bash scripts/first-start.sh ${{ matrix.mac.has-apps }}
+      - wait: [build]
+      - name: Check the browsers the Mac has
+        run: bash scripts/check-browsers.sh --times ${{ matrix.mac.has }}
+      - wait: [install]
+      # A failure above doesn't hide the result of these browsers.
+      - name: Start each installed browser once
+        if: ${{ !cancelled() }}
+        run: bash scripts/first-start.sh ${{ matrix.mac.gets-apps }}
+      - name: Check the installed browsers
+        if: ${{ !cancelled() }}
+        run: bash scripts/check-browsers.sh --times ${{ matrix.mac.gets }}
