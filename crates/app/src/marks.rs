@@ -19,6 +19,21 @@ pub struct Size {
     color: Option<Color>,
 }
 
+/// On the block screen, for what a person wanted to open.
+pub const LARGEST: Size = Size {
+    outer: 92.0,
+    inner: 76.0,
+    letter: 36.0,
+    floats: false,
+    color: None,
+};
+pub const LARGER: Size = Size {
+    outer: 68.0,
+    inner: 56.0,
+    letter: 26.0,
+    floats: false,
+    color: None,
+};
 pub const LARGE: Size = Size {
     outer: 46.0,
     inner: 38.0,

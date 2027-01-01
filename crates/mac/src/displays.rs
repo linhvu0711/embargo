@@ -2,7 +2,7 @@
 
 use objc2_core_graphics::{
     CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGError, CGEvent,
-    CGGetActiveDisplayList,
+    CGGetActiveDisplayList, CGMainDisplayID,
 };
 
 use crate::Rect;
@@ -35,6 +35,26 @@ pub fn place_of_icon(pixels: [i32; 4]) -> Option<(Rect, Rect)> {
         let middle = (x + width / 2.0, y + height / 2.0);
         display.place.has(middle).then_some((icon, display.place))
     })
+}
+
+/// The display that shows the most of a window.
+pub fn display_of(window: Rect) -> Rect {
+    let places = displays().into_iter().map(|display| display.place);
+    places
+        .max_by(|one, other| window.shared(*one).total_cmp(&window.shared(*other)))
+        .unwrap_or_else(main_display)
+}
+
+pub(crate) fn display_with_pointer() -> Rect {
+    let pointer = pointer();
+    let mut places = displays().into_iter().map(|display| display.place);
+    places
+        .find(|place| place.has(pointer))
+        .unwrap_or_else(main_display)
+}
+
+fn main_display() -> Rect {
+    CGDisplayBounds(CGMainDisplayID()).into()
 }
 
 fn pointer() -> (f64, f64) {

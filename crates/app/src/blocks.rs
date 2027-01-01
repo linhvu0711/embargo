@@ -137,7 +137,7 @@ pub(crate) fn form_in_place<S: Starts>(
         Level::Locked => (&icons::LOCKED, format!("Lock until {end}")),
         _ => (&icons::PLAY, format!("Start, until {end}")),
     };
-    let start = parts::large_button(look, Kind::Level(level.tone()), picture, &start)
+    let start = parts::large_button(look, Kind::Level(level.tone()), Some(picture), &start)
         .key("start")
         .on_press(S::start_quick);
     col()

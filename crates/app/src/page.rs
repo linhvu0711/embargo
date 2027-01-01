@@ -45,15 +45,7 @@ fn of_view(view: View, site: &str, address: &str, refused: Option<(u64, String)>
 
 /// What the page shows when each running block has the site.
 pub fn of_data(data: &Data, site: &str) -> String {
-    let blocks: Vec<_> = data.running.iter().collect();
-    let access = if blocks.is_empty() {
-        Access::Over
-    } else if blocks.iter().all(|block| block.on_break.is_some()) {
-        Access::OnBreak
-    } else {
-        Access::Blocked
-    };
-    of_solo(data, &Solo::of(blocks, access, site), site).to_string()
+    of_solo(data, &Solo::of_all(data, site), site).to_string()
 }
 
 fn of_solo(data: &Data, solo: &Solo, site: &str) -> Value {

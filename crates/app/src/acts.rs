@@ -30,6 +30,8 @@ pub trait Acts: 'static {
     fn rules(&self) -> Option<&dyn Rules>;
     /// Asks the person about the emergency pass, to end this block.
     fn ask_pass(&mut self, block: BlockId);
+    /// Embargo did what the person pressed.
+    fn pressed(&mut self, _: Press) {}
 
     /// Shows what Embargo knows now. Says if anything can look different.
     fn refresh(&mut self) -> bool {
@@ -54,7 +56,11 @@ pub trait Acts: 'static {
             Act::Press(what) => {
                 if let Some(rules) = self.rules() {
                     let answer = press(rules, block, what);
+                    let done = answer.is_ok();
                     self.data_mut().take(Some(block), answer);
+                    if done {
+                        self.pressed(what);
+                    }
                 }
             }
         }

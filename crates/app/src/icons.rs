@@ -78,6 +78,10 @@ pub static POWER: Icon = icon!(
     r#"<path d="M12 3.500v8M7.3 6.800a7.3 7.3 0 1 0 9.4 0"/>"#
 );
 pub static BACK: Icon = icon!("back", r#"<path d="M14.5 6l-6 6 6 6"/>"#);
+pub static GO: Icon = icon!(
+    "go",
+    r#"<path d="M5 12h13.500M13 6l6 6-6 6" stroke-width="2.3"/>"#
+);
 pub static PLAY: Icon = icon!(
     "play",
     r#"<path fill="currentColor" stroke="none" d="M7.5 5.300v13.400a1.2 1.2 0 0 0 1.8 1l11-6.700a1.2 1.2 0 0 0 0-2l-11-6.700a1.2 1.2 0 0 0-1.8 1z"/>"#

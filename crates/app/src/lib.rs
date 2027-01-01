@@ -18,6 +18,7 @@ pub mod page;
 pub mod parts;
 mod ring;
 pub mod schedule;
+pub mod screen;
 mod settings;
 mod solo;
 pub mod time;

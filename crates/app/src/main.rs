@@ -12,6 +12,7 @@ use embargo_app::command::{Change, LINK, PROGRAM};
 use embargo_app::menu::Go;
 use embargo_app::model::ListId;
 use embargo_app::page;
+use embargo_app::screen::Leave;
 use embargo_app::view::Rules;
 use embargo_app::window::{self, Ask, Window};
 use embargo_core::{Refusal, Reply, Request, Update, View};
@@ -39,8 +40,10 @@ const ICON_SIDE: u32 = 128;
 
 /// `on_reopen` takes a plain function, which holds no handle of its own.
 static WINDOW: OnceLock<AppHandle<Window>> = OnceLock::new();
-/// The menu takes a plain function too.
+/// The menu and the block screen take a plain function too.
 static MENU_BAR: OnceLock<MenuBar> = OnceLock::new();
+static SCREEN: OnceLock<BlockScreen> = OnceLock::new();
+static BLOCKER: OnceLock<Blocker> = OnceLock::new();
 /// The blocker starts before the engine, which tells it what to block.
 static RULES: OnceLock<InProcess> = OnceLock::new();
 
@@ -88,13 +91,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             true
         });
 
-    let screen = BlockScreen::add_to(&mut app);
     let window = WINDOW.get_or_init(|| app.handle());
-    let blocker = Blocker::start(BROWSERS, &PAGE, BlockPage, move |event| match event {
-        Event::Cover(cover) => screen.cover(cover),
-        Event::Uncover => screen.uncover(),
+    let blocker = Blocker::start(BROWSERS, &PAGE, BlockPage, |event| match event {
+        Event::Cover(cover) => SCREEN.wait().cover(cover),
+        Event::Uncover => SCREEN.wait().uncover(),
         Event::PageShown { .. } => {}
     })?;
+    let blocker = BLOCKER.get_or_init(|| blocker);
     let menu_bar = MenuBar::add_to(&mut app);
     let menu_bar = MENU_BAR.get_or_init(|| menu_bar);
     let updates = Updates::start(|update| {
@@ -113,6 +116,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let look = Mutex::new(None);
     let until = Mutex::new(None);
     let engine = Engine::start(&folder, System, move |news| {
+        // First, so that the screen knows why an app is free again.
+        if let Some(screen) = SCREEN.get() {
+            screen.show(&news.view);
+        }
         blocker.block(news.held);
         menu_bar.show(&news.view);
         let now = Some(news.view.appearance);
@@ -127,6 +134,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     let rules = InProcess(engine.handle());
     RULES.get_or_init(|| rules.clone());
+    let screen = BlockScreen::add_to(&mut app, rules.clone(), leave);
+    SCREEN.get_or_init(|| screen);
     menu_bar.start(rules.clone(), go)?;
     menu_bar.show(&rules.view());
     let app = app
@@ -219,6 +228,17 @@ fn go(what: Go) {
             show_window();
         }
         Go::Quit => window.request_quit(),
+    }
+}
+
+fn leave(what: Leave) {
+    if let Some(screen) = SCREEN.get() {
+        screen.close();
+    }
+    if let Leave::Open(app) = what
+        && let Some(blocker) = BLOCKER.get()
+    {
+        blocker.open(app);
     }
 }
 

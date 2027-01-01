@@ -20,7 +20,7 @@ done
 cargo build --locked -p embargo-app --example pictures
 app="$PWD/target/debug/examples/pictures"
 
-known="$("$app" --list-scenes; "$app" --window menu --list-scenes; "$app" --list-pages)"
+known="$("$app" --list-scenes; "$app" --window menu --list-scenes; "$app" --window screen --list-scenes; "$app" --list-pages)"
 for name in "$@"; do
   grep -qx -- "$name" <<< "$known" || usage
 done
@@ -37,6 +37,7 @@ pair() {
   local name="$1" theme="$2" shot="$1-$2" window=() size=(920 760) embargo
   case "$name" in
     menu-*) window=(--window menu --size 1280x814) size=(458 835) ;;
+    screen-*) window=(--window screen --size 920x760) ;;
   esac
   if [[ "$name" = page-* ]]; then
     "$app" --page "$name" > "$work/$shot-page.html"

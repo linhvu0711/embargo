@@ -261,14 +261,26 @@ pub fn delete_button(look: &Look) -> El {
         .help_side(Side::Top)
 }
 
+/// A button of the block screen, as wide as it can be.
+pub fn tall_button(look: &Look, kind: Kind, picture: Option<&'static Icon>, words: &str) -> El {
+    let (button, color) = face(look, kind);
+    button
+        .h(42.0)
+        .px(8.0)
+        .radius(21.0)
+        .grow(1.0)
+        .children(picture.map(|picture| icon(picture, 16.0).color(color)))
+        .child(text(words).font(look::font(14.0, 600.0, 20.0)).color(color))
+}
+
 /// The large button at the end of a form.
-pub fn large_button(look: &Look, kind: Kind, picture: &'static Icon, words: &str) -> El {
+pub fn large_button(look: &Look, kind: Kind, picture: Option<&'static Icon>, words: &str) -> El {
     let (button, color) = face(look, kind);
     button
         .h(42.0)
         .px(22.0)
         .radius(21.0)
-        .child(icon(picture, 18.0).color(color))
+        .children(picture.map(|picture| icon(picture, 18.0).color(color)))
         .child(text(words).font(look::font(14.5, 600.0, 20.0)).color(color))
 }
 

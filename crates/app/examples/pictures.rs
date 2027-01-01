@@ -13,9 +13,10 @@ use embargo_app::model::{
     Step,
 };
 use embargo_app::page;
+use embargo_app::screen::{self, Screen, Shown};
 use embargo_app::time::{Moment, TimeOfDay};
 use embargo_app::window::{self, Page, Sheet, Updates, Window};
-use embargo_core::{Day, Failed, PASS_AGAIN, Refusal, Timestamp, Update, When};
+use embargo_core::{Day, Failed, PASS_AGAIN, Refusal, Timestamp, Update, When, Why};
 use rune::{App, AppSpec, TextEdit};
 
 /// A name, which `docs/prototype/states.js` has too, and how to get there.
@@ -257,6 +258,23 @@ static PAGE_SCENES: &[Scene<Menu>] = &[
     ("page-over", |_| ()),
 ];
 
+/// The block screen, of Discord or of a browser.
+static SCREEN_SCENES: &[Scene<Screen>] = &[
+    ("screen-easy", |screen| social(screen, Level::Easy)),
+    ("screen-hard", focus),
+    ("screen-locked", |screen| social(screen, Level::Locked)),
+    ("screen-wait", |screen| wait(focus, screen, Asked::Break)),
+    ("screen-ready", |screen| ready(focus, screen, Asked::Break)),
+    ("screen-two", |screen| browser(two, screen)),
+    ("screen-three", |screen| browser(three, screen)),
+    ("screen-over", |_| ()),
+    ("screen-cover", |screen| {
+        focus(screen);
+        screen.shown.covers = true;
+    }),
+    ("screen-browser", |screen| browser(focus, screen)),
+];
+
 /// The block page as a file, which asks nobody: each answer is this state.
 fn page(name: &str) -> Option<String> {
     let (_, scene) = PAGE_SCENES.iter().find(|(known, _)| *known == name)?;
@@ -296,6 +314,16 @@ fn main() {
     };
     let mut app = App::new(spec).init(|| Window::new(data()));
     app.overlay(menu::spec().scenes(MENU_SCENES), Menu::new(data()));
+    let discord = Shown {
+        app: "Discord".into(),
+        id: "Discord".into(),
+        why: Why::App,
+        covers: false,
+    };
+    app.overlay(
+        screen::spec().scenes(SCREEN_SCENES),
+        Screen::new(data(), discord),
+    );
     app.run();
 }
 
@@ -427,6 +455,14 @@ fn three<S: Acts>(screen: &mut S) {
 fn three_on_break<S: Acts>(screen: &mut S) {
     three(screen);
     on_break(screen);
+}
+
+/// Each block has sites, so each holds the browser.
+fn browser(blocks: fn(&mut Screen), screen: &mut Screen) {
+    blocks(screen);
+    screen.shown.app = "Firefox".into();
+    screen.shown.id = "Firefox".into();
+    screen.shown.why = Why::CantSay;
 }
 
 /// Three seconds into a break of five minutes.

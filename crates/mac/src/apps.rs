@@ -8,18 +8,16 @@ use std::time::{Duration, Instant};
 
 use embargo_core::{Step, Why, next_step};
 use objc2::rc::{Retained, autoreleasepool};
-use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 use objc2_foundation::{NSArray, NSString};
 
 use crate::block_page::BlockPage;
 use crate::browsers::{Browser, Hold, Watched};
-use crate::windows::{self, Windows};
-use crate::{Cover, Event, Place, Rect, Shared};
+use crate::displays::{display_of, display_with_pointer};
+use crate::windows::Windows;
+use crate::{Cover, Event, Opened, Place, Rect, Shared};
 
 const ROUND: Duration = Duration::from_millis(150);
-
-/// The size of the block screen in the middle of the main screen.
-const SCREEN: (f64, f64) = (480.0, 220.0);
 
 pub(crate) type OnEvent = Arc<dyn Fn(Event) + Send + Sync>;
 
@@ -29,6 +27,8 @@ struct Blocked {
     /// Hidden only until the person answers macOS's question.
     asking: bool,
     on_screen_since: Option<Instant>,
+    /// Where its windows were.
+    display: Option<Rect>,
     asked_to_quit: bool,
     /// Its windows are gone, and the block screen told the person why.
     told: Option<Why>,
@@ -55,12 +55,14 @@ impl Pick {
 
 pub(crate) fn watch(
     held: Shared,
+    opened: Opened,
     browsers: &'static [Browser],
     page: BlockPage,
     on_event: OnEvent,
 ) -> io::Result<()> {
     let mut watcher = Watcher {
         held,
+        opened,
         browsers,
         page,
         on_event,
@@ -81,6 +83,7 @@ pub(crate) fn watch(
 
 struct Watcher {
     held: Shared,
+    opened: Opened,
     browsers: &'static [Browser],
     page: BlockPage,
     on_event: OnEvent,
@@ -93,6 +96,8 @@ struct Watcher {
 
 impl Watcher {
     fn round(&mut self) {
+        // Before what is blocked: a person can open an app only after that changed.
+        let opened = self.opened.lock().unwrap().take();
         let held = self.held.lock().unwrap().clone();
         let mut running = Vec::new();
         for id in &held.apps {
@@ -131,6 +136,12 @@ impl Watcher {
             && !self.blocked.contains_key(&pick.pid)
         {
             self.hidden_last = None;
+        }
+        if let Some(id) = opened
+            && !held.blocks_app(&id)
+            && !running.iter().any(|(app, _)| has_id(app, &id))
+        {
+            open(&id);
         }
         let mut covered: Option<Pick> = None;
         if !running.is_empty() {
@@ -182,6 +193,7 @@ impl Watcher {
             was_hidden: true,
             asking: false,
             on_screen_since: None,
+            display: None,
             asked_to_quit: false,
             told: why,
         });
@@ -195,6 +207,7 @@ impl Watcher {
             app.hide();
         }
         if let Some(place) = place {
+            state.display = Some(display_of(place));
             let since = *state.on_screen_since.get_or_insert_with(Instant::now);
             let why = why?;
             match next_step(since.elapsed(), state.asked_to_quit) {
@@ -213,7 +226,8 @@ impl Watcher {
             state.told = why;
             if let Some(why) = why {
                 self.times += 1;
-                self.hidden_last = Some(self.pick(app, why, Place::Middle(middle())));
+                let display = state.display.unwrap_or_else(display_with_pointer);
+                self.hidden_last = Some(self.pick(app, why, Place::Middle(display)));
             }
         }
         None
@@ -225,6 +239,7 @@ impl Watcher {
             time: self.times,
             cover: Cover {
                 app: name(app),
+                id: id(app),
                 why,
                 place,
             },
@@ -255,13 +270,26 @@ fn name(app: &NSRunningApplication) -> String {
         .unwrap_or_default()
 }
 
-fn middle() -> Rect {
-    let screen = windows::main_screen();
-    let (width, height) = SCREEN;
-    Rect {
-        x: screen.x + (screen.width - width) / 2.0,
-        y: screen.y + (screen.height - height) / 2.0,
-        width,
-        height,
+fn id(app: &NSRunningApplication) -> String {
+    app.bundleIdentifier()
+        .map(|id| id.to_string())
+        .unwrap_or_default()
+}
+
+fn has_id(app: &NSRunningApplication, id: &str) -> bool {
+    app.bundleIdentifier()
+        .is_some_and(|known| known.to_string() == id)
+}
+
+/// Shows the app and brings it to the front, also when it has quit. An app in
+/// the background may not do that to another one, and macOS itself can.
+fn open(id: &str) {
+    for app in processes(id) {
+        app.unhide();
+    }
+    let workspace = NSWorkspace::sharedWorkspace();
+    let app = workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(id));
+    if let Some(app) = app {
+        workspace.openURL(&app);
     }
 }

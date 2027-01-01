@@ -19,7 +19,7 @@ use std::time::Instant;
 use embargo_core::{Held, Why};
 
 pub use browsers::{BROWSERS, Browser, Tabs};
-pub use displays::place_of_icon;
+pub use displays::{display_of, place_of_icon};
 pub use front::{come_to_front, is_in_front};
 pub use icon::{Icon, app_icon};
 pub use system::{System, installed_apps};
@@ -47,13 +47,15 @@ pub enum Event {
 pub struct Cover {
     /// The app's name as the person knows it.
     pub app: String,
+    /// Its bundle ID.
+    pub id: String,
     pub why: Why,
     pub place: Place,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Place {
-    /// The middle of the main screen.
+    /// The app is gone from this display, and the block screen is in its middle.
     Middle(Rect),
     /// Over the windows of an app that stays on screen.
     Over(Rect),
@@ -73,6 +75,13 @@ impl Rect {
         (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
     }
 
+    /// How large the part is that both have.
+    fn shared(self, other: Rect) -> f64 {
+        let width = (self.x + self.width).min(other.x + other.width) - self.x.max(other.x);
+        let height = (self.y + self.height).min(other.y + other.height) - self.y.max(other.y);
+        width.max(0.0) * height.max(0.0)
+    }
+
     /// The smallest one that holds both.
     fn around(self, other: Rect) -> Rect {
         let x = self.x.min(other.x);
@@ -89,9 +98,13 @@ impl Rect {
 /// What is blocked now. Every round reads it again.
 type Shared = Arc<Mutex<Arc<Held>>>;
 
+/// The app that the person goes back to, until the next round shows it.
+type Opened = Arc<Mutex<Option<String>>>;
+
 /// Blocks for as long as the process runs.
 pub struct Blocker {
     held: Shared,
+    opened: Opened,
 }
 
 impl Blocker {
@@ -109,12 +122,19 @@ impl Blocker {
             on_page(Event::PageShown { address, at });
         })?;
         let held = Shared::default();
-        apps::watch(held.clone(), browsers, page, on_event)?;
-        Ok(Blocker { held })
+        let opened = Opened::default();
+        apps::watch(held.clone(), opened.clone(), browsers, page, on_event)?;
+        Ok(Blocker { held, opened })
     }
 
     /// Blocks this from now on, and nothing else.
     pub fn block(&self, held: Held) {
         *self.held.lock().unwrap() = Arc::new(held);
+    }
+
+    /// Brings back the app with this bundle ID, once it is not blocked. The
+    /// watcher does it, so that it does not hide the app again.
+    pub fn open(&self, id: String) {
+        *self.opened.lock().unwrap() = Some(id);
     }
 }

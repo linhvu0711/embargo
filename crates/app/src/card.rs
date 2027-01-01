@@ -1,6 +1,6 @@
 //! The card of a block that runs: a large one, or a row when there are more.
 
-use rune::{Color, El, Tx, col, el, icon, row, text};
+use rune::{Align, Color, El, Tx, col, el, icon, row, text};
 
 use crate::acts::Acts;
 use crate::choices::{About, Choices, Pass, about_time, choices};
@@ -28,6 +28,9 @@ const ROOM_FOR_CHIP: f32 = 664.0;
 
 /// How wide the ring of a small card is.
 const SMALL_WALL: f32 = 88.0;
+/// The part of the ring that is outside the dark disc in it, on each side.
+const EDGE: f32 = 0.17;
+const SMALL_EDGE: f32 = 0.15;
 
 /// Where the buttons of a card stand.
 #[derive(Clone, Copy)]
@@ -39,12 +42,20 @@ enum Stand {
         gap: f32,
         words: f32,
     },
+    /// On the block screen, with large buttons. `calm` when that screen has a
+    /// button that stands out more.
+    Alone {
+        calm: bool,
+    },
 }
 
 const IN_ROW: Stand = Stand::Under {
     gap: 10.0,
     words: 30.0,
 };
+
+/// How wide the ring is on the block screen.
+pub const ALONE: f32 = 196.0;
 
 const SCENE: f32 = 236.0;
 const CIRCLES: [(f32, f32); 2] = [(352.0, 0.14), (512.0, 0.09)];
@@ -110,7 +121,7 @@ pub fn large<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> 
         .mt(-12.0)
         .mb(10.0)
         .children(items)
-        .child(middle(wall(data, block, size, 0.17)))
+        .child(middle(wall(data, block, size, EDGE)))
         .child(middle(timer));
 
     let circles = CIRCLES.map(|(side, alpha)| {
@@ -125,7 +136,7 @@ pub fn large<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> 
             .center()
             .child(circle)
     });
-    let strip = controls::<S>(data, block, look, Stand::Beside)
+    let strip = controls::<S>(data, block, look, Stand::Beside, Pass::Here)
         .px(12.0)
         .py(10.0)
         .radius(16.0)
@@ -141,9 +152,50 @@ pub fn large<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> 
         .child(col().padding(16.0).child(top).child(scene).child(strip))
 }
 
+/// The only block that holds what the block screen is about: its ring, and
+/// what a person can do with it.
+pub fn alone<S: Acts>(data: &Data, block: &Running, look: &Look, calm: bool) -> [El; 2] {
+    let timer = col()
+        .items_center()
+        .gap(6.0)
+        .child(timer(data, block, 30.0))
+        .child(
+            words(&about_time(block))
+                .font(font(12.0, 500.0, 15.0))
+                .opacity(0.92),
+        );
+    let ring = el()
+        .size(ALONE, ALONE)
+        .child(wall(data, block, ALONE, EDGE))
+        .child(middle(timer));
+    let stand = Stand::Alone { calm };
+    [
+        ring,
+        controls::<S>(data, block, look, stand, Pass::Elsewhere),
+    ]
+}
+
+/// The ring of a block that is over, around this picture.
+pub fn over(picture: El) -> El {
+    el().size(ALONE, ALONE)
+        .child(wall_of(&Tone::on_break(), ALONE, 0, true, EDGE))
+        .child(middle(picture))
+}
+
 /// One of two or three blocks that run at the same time.
 pub fn small<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> El {
     let roomy = width >= ROOM_FOR_CHIP;
+    let controls = controls::<S>(data, block, look, IN_ROW, Pass::Here).w(300.0);
+    row_of(data, block, roomy, controls, width)
+}
+
+/// The same on the block screen, which has no emergency pass.
+pub fn on_screen<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> El {
+    let controls = controls::<S>(data, block, look, IN_ROW, Pass::Elsewhere).w(270.0);
+    row_of(data, block, true, controls, width)
+}
+
+fn row_of(data: &Data, block: &Running, roomy: bool, controls: El, width: f32) -> El {
     let name = name_line(block, roomy);
     let time = time_lines(data, block, if roomy { 34.0 } else { 31.0 }, 6.0);
     let content = row()
@@ -154,7 +206,7 @@ pub fn small<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> 
         .items_center()
         .child(small_wall(data, block, SMALL_WALL))
         .child(col().grow(1.0).min_w(0.0).gap(9.0).child(name).child(time))
-        .child(controls::<S>(data, block, look, IN_ROW).w(300.0));
+        .child(controls);
     small_ground(block, [width, SMALL_HEIGHT]).child(content)
 }
 
@@ -189,6 +241,7 @@ pub fn in_menu<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32, t
                 gap: if tight { 7.0 } else { 10.0 },
                 words: 0.0,
             },
+            Pass::Here,
         ));
     let content = if tight {
         content.pt(11.0).px(13.0).pb(12.0)
@@ -234,12 +287,12 @@ fn small_wall(data: &Data, block: &Running, side: f32) -> El {
         None => block.level.icon(),
     };
     el().size(side, side)
-        .child(wall(data, block, side, 0.15))
+        .child(wall(data, block, side, SMALL_EDGE))
         .child(middle(icon(picture, side / SMALL_WALL * 26.0).color(WHITE)))
 }
 
 /// The colors behind a card.
-fn ground(tone: &Tone, radius: f32, [width, height]: [f32; 2]) -> El {
+pub fn ground(tone: &Tone, radius: f32, [width, height]: [f32; 2]) -> El {
     let light = [(0.0, tone.glow), (1.0, tone.glow.alpha(0.0))];
     col()
         .radius(radius)
@@ -275,14 +328,17 @@ fn chip(level: Level) -> El {
         .child(words(level.name()).font(font(12.0, 600.0, 20.0)))
 }
 
-/// The ring, with a dark disc this much smaller in it.
 fn wall(data: &Data, block: &Running, side: f32, inset: f32) -> El {
     let lit = lit(block.span(), data.now);
-    let open = block.on_break.is_some();
+    wall_of(&block.tone(), side, lit, block.on_break.is_some(), inset)
+}
+
+/// The ring, with a dark disc this much smaller in it.
+fn wall_of(tone: &Tone, side: f32, lit: u8, open: bool, inset: f32) -> El {
     let disc = side * (1.0 - 2.0 * inset);
     let shade = Color::BLACK;
     let edge = disc / 2.0 * 2_f32.sqrt();
-    ring(&block.tone(), side, lit, open, WHITE, WHITE.alpha(0.239))
+    ring(tone, side, lit, open, WHITE, WHITE.alpha(0.239))
         .center()
         .child(el().size(disc, disc).radius(disc / 2.0).radial_gradient(
             [0.5, 0.5],
@@ -298,62 +354,70 @@ fn timer(data: &Data, block: &Running, size: f32) -> El {
 }
 
 /// What a person can do with the block.
-fn controls<S: Acts>(data: &Data, block: &Running, look: &Look, stand: Stand) -> El {
+fn controls<S: Acts>(data: &Data, block: &Running, look: &Look, stand: Stand, pass: Pass) -> El {
     let Choices {
         about,
         small,
         buttons,
-    } = choices(data, block, Pass::Here);
+    } = choices(data, block, pass);
     let buttons = buttons.into_iter().map(|choice| {
         let (id, act) = (block.id, choice.act);
-        let kind = if choice.main {
+        let asks = choice.key == "ask";
+        let calm = matches!(stand, Stand::Alone { calm: true });
+        let kind = if choice.main && !(asks && calm) {
             Kind::White(block.tone())
         } else {
             Kind::Clear
         };
-        let button = parts::button(look, kind, choice.picture, &choice.words)
+        let (picture, words) = (choice.picture, &choice.words);
+        let button = match stand {
+            Stand::Beside => parts::button(look, kind, picture, words),
+            Stand::Under { .. } => parts::button(look, kind, picture, words).grow(1.0).px(8.0),
+            Stand::Alone { .. } => parts::tall_button(look, kind, picture, words),
+        };
+        let button = button
             .key(choice.key)
             .on_press(move |screen: &mut S| screen.act(id, act));
-        let button = match stand {
-            Stand::Beside => button,
-            Stand::Under { .. } => button.grow(1.0).px(8.0),
-        };
         // Its words get longer with the slider, and the slider must not move.
-        let button = if choice.key == "ask" {
-            button.min_w(128.0)
-        } else {
-            button
-        };
+        let button = if asks { button.min_w(128.0) } else { button };
         parts::off_when(choice.off, button)
     });
+    let align = match stand {
+        Stand::Alone { .. } => Align::Center,
+        _ => Align::Start,
+    };
     let about = match about {
-        About::Say(about) => lines(words(&about).font(font(13.0, 600.0, 20.0)), small),
-        About::Ask(about) => lines(words(about).font(font(15.0, 600.0, 20.0)), small),
+        About::Say(about) => lines(words(&about).font(font(13.0, 600.0, 20.0)), small, align),
+        About::Ask(about) => lines(words(about).font(font(15.0, 600.0, 20.0)), small, align),
         About::BreakLength => break_length::<S>(block, small),
     };
     let refused = match &data.refused {
-        Some((Some(id), words)) if *id == block.id => Some(small_line(words).role("alert")),
+        Some((Some(id), words)) if *id == block.id => {
+            Some(small_line(words).align(align).role("alert"))
+        }
         _ => None,
     };
-    let buttons = row().gap(8.0).children(buttons);
+    let has_buttons = buttons.len() > 0;
+    let buttons = has_buttons.then(|| row().gap(8.0).children(buttons));
     let controls = match stand {
         Stand::Under { gap, words } => {
             let about = row().min_h(words).items_center().child(about.grow(1.0));
-            col().gap(gap).child(about).child(buttons)
+            col().gap(gap).child(about).children(buttons)
         }
+        Stand::Alone { .. } => col().gap(12.0).child(about).children(buttons),
         Stand::Beside => row()
             .gap(12.0)
             .items_center()
             .child(about.grow(1.0).min_w(0.0))
-            .child(buttons),
+            .children(buttons),
     };
     col().gap(8.0).child(controls).children(refused)
 }
 
-fn lines(about: El, small: Option<String>) -> El {
+fn lines(about: El, small: Option<String>, align: Align) -> El {
     col()
-        .child(about.wrap())
-        .children(small.map(|small| small_line(&small)))
+        .child(about.wrap().align(align))
+        .children(small.map(|small| small_line(&small).align(align)))
 }
 
 fn small_line(line: &str) -> El {
