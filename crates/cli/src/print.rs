@@ -1,5 +1,7 @@
 //! The words and colours each answer is printed in.
 
+use std::slice;
+
 use anstyle::{AnsiColor, Style};
 use embargo_core::{Damaged, Level, List, Refusal, Reply, Running, Scheduled, Status};
 
@@ -52,8 +54,11 @@ pub fn text(reply: &Reply, reader: Reader) -> String {
             );
             format!("No lists yet.\n{}", hint("Make one", how))
         }
-        Reply::Lists(lists) => lines(lists.iter().map(list)),
-        Reply::List(one) => list(one),
+        Reply::Lists(lists) => {
+            let groups = lists.iter().map(|one| list(one, reader));
+            parts(groups.chain([count(lists.len(), "list")]))
+        }
+        Reply::List(one) => list(one, reader),
         Reply::Deleted(name) => format!("Deleted {name}."),
         Reply::Status(all) => status(all, reader),
         Reply::Started(block) => format!(
@@ -80,8 +85,12 @@ pub fn text(reply: &Reply, reader: Reader) -> String {
             );
             format!("No scheduled blocks yet.\n{}", hint("Make one", how))
         }
-        Reply::ScheduledBlocks(blocks) => lines(blocks.iter().map(scheduled)),
-        Reply::ScheduledBlock(block) => scheduled(block),
+        Reply::ScheduledBlocks(blocks) => format!(
+            "{}\n  {}",
+            scheduled(blocks, reader),
+            count(blocks.len(), "scheduled block")
+        ),
+        Reply::ScheduledBlock(block) => scheduled(slice::from_ref(block), reader),
     }
 }
 
@@ -172,21 +181,30 @@ fn headings<const N: usize>(words: [&str; N]) -> Row {
     }
 }
 
-fn lines(lines: impl Iterator<Item = String>) -> String {
-    lines.collect::<Vec<_>>().join("\n")
+fn scheduled(blocks: &[Scheduled], reader: Reader) -> String {
+    let mut rows = vec![headings(["block", "list", "days", "hours", "level"])];
+    rows.extend(blocks.iter().map(|block| {
+        let cells = vec![
+            block.name.clone(),
+            block.list.clone(),
+            block.days.to_string(),
+            hours(block),
+        ];
+        if block.on {
+            let cells = cells.into_iter().chain([level(block.level)]).collect();
+            return Row { cells, note: None };
+        }
+        let cells = cells.into_iter().chain([dot(block.level)]);
+        Row {
+            cells: cells.map(|cell| paint(GREY, cell)).collect(),
+            note: Some(paint(GREY, "off")),
+        }
+    }));
+    layout::table(&rows, reader.columns())
 }
 
-fn scheduled(block: &Scheduled) -> String {
-    format!(
-        "{}: {} {} from {} to {}, {}{}.",
-        block.name,
-        block.list,
-        block.days,
-        block.hours.start,
-        block.hours.end,
-        block.level,
-        if block.on { "" } else { ", off" }
-    )
+fn hours(block: &Scheduled) -> String {
+    format!("{} to {}", block.hours.start, block.hours.end)
 }
 
 fn running(blocks: &[Running], reader: Reader) -> String {
@@ -209,7 +227,11 @@ fn running(blocks: &[Running], reader: Reader) -> String {
 }
 
 fn level(level: Level) -> String {
-    paint(color(level), format!("● {level}"))
+    paint(color(level), dot(level))
+}
+
+fn dot(level: Level) -> String {
+    format!("● {level}")
 }
 
 fn color(level: Level) -> Style {
@@ -255,9 +277,17 @@ fn left(seconds: i64) -> String {
     }
 }
 
-fn list(list: &List) -> String {
-    let apps = list.apps.iter().map(|app| app.name.as_str());
-    let sites = list.sites.iter().map(|site| site.as_str());
-    let items: Vec<&str> = apps.chain(sites).collect();
-    format!("{}: {}", list.name, items.join(", "))
+fn list(list: &List, reader: Reader) -> String {
+    format!("{}\n{}", paint(BOLD, &list.name), contents(list, reader))
+}
+
+fn contents(list: &List, reader: Reader) -> String {
+    let apps: Vec<&str> = list.apps.iter().map(|app| app.name.as_str()).collect();
+    let sites: Vec<&str> = list.sites.iter().map(|site| site.as_str()).collect();
+    [("apps ", apps), ("sites", sites)]
+        .into_iter()
+        .filter(|(_, items)| !items.is_empty())
+        .map(|(label, items)| layout::items(&paint(GREY, label), &items, reader.columns()))
+        .collect::<Vec<_>>()
+        .join("\n")
 }

@@ -153,13 +153,12 @@ impl FromStr for Days {
     }
 }
 
-/// As in "every day" and "on Mon, Wed".
+/// As in "every day" and "Mon, Wed".
 impl fmt::Display for Days {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.0 == DAYS {
             return f.write_str("every day");
         }
-        f.write_str("on ")?;
         if self.0 == DAYS[..5] {
             return f.write_str("weekdays");
         }

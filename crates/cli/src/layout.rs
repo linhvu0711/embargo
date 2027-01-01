@@ -46,6 +46,29 @@ pub fn table(rows: &[Row], columns: Option<usize>) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
+/// The items after their label. A line that is full goes on under the first
+/// item.
+pub fn items(label: &str, items: &[&str], columns: Option<usize>) -> String {
+    let mut text = format!("{GAP}{label}{GAP}");
+    let indent = width(&text);
+    let mut used = indent;
+    for (n, item) in items.iter().enumerate() {
+        let comma = if n + 1 < items.len() { "," } else { "" };
+        let item = format!("{item}{comma}");
+        if n > 0 && fits(used + 1 + width(&item), columns) {
+            text.push(' ');
+            used += 1;
+        } else if n > 0 {
+            text.push('\n');
+            text.push_str(&" ".repeat(indent));
+            used = indent;
+        }
+        text.push_str(&item);
+        used += width(&item);
+    }
+    text
+}
+
 fn fits(width: usize, columns: Option<usize>) -> bool {
     columns.is_none_or(|columns| width <= columns)
 }
