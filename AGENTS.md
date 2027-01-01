@@ -6,6 +6,7 @@
 - Check: `bash scripts/check.sh` runs what a pull request runs.
 - Browsers: `bash scripts/check-browsers.sh` tests every browser on the Mac. It takes over the screen for a few minutes.
 - Pictures: `bash scripts/pictures.sh [name]...` puts each screen beside the prototype in `target/pictures/`. Run it after you change a screen, and look at the pairs.
+- Speed: `gh workflow run compare-speed.yml --ref <branch>` measures main and the branch in turns on one Mac. Run it after a change to how Embargo starts, to its window, or to how it blocks apps and sites, and put its table in the pull request.
 
 ## Rules
 

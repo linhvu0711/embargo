@@ -11,10 +11,10 @@ use objc2_core_graphics::{
 
 use crate::Rect;
 
-pub(crate) struct Windows(Vec<(i32, Rect)>);
+pub struct Windows(Vec<(i32, Rect)>);
 
 impl Windows {
-    pub(crate) fn on_screen() -> Windows {
+    pub fn on_screen() -> Windows {
         let list = CGWindowListCopyWindowInfo(
             CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
             kCGNullWindowID,
@@ -29,7 +29,7 @@ impl Windows {
     }
 
     /// The windows of one process.
-    pub(crate) fn of(&self, pid: i32) -> impl Iterator<Item = Rect> {
+    pub fn of(&self, pid: i32) -> impl Iterator<Item = Rect> {
         self.0
             .iter()
             .filter(move |(owner, _)| *owner == pid)
