@@ -41,6 +41,7 @@ const START_LIMIT: Duration = Duration::from_secs(30);
 const ANSWER_LIMIT: Duration = Duration::from_secs(5);
 const FIRST_WINDOW_LIMIT: Duration = Duration::from_secs(15);
 const NO_NEW_WINDOW_FOR: Duration = Duration::from_secs(3);
+const WINDOW_TRIES: usize = 3;
 const FRONT_LIMIT: Duration = Duration::from_secs(10);
 const QUIT_LIMIT: Duration = Duration::from_secs(30);
 const SWAP_LIMIT: Duration = Duration::from_secs(10);
@@ -651,14 +652,34 @@ impl Check<'_> {
         .is_some()
     }
 
+    /// Vivaldi sometimes makes a window that shows its start page for good,
+    /// whatever page its tab holds, so another one takes its place.
     fn open_window(&self) -> Option<Window> {
-        let window = self.new_window(|| self.make(self.words.window, &[]))?;
-        self.go(&self.tab_of(&window, 1), ALLOWED).ok()?;
-        if !self.bring_to_front() {
+        for _ in 0..WINDOW_TRIES {
+            let window = self.new_window(|| self.make(self.words.window, &[]))?;
+            self.go(&self.tab_of(&window, 1), ALLOWED).ok()?;
+            if !self.bring_to_front() {
+                self.close(&window);
+                return None;
+            }
+            let shows = self.wait(SWAP_LIMIT, "a new window to show its tab", || {
+                self.shows_its_tab(&window).then_some(())
+            });
+            if shows.is_some() {
+                return Some(window);
+            }
             self.close(&window);
-            return None;
         }
-        Some(window)
+        None
+    }
+
+    /// The title of a window starts with the title of the page it shows.
+    fn shows_its_tab(&self, window: &Window) -> bool {
+        const TITLE: Code = *b"pnam";
+        let title = |of: &Descriptor| self.get(&of.property(TITLE)).ok()?.texts().pop();
+        let page = title(&self.tab_of(window, 1)).filter(|page| !page.is_empty());
+        page.zip(title(&window.0))
+            .is_some_and(|(page, window)| window.starts_with(&page))
     }
 
     /// The window that is there after `make` and wasn't before.
