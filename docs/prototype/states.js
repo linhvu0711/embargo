@@ -19,12 +19,39 @@ addEventListener('load', () => {
     set('block', level)
     set('dialog', dialog)
   }
+  const type = (field, words) => {
+    field.value = words
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }
   const search = (words) => {
     open('edit list')
     const field = document.querySelector('[data-i=q]')
     field.focus()
-    field.value = words
-    field.dispatchEvent(new Event('input', { bubbles: true }))
+    type(field, words)
+  }
+  const many = `youtube.com x.com instagram.com facebook.com reddit.com
+    tiktok.com netflix.com twitch.tv linkedin.com news.ycombinator.com
+    theverge.com vnexpress.net threads.net pinterest.com stackoverflow.com
+    developer.mozilla.org docs.rs the-longest-name-of-a-site-in-this-list.com bbc.com cnn.com
+    nytimes.com theguardian.com medium.com substack.com imdb.com
+    amazon.com ebay.com espn.com 9gag.com tumblr.com`
+  const items = (sites) => {
+    open('edit list')
+    const remove = () => document.querySelector('[data-a=rm]')
+    while (remove()) remove().click()
+    for (const site of sites.split(/\s+/).reverse()) {
+      type(document.querySelector('[data-i=q]'), site)
+      document.querySelector(`[data-a=add][data-v="${site}"]`).click()
+    }
+    document.querySelector('[data-a=save-list]').click()
+    document.querySelector('[data-a=edit-list][data-v=social]').click()
+  }
+  const times = (start, end) => {
+    type(document.querySelector('[data-i=start]'), start)
+    type(document.querySelector('[data-i=end]'), end)
+  }
+  const switchDaysOff = (days) => {
+    for (const day of days) document.querySelector(`[data-a=day][data-v="${day}"]`).click()
   }
   const settings = (command) => {
     set('page', 'settings')
@@ -134,13 +161,37 @@ addEventListener('load', () => {
     },
     'block-edit': () => open('edit block'),
     'block-edit-held': () => open('edit block', 'hard'),
+    'block-bad-time'() {
+      open('edit block')
+      times('25:00', '12:00')
+    },
+    'block-same-time'() {
+      open('edit block')
+      times('09:00', '9')
+    },
+    'block-sooner'() {
+      open('edit block', 'hard')
+      times('13:00', '16:30')
+    },
+    'block-night'() {
+      open('edit block')
+      times('22:00', '07:00')
+      switchDaysOff([1, 2, 3, 4])
+    },
+    'block-no-day'() {
+      open('edit block')
+      switchDaysOff([0, 1, 2, 3, 4])
+    },
     'list-new': () => open('new list'),
     'list-edit': () => open('edit list'),
+    'list-one': () => items('youtube.com'),
+    'list-many': () => items(many),
     'list-edit-held': () => open('edit list', 'hard'),
     search: () => search('ne'),
     'search-site': () => search('https://github.com/rust'),
     'search-had': () => search('zalo'),
     'search-nothing': () => search('qq'),
+    'search-never': () => search('finder'),
     'apps-loading'() {
       set('apps', 'loading')
       search('')

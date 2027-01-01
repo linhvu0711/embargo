@@ -8,11 +8,13 @@ use std::thread;
 use block_screen::BlockScreen;
 use embargo_app::appearance::Saved;
 use embargo_app::command::{Change, LINK, PROGRAM};
-use embargo_app::sample;
+use embargo_app::view::Rules;
 use embargo_app::window::{self, Window};
-use embargo_engine::Engine;
+use embargo_core::{Refusal, Reply, Request, View};
+use embargo_engine::{Engine, Handle};
 use embargo_mac::{
-    BROWSERS, Blocker, Event, System, app_icon, come_to_front, command_link, is_in_front,
+    BROWSERS, Blocker, Event, System, app_icon, come_to_front, command_link, installed_apps,
+    is_in_front,
 };
 use rune::{App, AppHandle, Chrome, Pixels, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
@@ -34,12 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let folder = embargo_engine::folder().ok_or("Embargo can't find the person's home folder.")?;
     let saved = Saved::new(folder.clone());
     let scheme = saved.read().scheme();
-    let init = || {
-        let mut window = Window::new(sample::data(), Some(saved));
-        window.change_command = Some(change_command);
-        window
-    };
-    let mut app = App::new_with(window::spec(), init)
+    let mut app = App::new(window::spec())
         // Rune reads the arguments too, and `--no-window` is not one of its own.
         .args([])
         .chrome(Chrome {
@@ -59,7 +56,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             move |_| {
                 if !std::mem::replace(&mut started, true) {
                     show_window();
-                    read_icons();
                 }
             }
         })
@@ -79,7 +75,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Event::Uncover => screen.uncover(),
         Event::PageShown { .. } => {}
     })?;
-    let _engine = Engine::start(&folder, System, move |held| blocker.block(held))?;
+    let engine = Engine::start(&folder, System, move |held| blocker.block(held))?;
+    let rules = InProcess(engine.handle());
+    let app = app.init(move || {
+        let mut window = Window::open(rules, saved);
+        window.change_command = Some(change_command);
+        window
+    });
     let icon = TrayIcon::from_png(MENU_BAR_ICON)?.template(true);
     // Only `Quit` until #6 brings the full menu.
     let menu = TraySpec::new("embargo", "Embargo", icon)
@@ -94,31 +96,60 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// The window asks the engine straight, not over the socket.
+struct InProcess(Handle);
+
+impl Rules for InProcess {
+    fn ask(&self, request: Request) -> Result<Reply, Refusal> {
+        self.0.ask(request)
+    }
+
+    fn view(&self) -> View {
+        self.0.view()
+    }
+}
+
 fn show_window() {
     if let Some(window) = WINDOW.get() {
         come_to_front();
         window.open();
+        look_for_apps(window);
     }
 }
 
-/// Waits for the first window, so a start with no window reads none.
-fn read_icons() {
-    let Some(window) = WINDOW.get() else { return };
-    let started = thread::Builder::new().name("app-icons".into()).spawn(|| {
-        let icons: Vec<_> = sample::data()
-            .apps
-            .iter()
-            .map(|app| app_icon(&app.id, ICON_SIDE))
-            .map(|icon| icon.map(|icon| Pixels::from_rgba(icon.side, icon.side, icon.rgba)))
-            .collect();
-        window.update(|window, _| {
-            for (app, icon) in window.data.apps.iter_mut().zip(icons) {
-                app.icon = icon;
-            }
+/// Each time the window opens, since the person may have a new app. The names
+/// come first, and the icons after them.
+fn look_for_apps(window: &'static AppHandle<Window>) {
+    in_background("apps", move || {
+        let apps = installed_apps();
+        window.update(move |open, _| {
+            open.data.found(apps);
+            let bare = open.data.apps.iter().filter(|app| app.icon.is_none());
+            let ids: Vec<_> = bare.map(|app| app.id.clone()).collect();
+            in_background("app-icons", move || read_icons(window, ids));
         });
     });
+}
+
+fn read_icons(window: &AppHandle<Window>, ids: Vec<String>) {
+    let read = |id: String| {
+        let icon = app_icon(&id, ICON_SIDE)?;
+        Some((id, Pixels::from_rgba(icon.side, icon.side, icon.rgba)))
+    };
+    let icons: Vec<_> = ids.into_iter().filter_map(read).collect();
+    window.update(move |open, _| {
+        for (id, icon) in icons {
+            if let Some(app) = open.data.apps.iter_mut().find(|app| app.id == id) {
+                app.icon = Some(icon);
+            }
+        }
+    });
+}
+
+fn in_background(name: &str, work: impl FnOnce() + Send + 'static) {
+    let started = thread::Builder::new().name(name.into()).spawn(work);
     if let Err(error) = started {
-        eprintln!("The apps show no icons: {error}");
+        eprintln!("Embargo can't read the apps on this Mac: {error}");
     }
 }
 

@@ -11,7 +11,7 @@ use crate::{ListId, Refusal, Timestamp, When};
 
 /// Shown by `embargo status`, for two blocks that share a name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BlockId(pub(crate) u64);
+pub struct BlockId(pub u64);
 
 impl fmt::Display for BlockId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -29,6 +29,13 @@ pub enum Level {
     Hard,
     /// Has no breaks and no early stop.
     Locked,
+}
+
+impl Level {
+    /// Whether a running block on this level takes only stricter changes.
+    pub fn holds(self) -> bool {
+        self > Self::Easy
+    }
 }
 
 impl fmt::Display for Level {
@@ -129,6 +136,7 @@ const ASK_LIMIT: i64 = 2 * 60;
 pub(crate) struct Block {
     pub(crate) id: BlockId,
     pub(crate) of: Source,
+    pub(crate) started: Timestamp,
     /// A moment on the clock, so sleep and a restart change nothing.
     pub(crate) ends: Timestamp,
     /// How many breaks it had.
@@ -142,10 +150,11 @@ impl Block {
         self.of == Source::Scheduled(scheduled)
     }
 
-    pub(crate) fn new(id: BlockId, of: Source, ends: Timestamp) -> Self {
+    pub(crate) fn new(id: BlockId, of: Source, started: Timestamp, ends: Timestamp) -> Self {
         Self {
             id,
             of,
+            started,
             ends,
             breaks: 0,
             ask: None,
@@ -210,7 +219,11 @@ pub(crate) enum Source {
 pub struct Running {
     pub id: BlockId,
     pub name: String,
+    pub list: ListId,
+    /// The scheduled block that started it.
+    pub scheduled: Option<ScheduledId>,
     pub level: Level,
+    pub started: When,
     pub seconds_left: i64,
     pub until: When,
     pub break_until: Option<When>,

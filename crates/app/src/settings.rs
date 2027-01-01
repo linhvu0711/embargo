@@ -18,7 +18,7 @@ pub fn page(window: &Window, look: &Look) -> El {
         .child(first)
         .child(parts::heading("Terminal and AI apps"))
         .child(second);
-    window::page("Settings", None, body)
+    window::page(window, look, "Settings", None, body)
 }
 
 fn appearance(window: &Window, look: &Look) -> El {

@@ -1,7 +1,9 @@
 //! Times, and the words for them. Nothing here reads the clock.
 
-use std::fmt;
 use std::ops::{Add, Sub};
+
+use embargo_core::Refusal;
+pub use embargo_core::TimeOfDay;
 
 const MINUTE: i64 = 60;
 const DAY: i64 = 24 * 60 * MINUTE;
@@ -31,33 +33,15 @@ const MONTHS: [&str; 12] = [
     "December",
 ];
 
-/// A time of day, in minutes since midnight.
-#[derive(Clone, Copy, PartialEq, PartialOrd)]
-pub struct TimeOfDay(pub u16);
-
-impl TimeOfDay {
-    /// What a person typed, as "9", "930" or "09:30".
-    pub fn read(typed: &str) -> Option<Self> {
-        let typed = typed.trim();
-        let (hours, minutes) = match typed.split_once(':') {
-            Some(parts) => parts,
-            None if typed.len() > 2 => typed.split_at_checked(typed.len() - 2)?,
-            None => (typed, "00"),
-        };
-        let number = |digits: &str| {
-            let only_digits = digits.bytes().all(|digit| digit.is_ascii_digit());
-            only_digits.then(|| digits.parse::<u16>().ok()).flatten()
-        };
-        let fits = hours.len() <= 2 && minutes.len() == 2;
-        let (hours, minutes) = (number(hours)?, number(minutes)?);
-        (fits && hours < 24 && minutes < 60).then_some(Self(hours * 60 + minutes))
+/// What a person typed, as "9", "930" or "09:30".
+pub fn read_time(typed: &str) -> Result<TimeOfDay, Refusal> {
+    let typed = typed.trim();
+    let digits = typed.bytes().all(|digit| digit.is_ascii_digit());
+    if digits && typed.len() > 2 {
+        let (hours, minutes) = typed.split_at(typed.len() - 2);
+        return format!("{hours}:{minutes}").parse();
     }
-}
-
-impl fmt::Display for TimeOfDay {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{:02}:{:02}", self.0 / 60, self.0 % 60)
-    }
+    typed.parse()
 }
 
 /// A whole second on this Mac's clock, since the start of 1970.
@@ -67,7 +51,7 @@ pub struct Moment(pub i64);
 impl Moment {
     /// `day` is in days since the start of 1970.
     pub const fn new(day: i64, time: TimeOfDay) -> Self {
-        Self(day * DAY + time.0 as i64 * MINUTE)
+        Self(day * DAY + time.minutes() as i64 * MINUTE)
     }
 
     pub fn day(self) -> i64 {
@@ -89,7 +73,7 @@ impl Moment {
 
     /// "14:36"
     pub fn clock(self) -> String {
-        TimeOfDay((self.0.rem_euclid(DAY) / MINUTE) as u16).to_string()
+        TimeOfDay::at_minute((self.0.rem_euclid(DAY) / MINUTE) as u16).to_string()
     }
 
     /// "6 January"

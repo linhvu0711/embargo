@@ -4,11 +4,11 @@ use alloc::string::String;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Days, Hours, Level, ListId, Mac, Timestamp};
+use crate::{Days, Hours, Level, ListId, Mac, Timestamp, When};
 
 /// Stays the same when the block gets another name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct ScheduledId(pub(crate) u64);
+pub struct ScheduledId(pub u64);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ScheduledBlock {
@@ -22,8 +22,8 @@ pub(crate) struct ScheduledBlock {
 }
 
 impl ScheduledBlock {
-    /// When it ends, if it has to run now.
-    pub(crate) fn ends(&self, now: Timestamp, mac: &dyn Mac) -> Option<Timestamp> {
+    /// When it starts and ends, if it has to run now.
+    pub(crate) fn run(&self, now: Timestamp, mac: &dyn Mac) -> Option<(Timestamp, Timestamp)> {
         self.hours.now(&self.days, now, mac).filter(|_| self.on)
     }
 
@@ -40,11 +40,15 @@ impl ScheduledBlock {
 /// A scheduled block as the person sees it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Scheduled {
+    pub id: ScheduledId,
     pub name: String,
+    pub list_id: ListId,
     /// The name of its list.
     pub list: String,
     pub days: Days,
     pub hours: Hours,
     pub level: Level,
     pub on: bool,
+    /// When its hours start next, also when it is off.
+    pub next: Option<When>,
 }

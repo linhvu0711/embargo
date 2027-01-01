@@ -1,9 +1,9 @@
 //! Answers what the rules ask about this Mac.
 
-use std::env;
 use std::path::{Path, PathBuf};
+use std::{env, fs};
 
-use embargo_core::{App, Timestamp};
+use embargo_core::{App, NEVER_BLOCKED, Timestamp};
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSBundle, NSDate, NSFileManager, NSString, NSTimeZone};
@@ -15,6 +15,9 @@ const FOLDERS: [&str; 4] = [
     "/System/Applications",
     "/System/Applications/Utilities",
 ];
+
+/// Where macOS keeps Safari, apart from its other apps.
+const SAFARI: &str = "/System/Cryptexes/App/System/Applications";
 
 pub struct System;
 
@@ -45,13 +48,45 @@ fn by_id(id: &str) -> Option<PathBuf> {
     Some(url.path()?.to_string().into())
 }
 
+fn folders() -> impl Iterator<Item = PathBuf> {
+    let own = env::home_dir().map(|home| home.join("Applications"));
+    FOLDERS.map(PathBuf::from).into_iter().chain(own)
+}
+
+/// Every app a person can block, by name. It reads the disk for a while.
+pub fn installed_apps() -> Vec<App> {
+    let mut apps: Vec<App> = Vec::new();
+    for path in folders().chain([SAFARI.into()]).flat_map(|at| apps_in(&at)) {
+        let Some(app) = autoreleasepool(|_| app_at(&path)) else {
+            continue;
+        };
+        let never = NEVER_BLOCKED.iter().any(|(id, _)| *id == app.id);
+        if !never && apps.iter().all(|known| known.id != app.id) {
+            apps.push(app);
+        }
+    }
+    apps.sort_by_cached_key(|app| app.name.to_lowercase());
+    apps
+}
+
+/// The apps in a folder and in the folders in it, where some makers put
+/// theirs.
+fn apps_in(folder: &Path) -> Vec<PathBuf> {
+    let is_app = |path: &PathBuf| path.extension().is_some_and(|end| end == "app");
+    let (mut apps, others): (Vec<_>, Vec<_>) = entries(folder).partition(is_app);
+    apps.extend(others.iter().flat_map(|path| entries(path)).filter(is_app));
+    apps
+}
+
+/// None when it is no folder or can't be read.
+fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries.map(|entry| entry.path())
+}
+
 fn by_name(name: &str) -> Option<PathBuf> {
     let file = format!("{}.app", name.strip_suffix(".app").unwrap_or(name));
-    let own = env::home_dir().map(|home| home.join("Applications"));
-    FOLDERS
-        .map(PathBuf::from)
-        .into_iter()
-        .chain(own)
+    folders()
         .map(|folder| folder.join(&file))
         .find(|app| app.is_dir())
 }

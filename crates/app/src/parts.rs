@@ -5,7 +5,7 @@ use std::f32::consts::PI;
 
 use rune::{
     Align, BackdropBlur, Color, Curve, Cx, Drag, Easing, El, HasPopup, HelpLook, Icon, ScrollSpec,
-    Side, TextEdit, Transition, Tx, col, el, icon, row, text, text_input,
+    Shadow, Side, TextEdit, Transition, Tx, col, el, icon, row, text, text_input,
 };
 
 use crate::icons;
@@ -207,13 +207,9 @@ pub fn remove_button(look: &Look, name: &str) -> El {
     icon_tip(row().role("button").center(), name)
         .size(26.0, 26.0)
         .radius(13.0)
-        .hover_group()
-        .hover_fill(look.fill_hover)
-        .child(
-            icon(&icons::X, 14.0)
-                .color(look.text2)
-                .group_color(look.text),
-        )
+        .fill(look.fill_hover)
+        .hover_fill(look.off)
+        .child(icon(&icons::X, 14.0).color(look.text))
 }
 
 /// A round button with only an icon.
@@ -382,6 +378,22 @@ pub fn short_field(look: &Look, typed: &TextEdit, name: &str) -> El {
         .w(74.0)
         .align(Align::Center)
         .select_all_on_focus(true)
+}
+
+/// A field with a red line in it when a person has to change what it holds.
+pub fn red_when(wrong: bool, look: &Look, field: El) -> El {
+    if wrong {
+        let line = Shadow {
+            inset: true,
+            ..look::edge(2.0, look.red)
+        };
+        // The line that shows where the person types is red too.
+        field
+            .box_shadow(line)
+            .focus_within_ring(2.0, -2.0, look.red)
+    } else {
+        field
+    }
 }
 
 /// How far the light in the corner of a chosen level reaches.

@@ -26,6 +26,17 @@ impl Timestamp {
 #[serde(try_from = "String", into = "String")]
 pub struct TimeOfDay(u16);
 
+impl TimeOfDay {
+    /// This many minutes after midnight. After a whole day it starts again.
+    pub const fn at_minute(minutes: u16) -> Self {
+        Self(minutes % (24 * 60))
+    }
+
+    pub const fn minutes(self) -> u16 {
+        self.0
+    }
+}
+
 impl FromStr for TimeOfDay {
     type Err = Refusal;
 
@@ -92,6 +103,11 @@ const DAYS: [Day; 7] = [
 pub struct Days(Vec<Day>);
 
 impl Days {
+    /// Whether it has each day, from Monday on.
+    pub fn from_monday(&self) -> [bool; 7] {
+        DAYS.map(|day| self.0.contains(&day))
+    }
+
     pub(crate) fn cover(&self, others: &Self) -> bool {
         others.0.iter().all(|day| self.0.contains(day))
     }
@@ -167,22 +183,26 @@ pub struct Hours {
 }
 
 impl Hours {
-    pub(crate) fn new(start: TimeOfDay, end: TimeOfDay) -> Result<Self, Refusal> {
+    pub fn new(start: TimeOfDay, end: TimeOfDay) -> Result<Self, Refusal> {
         if start == end {
             return Err(Refusal::SameTime(start));
         }
         Ok(Self { start, end })
     }
 
-    /// When they end, if it is within them now.
-    pub(crate) fn now(self, days: &Days, now: Timestamp, mac: &dyn Mac) -> Option<Timestamp> {
+    /// When they start and end, if it is within them now.
+    pub(crate) fn now(
+        self,
+        days: &Days,
+        now: Timestamp,
+        mac: &dyn Mac,
+    ) -> Option<(Timestamp, Timestamp)> {
         let (today, _) = local(now, mac);
         [today.plus(-1), today]
             .into_iter()
             .filter(|date| days.0.contains(&date.day()))
             .map(|date| (moment(date, self.start, mac), self.end_on(date, mac)))
             .find(|(start, end)| (*start..*end).contains(&now))
-            .map(|(_, end)| end)
     }
 
     /// When they start next.
@@ -195,7 +215,8 @@ impl Hours {
             .find(|start| *start > now)
     }
 
-    pub(crate) fn cover(self, other: Self) -> bool {
+    /// Whether the other hours lie within these.
+    pub fn cover(self, other: Self) -> bool {
         let end = |hours: Self| (hours.nights(), hours.end);
         self.start <= other.start && end(self) >= end(other)
     }
@@ -232,6 +253,12 @@ fn moment(date: Date, time: TimeOfDay, mac: &dyn Mac) -> Timestamp {
     let local = date.0 * DAY + i64::from(time.0) * 60;
     let guess = Timestamp(local - i64::from(mac.offset_at(Timestamp(local))));
     Timestamp(local - i64::from(mac.offset_at(guess)))
+}
+
+/// The day at that moment, in days since 1970.
+pub(crate) fn day_of(at: Timestamp, mac: &dyn Mac) -> i64 {
+    let (Date(day), _) = local(at, mac);
+    day
 }
 
 fn local(at: Timestamp, mac: &dyn Mac) -> (Date, TimeOfDay) {

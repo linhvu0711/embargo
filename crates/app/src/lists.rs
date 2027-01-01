@@ -1,5 +1,6 @@
 //! The Lists page, the form for a list, and the button that picks one.
 
+use embargo_core::{NEVER_BLOCKED, Refusal, Request, Site};
 use rune::{
     AutoComplete, Cx, El, HasPopup, Key, KeyEvent, LoopSpec, ScrollSpec, TextEdit, Tx, col, el,
     icon, row, text,
@@ -10,7 +11,7 @@ use crate::look::{Look, Ramp, cast, edge, font, shade, title};
 use crate::marks::{self, item_icon};
 use crate::model::{Data, Item, List, ListId};
 use crate::parts::{self, Kind};
-use crate::window::{self, FORM_WIDTH, Foot, Sheet, Window};
+use crate::window::{self, FORM_WIDTH, Foot, Line, Sheet, Window};
 
 /// More items than this show as a number.
 const PICTURES: usize = 6;
@@ -39,19 +40,6 @@ const SITES: [&str; 14] = [
 /// How many a search shows.
 const RESULTS: usize = 6;
 
-/// Apps a person looks for and can't block, and why.
-const NEVER: [(&str, &str); 3] = [
-    (
-        "finder",
-        "Finder can't be blocked. You need it to use your Mac.",
-    ),
-    (
-        "system settings",
-        "System Settings can't be blocked. You need it to use your Mac.",
-    ),
-    ("embargo", "Embargo can't be blocked."),
-];
-
 pub fn page(window: &Window, look: &Look) -> El {
     let data = &window.data;
     if data.lists.is_empty() {
@@ -61,6 +49,8 @@ pub fn page(window: &Window, look: &Look) -> El {
             .on_press(|window: &mut Window| window.open_list(ListId::NEW));
         let tile = parts::large_tile(&icons::LISTS, Ramp::brand());
         return window::page(
+            window,
+            look,
             "Lists",
             None,
             parts::empty(look, tile, "No lists yet", words, new),
@@ -74,7 +64,7 @@ pub fn page(window: &Window, look: &Look) -> El {
         card(list, data, look, lifted)
     });
     let grid = el().gap(14.0).equal_columns(2).children(cards);
-    window::page("Lists", Some(new), grid)
+    window::page(window, look, "Lists", Some(new), grid)
 }
 
 /// In a form that needs a list. It comes back to that form.
@@ -218,8 +208,20 @@ fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
     }
 }
 
+/// Why a search has nothing to add.
+enum Nothing {
+    /// The name of the app.
+    CantBlock(&'static str),
+    Had(Item),
+    /// An app can still come.
+    Looking,
+    NotFound,
+}
+
 pub struct ListForm {
     pub(crate) id: ListId,
+    /// The name and the items when the form opened.
+    was: (String, Vec<Item>),
     pub name: TextEdit,
     items: Vec<Item>,
     pub search: TextEdit,
@@ -229,47 +231,85 @@ pub struct ListForm {
 
 impl ListForm {
     pub fn new(data: &Data, id: ListId) -> Self {
-        let old = data.list(id);
+        let was = data
+            .list(id)
+            .map(|list| (list.name.clone(), list.items.clone()))
+            .unwrap_or_default();
         Self {
             id,
-            name: TextEdit::new(old.map_or("", |list| &list.name)),
-            items: old.map_or(Vec::new(), |list| list.items.clone()),
+            name: TextEdit::new(was.0.as_str()),
+            items: was.1.clone(),
+            was,
             search: TextEdit::new(""),
             found: None,
         }
     }
 
-    pub fn changed(&self, data: &Data) -> bool {
-        let old = Self::new(data, self.id);
-        self.name.text != old.name.text
-            || self.items.len() != old.items.len()
-            || self.items.iter().any(|item| !old.items.contains(item))
+    pub(crate) fn is_new(&self) -> bool {
+        self.id == ListId::NEW
     }
 
-    /// The list, or what is still missing.
-    pub(crate) fn list(&self) -> Result<List, &'static str> {
+    pub fn changed(&self) -> bool {
+        let (name, items) = &self.was;
+        self.name.text != *name
+            || !only_in(&self.items, items).is_empty()
+            || !only_in(items, &self.items).is_empty()
+    }
+
+    /// What to ask for, or what is still missing. Only what the person
+    /// changed, since the command can change the list at the same time.
+    pub(crate) fn request(&self, data: &Data) -> Result<Request, Line> {
         let name = self.name.text.trim();
         if name.is_empty() {
-            return Err("Give it a name.");
+            return Err(Line::missing("Give it a name."));
+        }
+        if let Some(refusal) = self.not_found(data) {
+            return Err(Line::missing(refusal.to_string()));
         }
         if self.items.is_empty() {
-            return Err("Add at least one app or site.");
+            return Err(Line::missing("Add at least one app or site."));
         }
-        Ok(List {
-            id: self.id,
-            name: name.into(),
-            items: self.items.clone(),
+        if self.is_new() {
+            let (apps, sites) = apart(self.items.iter());
+            let name = name.into();
+            return Ok(Request::NewList { name, apps, sites });
+        }
+        let (old_name, old_items) = &self.was;
+        let (add_apps, add_sites) = apart(only_in(&self.items, old_items));
+        let (remove_apps, remove_sites) = apart(only_in(old_items, &self.items));
+        let list = data.list(self.id).map_or(old_name, |list| &list.name);
+        Ok(Request::ChangeList {
+            list: list.clone(),
+            name: (name != old_name).then(|| name.into()),
+            add_apps,
+            add_sites,
+            remove_apps,
+            remove_sites,
         })
     }
 
+    /// Typed words that lead to no item, which a person may take for one that
+    /// is on the list.
+    fn not_found(&self, data: &Data) -> Option<Refusal> {
+        if self.search.text.trim().is_empty() {
+            return None;
+        }
+        match self.results(data) {
+            Err(Nothing::CantBlock(name)) => Some(Refusal::CantBlock(name.into())),
+            Err(Nothing::NotFound) => self.search.text.parse::<Site>().err(),
+            _ => None,
+        }
+    }
+
     /// The items to add, or why there is none.
-    fn results(&self, data: &Data) -> Result<Vec<Item>, String> {
+    fn results(&self, data: &Data) -> Result<Vec<Item>, Nothing> {
         let words = self.search.text.trim().to_lowercase();
-        let site = as_site(&words);
+        let site = words.parse::<Site>().ok();
+        let site = site.map(|site| Item::Site(site.to_string()));
         let apps = data
             .apps
             .iter()
-            .filter(|app| app.name.to_lowercase().contains(&words))
+            .filter(|app| app.here && app.name.to_lowercase().contains(&words))
             .map(|app| Item::App(app.id.clone()));
         let sites = SITES
             .iter()
@@ -284,12 +324,14 @@ impl ListForm {
         if !new.is_empty() {
             return Ok(new);
         }
-        let never = NEVER.iter().find(|(name, _)| name.starts_with(&words));
-        Err(match (never, had.first()) {
-            (Some((_, why)), _) if words.len() > 2 => (*why).into(),
-            (_, Some(item)) => format!("{} is already in this list.", data.name(item)),
-            _ if data.apps.is_empty() => String::new(),
-            _ => "Nothing found. For a site, type its address, like youtube.com.".into(),
+        let never = NEVER_BLOCKED
+            .iter()
+            .find(|(_, name)| name.to_lowercase().starts_with(&words));
+        Err(match (never, had.into_iter().next()) {
+            (Some((_, name)), _) if words.len() > 2 => Nothing::CantBlock(name),
+            (_, Some(item)) => Nothing::Had(item),
+            _ if data.looking => Nothing::Looking,
+            _ => Nothing::NotFound,
         })
     }
 
@@ -330,19 +372,22 @@ impl ListForm {
     }
 }
 
-/// "https://www.youtube.com/watch" is the site "youtube.com".
-fn as_site(typed: &str) -> Option<Item> {
-    let address = typed.split_once("://").map_or(typed, |(_, rest)| rest);
-    let address = address.strip_prefix("www.").unwrap_or(address);
-    let address = address.split(['/', '?', '#', ':']).next()?;
-    let (name, end) = address.rsplit_once('.')?;
-    let allowed = |letter: char| letter.is_ascii_alphanumeric() || letter == '-';
-    let fits = name
-        .split('.')
-        .all(|part| !part.is_empty() && part.chars().all(allowed))
-        && end.len() >= 2
-        && end.chars().all(|letter| letter.is_ascii_alphabetic());
-    fits.then(|| Item::Site(address.into()))
+/// Those of `items` that the others have not.
+fn only_in<'a>(items: &'a [Item], others: &[Item]) -> Vec<&'a Item> {
+    let here = |item: &&Item| !others.contains(item);
+    items.iter().filter(here).collect()
+}
+
+/// The bundle IDs of the apps, and the addresses of the sites.
+fn apart<'a>(items: impl IntoIterator<Item = &'a Item>) -> (Vec<String>, Vec<String>) {
+    let (mut apps, mut sites) = (Vec::new(), Vec::new());
+    for item in items {
+        match item {
+            Item::App(id) => apps.push(id.clone()),
+            Item::Site(address) => sites.push(address.clone()),
+        }
+    }
+    (apps, sites)
 }
 
 fn result_key(line: usize) -> String {
@@ -354,6 +399,14 @@ fn form(window: &mut Window) -> Option<&mut ListForm> {
     match window.sheets.last_mut() {
         Some(Sheet::List(form)) => Some(form),
         _ => None,
+    }
+}
+
+/// Changes what the form holds.
+fn edit(window: &mut Window, change: impl FnOnce(&mut ListForm)) {
+    window.edited();
+    if let Some(form) = form(window) {
+        change(form);
     }
 }
 
@@ -382,8 +435,9 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
     let name = parts::large_field(look, &form.name, "List name", "List name")
         .key("name")
         .font(font(15.0, weight, 20.0))
-        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.name));
-    let name = if old.is_none() {
+        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.name))
+        .on_input_change(|window: &mut Window, _: &mut Tx| window.edited());
+    let name = if form.is_new() {
         name.autofocus()
     } else {
         name
@@ -402,13 +456,13 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
                 .color(look.text2),
         )
     } else {
-        el().equal_columns(2).gap(2.0).children(items)
+        el().equal_columns(2).gap(8.0).children(items)
     };
     let items = parts::card(look).child(
         col()
             .key("items")
-            .max_h(252.0)
-            .padding(7.0)
+            .max_h(ITEMS_HEIGHT)
+            .padding(8.0)
             .scroll(ScrollSpec::default())
             .child(items),
     );
@@ -418,8 +472,8 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
         .child(search(form, look))
         .child(items);
 
-    let missing = form.list().err();
-    let delete = old.map(|_| {
+    let missing = form.request(data).err();
+    let delete = (!form.is_new()).then(|| {
         let held = !holders.is_empty();
         let delete = parts::delete_button(look).on_press(Window::ask_to_delete);
         parts::off_when(held, delete)
@@ -429,16 +483,19 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
         .on_press(Window::save_list);
     let foot = Foot {
         delete,
-        missing,
         save: Some(parts::off_when(missing.is_some(), save)),
+        line: missing,
     };
-    let title = if old.is_some() {
-        "Edit list"
-    } else {
+    let title = if form.is_new() {
         "New list"
+    } else {
+        "Edit list"
     };
-    window::sheet(look, title, body, foot)
+    window::sheet(window, look, title, body, foot)
 }
+
+/// Cuts through a row, so that a person sees that there are more.
+const ITEMS_HEIGHT: f32 = 8.0 + 5.0 * (44.0 + 8.0) + 24.0;
 
 fn item_row(item: &Item, stays: bool, data: &Data, look: &Look) -> El {
     let name = data.name(item);
@@ -447,20 +504,19 @@ fn item_row(item: &Item, stays: bool, data: &Data, look: &Look) -> El {
         parts::remove_button(look, &format!("Remove {name}"))
             .key("remove")
             .on_press(move |window: &mut Window| {
-                if let Some(form) = form(window) {
-                    form.items.retain(|kept| *kept != item);
-                }
+                edit(window, |form| form.items.retain(|kept| *kept != item));
             })
     });
     row()
         .key(format!("item-{name}"))
+        .min_w(0.0)
         .min_h(44.0)
-        .px(6.0)
-        .py(3.0)
-        .gap(9.0)
+        .pl(5.0)
+        .pr(9.0)
+        .gap(8.0)
         .items_center()
         .radius(12.0)
-        .hover_fill(look.hover)
+        .fill(look.fill)
         .child(item_icon(item, &data.apps, marks::MIDDLE))
         .child(
             text(name)
@@ -490,7 +546,10 @@ fn search(form: &ListForm, look: &Look) -> El {
         .has_popup(HasPopup::Listbox)
         .expanded(found)
         .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.search))
-        .on_input_change(move |window: &mut Window, _: &mut Tx| open(window))
+        .on_input_change(move |window: &mut Window, _: &mut Tx| {
+            window.edited();
+            open(window);
+        })
         .on_input_press(move |window: &mut Window, _, _: &mut Tx| {
             open(window);
             false
@@ -547,7 +606,17 @@ fn beside_results() -> El {
 fn results(form: &ListForm, lit: usize, data: &Data, look: &Look) -> El {
     let (items, words) = match form.results(data) {
         Ok(items) => (items, String::new()),
-        Err(words) => (Vec::new(), words),
+        Err(nothing) => {
+            let words = match nothing {
+                Nothing::CantBlock(name) => Refusal::CantBlock(name.into()).to_string(),
+                Nothing::Had(item) => format!("{} is already in this list.", data.name(&item)),
+                Nothing::Looking => String::new(),
+                Nothing::NotFound => {
+                    "Nothing found. For a site, type its address, like youtube.com.".into()
+                }
+            };
+            (Vec::new(), words)
+        }
     };
     let lines = items.into_iter().enumerate().map(|(n, item)| {
         let kind = match item {
@@ -558,9 +627,7 @@ fn results(form: &ListForm, lit: usize, data: &Data, look: &Look) -> El {
         parts::result(look, picture, data.name(&item), kind, n == lit)
             .key(result_key(n))
             .on_press(move |window: &mut Window| {
-                if let Some(form) = self::form(window) {
-                    form.add(item.clone());
-                }
+                edit(window, |form| form.add(item.clone()));
             })
     });
     let words = (!words.is_empty()).then(|| {
@@ -577,7 +644,7 @@ fn results(form: &ListForm, lit: usize, data: &Data, look: &Look) -> El {
         .w(FORM_WIDTH)
         .children(lines)
         .children(words)
-        .children(data.apps.is_empty().then(|| apps_are_coming(look)))
+        .children(data.looking.then(|| apps_are_coming(look)))
 }
 
 /// Grey lines where the apps will be.
@@ -611,4 +678,67 @@ fn apps_are_coming(look: &Look) -> El {
             .child(bar.w(width * (FORM_WIDTH - 32.0)))
     });
     col().child(words).children(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use embargo_core::{App, Mac, State, Timestamp};
+
+    use super::*;
+
+    const NOW: Timestamp = Timestamp(1_805_673_600);
+
+    /// A Mac with every app, in London.
+    struct TestMac;
+
+    impl Mac for TestMac {
+        fn find_app(&self, text: &str) -> Option<App> {
+            Some(App {
+                id: text.into(),
+                name: text.into(),
+            })
+        }
+
+        fn offset_at(&self, _: Timestamp) -> i32 {
+            0
+        }
+    }
+
+    #[test]
+    fn saves_only_what_the_person_changed() {
+        // Given
+        let change = |add: &str| Request::ChangeList {
+            list: "Social".into(),
+            name: None,
+            add_apps: vec![],
+            add_sites: vec![add.into()],
+            remove_apps: vec![],
+            remove_sites: vec![],
+        };
+        for command_is_first in [true, false] {
+            let mut state = State::default();
+            let social = Request::NewList {
+                name: "Social".into(),
+                apps: vec!["Slack".into()],
+                sites: vec!["youtube.com".into()],
+            };
+            state.answer(social, NOW, &TestMac).unwrap();
+            let mut data = Data::default();
+            data.show(state.view(NOW, &TestMac));
+            let mut form = ListForm::new(&data, data.lists[0].id);
+            form.items.retain(|item| matches!(item, Item::App(_)));
+            let mut requests = [change("x.com"), form.request(&data).unwrap()];
+            if !command_is_first {
+                requests.reverse();
+            }
+            // When
+            for request in requests {
+                state.answer(request, NOW, &TestMac).unwrap();
+            }
+            // Then
+            data.show(state.view(NOW, &TestMac));
+            let (apps, sites) = apart(&data.lists[0].items);
+            assert_eq!((apps, sites), (vec!["Slack".into()], vec!["x.com".into()]));
+        }
+    }
 }

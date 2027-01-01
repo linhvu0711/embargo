@@ -1,5 +1,5 @@
 //! Every screen in one fixed state each, for `scripts/pictures.sh`. The data
-//! is the prototype's, and stays when the app's sample data goes.
+//! is the prototype's.
 
 use std::time::Instant;
 
@@ -118,8 +118,34 @@ static SCENES: &[Scene] = &[
         focus(window);
         window.open_block(ScheduledId(2));
     }),
+    ("block-bad-time", |window| {
+        times(window, ScheduledId(1), "25:00", "12:00");
+    }),
+    ("block-same-time", |window| {
+        times(window, ScheduledId(1), "09:00", "9");
+    }),
+    ("block-sooner", |window| {
+        focus(window);
+        times(window, ScheduledId(2), "13:00", "16:30");
+    }),
+    ("block-night", |window| {
+        times(window, ScheduledId(1), "22:00", "07:00");
+        if let Some(Sheet::Block(form)) = window.sheets.last_mut() {
+            form.days = [true, false, false, false, false, false, false];
+        }
+    }),
+    ("block-no-day", |window| {
+        window.open_block(ScheduledId(1));
+        if let Some(Sheet::Block(form)) = window.sheets.last_mut() {
+            form.days = [false; 7];
+        }
+    }),
     ("list-new", |window| window.open_list(ListId::NEW)),
     ("list-edit", |window| window.open_list(ListId(1))),
+    ("list-one", |window| {
+        items(window, &["youtube.com"]);
+    }),
+    ("list-many", |window| items(window, &MANY)),
     ("list-edit-held", |window| {
         focus(window);
         window.open_list(ListId(1));
@@ -130,9 +156,13 @@ static SCENES: &[Scene] = &[
     }),
     ("search-had", |window| search(window, "zalo")),
     ("search-nothing", |window| search(window, "qq")),
+    ("search-never", |window| search(window, "finder")),
     ("apps-loading", |window| {
         search(window, "");
-        window.data.apps.clear();
+        window.data.looking = true;
+        for app in &mut window.data.apps {
+            app.here = false;
+        }
     }),
     ("pass", |window| {
         social(window, Level::Locked);
@@ -169,7 +199,7 @@ fn main() {
         poll: None,
         ..window::spec()
     };
-    spec.with_init(|| Window::new(data(), None)).run();
+    spec.with_init(|| Window::new(data())).run();
 }
 
 fn nothing(window: &mut Window) {
@@ -183,6 +213,47 @@ fn guide(window: &mut Window, app: AiApp) {
     window.open_guide();
 }
 
+/// Long names too.
+const MANY: [&str; 30] = [
+    "youtube.com",
+    "x.com",
+    "instagram.com",
+    "facebook.com",
+    "reddit.com",
+    "tiktok.com",
+    "netflix.com",
+    "twitch.tv",
+    "linkedin.com",
+    "news.ycombinator.com",
+    "theverge.com",
+    "vnexpress.net",
+    "threads.net",
+    "pinterest.com",
+    "stackoverflow.com",
+    "developer.mozilla.org",
+    "docs.rs",
+    "the-longest-name-of-a-site-in-this-list.com",
+    "bbc.com",
+    "cnn.com",
+    "nytimes.com",
+    "theguardian.com",
+    "medium.com",
+    "substack.com",
+    "imdb.com",
+    "amazon.com",
+    "ebay.com",
+    "espn.com",
+    "9gag.com",
+    "tumblr.com",
+];
+
+/// Only these sites in the list `Social`, with its form open.
+fn items(window: &mut Window, sites: &[&str]) {
+    let items = sites.iter().map(|site| Item::Site((*site).into()));
+    window.data.lists[0].items = items.collect();
+    window.open_list(ListId(1));
+}
+
 /// These words in the form of the list `Social`.
 fn search(window: &mut Window, words: &str) {
     window.open_list(ListId(1));
@@ -190,6 +261,15 @@ fn search(window: &mut Window, words: &str) {
         form.search = TextEdit::new(words);
         form.search.focused = true;
         form.found = Some(0);
+    }
+}
+
+/// These times in the form of a scheduled block.
+fn times(window: &mut Window, block: ScheduledId, start: &str, end: &str) {
+    window.open_block(block);
+    if let Some(Sheet::Block(form)) = window.sheets.last_mut() {
+        form.start = TextEdit::new(start);
+        form.end = TextEdit::new(end);
     }
 }
 
@@ -211,6 +291,8 @@ fn focus(window: &mut Window) {
         at(17, 0),
     )];
     window.data.running[0].scheduled = Some(ScheduledId(2));
+    window.data.scheduled[1].next = Some(on(2, 13, 0));
+    window.data.next = Some((ScheduledId(3), at(22, 0)));
 }
 
 fn two(window: &mut Window) {
@@ -268,10 +350,15 @@ fn ready(block: fn(&mut Window), window: &mut Window, asked: Asked) {
 
 /// On Wednesday 30 December 2026.
 fn at(hour: u16, minute: u16) -> Moment {
-    Moment::new(20_817, TimeOfDay(hour * 60 + minute))
+    on(0, hour, minute)
 }
 
-fn running(id: u32, name: &str, list: u32, level: Level, start: Moment, end: Moment) -> Running {
+/// This many days after it.
+fn on(days: i64, hour: u16, minute: u16) -> Moment {
+    Moment::new(20_817 + days, TimeOfDay::at_minute(hour * 60 + minute))
+}
+
+fn running(id: u64, name: &str, list: u64, level: Level, start: Moment, end: Moment) -> Running {
     Running {
         id: BlockId(id),
         name: name.into(),
@@ -304,16 +391,32 @@ fn data() -> Data {
             list(3, "Evenings", "Mail Spark TV youtube.com netflix.com"),
         ],
         scheduled: vec![
-            scheduled(1, "Morning work", 1, &[0, 1, 2, 3, 4], 9, 12, Level::Hard),
-            scheduled(2, "Afternoon focus", 1, &[0, 2, 4], 13, 17, Level::Hard),
+            scheduled(
+                1,
+                "Morning work",
+                1,
+                &[0, 1, 2, 3, 4],
+                (9, 12),
+                Level::Hard,
+                on(1, 9, 0),
+            ),
+            scheduled(
+                2,
+                "Afternoon focus",
+                1,
+                &[0, 2, 4],
+                (13, 17),
+                Level::Hard,
+                at(13, 0),
+            ),
             scheduled(
                 3,
                 "Wind-down",
                 3,
                 &[0, 1, 2, 3, 4, 5, 6],
-                22,
-                7,
+                (22, 7),
                 Level::Locked,
+                at(22, 0),
             ),
         ],
         apps: apps
@@ -321,17 +424,20 @@ fn data() -> Data {
                 id: name.into(),
                 name: name.into(),
                 icon: None,
+                here: true,
             })
             .into(),
+        looking: false,
         now: at(12, 55) + 20,
         running: Vec::new(),
+        next: Some((ScheduledId(2), at(13, 0))),
         pass: true,
         next_pass: at(0, 0) + 7 * 24 * 60 * 60,
     }
 }
 
 /// An item with a dot in it is a site.
-fn list(id: u32, name: &str, items: &str) -> List {
+fn list(id: u64, name: &str, items: &str) -> List {
     let item = |word: &str| {
         if word.contains('.') {
             Item::Site(word.into())
@@ -347,22 +453,23 @@ fn list(id: u32, name: &str, items: &str) -> List {
 }
 
 fn scheduled(
-    id: u32,
+    id: u64,
     name: &str,
-    list: u32,
+    list: u64,
     days: &[usize],
-    start: u16,
-    end: u16,
+    (start, end): (u16, u16),
     level: Level,
+    next: Moment,
 ) -> Scheduled {
     Scheduled {
         id: ScheduledId(id),
         name: name.into(),
         list: ListId(list),
         days: std::array::from_fn(|day| days.contains(&day)),
-        start: TimeOfDay(start * 60),
-        end: TimeOfDay(end * 60),
+        start: TimeOfDay::at_minute(start * 60),
+        end: TimeOfDay::at_minute(end * 60),
         level,
         on: true,
+        next: Some(next),
     }
 }

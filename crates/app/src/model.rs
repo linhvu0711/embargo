@@ -8,7 +8,7 @@ use crate::look::Tone;
 use crate::time::{Moment, TimeOfDay, weekday};
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct ListId(pub u32);
+pub struct ListId(pub u64);
 
 impl ListId {
     /// Of a list that is not saved yet.
@@ -16,7 +16,7 @@ impl ListId {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct ScheduledId(pub u32);
+pub struct ScheduledId(pub u64);
 
 impl ScheduledId {
     /// Of a block that is not saved yet.
@@ -24,7 +24,7 @@ impl ScheduledId {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct BlockId(pub u32);
+pub struct BlockId(pub u64);
 
 #[derive(Clone, PartialEq)]
 pub enum Item {
@@ -61,11 +61,13 @@ impl List {
     }
 }
 
-/// An app on this Mac.
+/// An app on this Mac, or on a list.
 pub struct App {
     pub id: String,
     pub name: String,
     pub icon: Option<Pixels>,
+    /// On this Mac. One that is gone stays on its lists.
+    pub here: bool,
 }
 
 /// From loose to strict.
@@ -124,6 +126,8 @@ pub struct Scheduled {
     pub end: TimeOfDay,
     pub level: Level,
     pub on: bool,
+    /// When its hours start next, also when it is off.
+    pub next: Option<Moment>,
 }
 
 impl Scheduled {
@@ -139,14 +143,6 @@ impl Scheduled {
             from: Moment::new(day, self.start),
             until: Moment::new(day + overnight, self.end),
         }
-    }
-
-    /// Nothing when it has no day.
-    pub fn next_start(&self, now: Moment) -> Option<Moment> {
-        (now.day()..=now.day() + 7)
-            .filter_map(|day| self.run(day))
-            .map(|span| span.from)
-            .find(|from| *from > now)
     }
 }
 
@@ -230,10 +226,13 @@ pub enum Act {
 pub struct Data {
     pub lists: Vec<List>,
     pub scheduled: Vec<Scheduled>,
-    /// None while Embargo still looks for them.
     pub apps: Vec<App>,
+    /// Embargo still looks for the apps on this Mac.
+    pub looking: bool,
     pub now: Moment,
     pub running: Vec<Running>,
+    /// The scheduled block that starts next, and when.
+    pub next: Option<(ScheduledId, Moment)>,
     /// The emergency pass is not used yet.
     pub pass: bool,
     /// When a used pass comes back.
@@ -254,6 +253,27 @@ impl Data {
         self.scheduled
             .iter()
             .filter(move |block| block.list == list)
+    }
+
+    /// Takes over the apps on this Mac. One that is only on a list stays too.
+    pub fn found(&mut self, here: Vec<embargo_core::App>) {
+        let mut old = std::mem::take(&mut self.apps);
+        for app in here {
+            let known = old.iter().position(|known| known.id == app.id);
+            self.apps.push(App {
+                id: app.id,
+                name: app.name,
+                icon: known.and_then(|place| old.swap_remove(place).icon),
+                here: true,
+            });
+        }
+        old.retain(|app| {
+            let item = Item::App(app.id.clone());
+            self.lists.iter().any(|list| list.items.contains(&item))
+        });
+        self.apps
+            .extend(old.into_iter().map(|app| App { here: false, ..app }));
+        self.looking = false;
     }
 
     /// The name of an app, or the address of a site.
@@ -283,6 +303,6 @@ impl Data {
     fn strict(&self) -> impl Iterator<Item = &Running> {
         self.running
             .iter()
-            .filter(|block| block.level != Level::Easy)
+            .filter(|block| embargo_core::Level::from(block.level).holds())
     }
 }
