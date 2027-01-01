@@ -79,3 +79,24 @@ pub static CHECK: Icon = icon!(
     "check",
     r#"<path d="M5 12.500l4.5 4.500L19 7.5" stroke-width="2.5"/>"#
 );
+pub static CLOCK: Icon = icon!(
+    "clock",
+    r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.500V12l3 2"/>"#
+);
+pub static PEN: Icon = icon!("pen", r#"<path d="M5 19l1-4L16 5l3 3L9 18z"/>"#);
+pub static TRASH: Icon = icon!(
+    "trash",
+    r#"<path d="M4.5 7h15M9.5 7V4.500h5V7M6.5 7l.9 12.500h9.200L17.5 7"/>"#
+);
+pub static X: Icon = icon!(
+    "x",
+    r#"<path d="M6.5 6.500l11 11M17.5 6.500l-11 11" stroke-width="2.3"/>"#
+);
+pub static SEARCH: Icon = icon!(
+    "search",
+    r#"<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>"#
+);
+pub static SPIN: Icon = icon!(
+    "spin",
+    r#"<path d="M12 3.500a8.500 8.500 0 1 1-8.500 8.500" stroke-width="2.600"/>"#
+);

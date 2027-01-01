@@ -3,10 +3,15 @@
 use rune::{AppSpec, Current, Cx, El, Icon, ScrollSpec, Tx, WakeKey, col, el, icon, row, text};
 
 use crate::appearance::{Appearance, Saved};
+use crate::blocks::StartForm;
+use crate::dialogs::{Dialog, dialog};
+use crate::lists::ListForm;
 use crate::look::{self, Look};
-use crate::model::{Act, BlockId, Data, Level, List, ListId, ScheduledId};
+use crate::model::{Act, BlockId, Data, Level, ListId, ScheduledId};
+use crate::parts::{self, Kind};
 use crate::sample;
-use crate::{blocks, icons, lists, parts, settings};
+use crate::schedule::BlockForm;
+use crate::{blocks, icons, lists, schedule, settings};
 
 /// Wix Madefor Display. Its licence goes into the app beside it.
 static FONTS: &[&[u8]] = &[include_bytes!("../assets/WixMadeforDisplay.ttf")];
@@ -47,6 +52,24 @@ impl Page {
     }
 }
 
+/// A form above the page.
+pub enum Sheet {
+    Start(StartForm),
+    Block(Box<BlockForm>),
+    List(ListForm),
+}
+
+impl Sheet {
+    /// A start form has nothing to lose.
+    fn changed(&self, data: &Data) -> bool {
+        match self {
+            Self::Start(_) => false,
+            Self::Block(form) => form.changed(data),
+            Self::List(form) => form.changed(data),
+        }
+    }
+}
+
 /// What the start card on the Blocks page would start.
 pub struct Quick {
     /// None for the first list.
@@ -70,6 +93,11 @@ pub struct Window {
     pub page: Page,
     pub data: Data,
     pub quick: Quick,
+    /// The last one is open. A new list goes back to the form that asked for
+    /// it.
+    pub sheets: Vec<Sheet>,
+    /// Above the sheet.
+    pub dialog: Option<Dialog>,
     /// The menu of the button that picks a list is open.
     pub list_menu: bool,
     pub(crate) appearance: Appearance,
@@ -98,20 +126,107 @@ impl Window {
         sample::lists::switch(&mut self.data, scheduled);
     }
 
-    pub(crate) fn quick_list(&self) -> Option<&List> {
+    /// The list that the open form or the start card has.
+    pub(crate) fn chosen_list(&self) -> Option<ListId> {
+        match self.sheets.last() {
+            Some(Sheet::Start(form)) => form.list,
+            Some(Sheet::Block(form)) => form.list,
+            _ => self.quick_list(),
+        }
+    }
+
+    pub(crate) fn quick_list(&self) -> Option<ListId> {
         let chosen = self.quick.list.and_then(|id| self.data.list(id));
-        chosen.or(self.data.lists.first())
+        chosen.or(self.data.lists.first()).map(|list| list.id)
     }
 
     pub(crate) fn pick_list(&mut self, list: ListId) {
         self.list_menu = false;
-        self.quick.list = Some(list);
+        let chosen = match self.sheets.last_mut() {
+            Some(Sheet::Start(form)) => &mut form.list,
+            Some(Sheet::Block(form)) => &mut form.list,
+            _ => &mut self.quick.list,
+        };
+        *chosen = Some(list);
     }
 
-    pub(crate) fn start_quick(&mut self) {
-        let Quick { minutes, level, .. } = self.quick;
-        if let Some(list) = self.quick_list().map(|list| list.id) {
-            sample::running::start_block(&mut self.data, list, minutes, level);
+    pub fn open_start(&mut self) {
+        let form = StartForm::new(self.quick_list());
+        self.sheets.push(Sheet::Start(form));
+    }
+
+    /// From the start card, for a length it does not have.
+    pub fn open_own_length(&mut self) {
+        let mut form = StartForm::new(self.quick_list());
+        form.minutes = None;
+        form.level = self.quick.level;
+        self.sheets.push(Sheet::Start(form));
+    }
+
+    /// With `ScheduledId::NEW`, a form for a new one.
+    pub fn open_block(&mut self, id: ScheduledId) {
+        let form = BlockForm::new(&self.data, id);
+        self.sheets.push(Sheet::Block(Box::new(form)));
+    }
+
+    /// With `ListId::NEW`, a form for a new one.
+    pub fn open_list(&mut self, id: ListId) {
+        if self.sheets.is_empty() {
+            self.page = Page::Lists;
+        }
+        let form = ListForm::new(&self.data, id);
+        self.sheets.push(Sheet::List(form));
+    }
+
+    /// Closes one thing for each Esc and each click beside it. The person
+    /// says so before changes are lost.
+    pub(crate) fn dismiss(&mut self) {
+        if self.list_menu {
+            self.list_menu = false;
+        } else if let Some(Sheet::List(form)) = self.sheets.last_mut()
+            && form.found.is_some()
+        {
+            form.found = None;
+        } else if self.dialog.is_some() {
+            self.dialog = None;
+        } else if let Some(sheet) = self.sheets.last()
+            && sheet.changed(&self.data)
+        {
+            self.dialog = Some(Dialog::Discard);
+        } else {
+            self.close_sheet();
+        }
+    }
+
+    pub(crate) fn close_sheet(&mut self) {
+        self.dialog = None;
+        self.sheets.pop();
+    }
+
+    pub(crate) fn start(&mut self, list: ListId, minutes: u16, level: Level) {
+        sample::running::start_block(&mut self.data, list, minutes, level);
+        self.sheets.clear();
+        self.page = Page::Blocks;
+    }
+
+    pub(crate) fn save_block(&mut self) {
+        if let Some(Sheet::Block(form)) = self.sheets.last()
+            && let Ok(block) = form.block(&self.data)
+        {
+            sample::lists::save_block(&mut self.data, block);
+            self.close_sheet();
+        }
+    }
+
+    pub(crate) fn save_list(&mut self) {
+        if let Some(Sheet::List(form)) = self.sheets.last()
+            && let Ok(list) = form.list()
+        {
+            let id = sample::lists::save_list(&mut self.data, list);
+            self.close_sheet();
+            if !self.sheets.is_empty() {
+                self.pick_list(id);
+            }
         }
     }
 
@@ -168,10 +283,88 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
             Page::Lists => lists::page(window, look),
             Page::Settings => settings::page(window, look),
         })
-        .children(window.list_menu.then(|| {
-            let chosen = window.quick_list().map(|list| list.id);
-            lists::menu(window, look, cx, blocks::LIST, chosen)
+        .children(window.sheets.last().map(|open| {
+            let sheet = match open {
+                Sheet::Start(form) => blocks::sheet(window, form, look),
+                Sheet::Block(form) => schedule::sheet(window, form, look),
+                Sheet::List(form) => lists::sheet(window, form, look),
+            };
+            above(look, sheet).key(format!("sheet-{}", window.sheets.len()))
         }))
+        .children(lists::found(window, look).into_iter().flatten())
+        .children(dialog(window, look).map(|dialog| above(look, dialog).key("dialog")))
+        .children(window.list_menu.then(|| lists::menu(window, look, cx)))
+}
+
+/// Puts a sheet or a dialog in the middle and dims what is behind it.
+fn above(look: &Look, sheet: El) -> El {
+    el().absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .padding(14.0)
+        .center()
+        .fill(look.scrim)
+        .child(sheet.modal(true, Window::dismiss))
+}
+
+const SHEET_WIDTH: f32 = 540.0;
+const SHEET_MARGIN: f32 = 22.0;
+/// What a form can be wide.
+pub(crate) const FORM_WIDTH: f32 = SHEET_WIDTH - 2.0 * SHEET_MARGIN;
+
+/// The end of a form, from left to right, with Cancel before `save`.
+#[derive(Default)]
+pub(crate) struct Foot {
+    pub delete: Option<El>,
+    pub missing: Option<&'static str>,
+    /// Return presses it.
+    pub save: Option<El>,
+}
+
+pub(crate) fn sheet(look: &Look, name: &str, form: El, foot: Foot) -> El {
+    let missing = foot.missing.map(|words| {
+        text(words)
+            .font(look::font(12.0, 400.0, 16.0))
+            .color(look.text2)
+    });
+    let cancel = parts::button(look, Kind::Plain, None, "Cancel").key("cancel");
+    let foot_row = row()
+        .pt(4.0)
+        .px(SHEET_MARGIN)
+        .pb(20.0)
+        .gap(8.0)
+        .items_center()
+        .children(foot.delete)
+        .child(row().grow(1.0).justify_end().children(missing))
+        .child(cancel.on_press(Window::close_sheet))
+        .children(foot.save.map(El::default_button));
+    look.float(col())
+        .key("sheet")
+        .role("dialog")
+        .label(name)
+        .autofocus()
+        .w(SHEET_WIDTH)
+        .max_h_full()
+        .radius(24.0)
+        .fill(look.page)
+        .child(
+            text(name)
+                .role("heading")
+                .font(look::title(19.0, 700.0, 24.0))
+                .pt(20.0)
+                .px(SHEET_MARGIN),
+        )
+        .child(
+            form.key("form")
+                .pt(14.0)
+                .px(SHEET_MARGIN)
+                .pb(16.0)
+                .gap(12.0)
+                .min_h(0.0)
+                .shrink()
+                .scroll(ScrollSpec::default()),
+        )
+        .child(foot_row)
 }
 
 /// The title of a page, the button beside it, and what scrolls below.
@@ -246,4 +439,45 @@ fn nav(look: &Look, page: Page, open: bool) -> El {
         .fill(look.nav)
         .box_shadow(look::edge(0.5, look.edge))
         .box_shadow(look::cast(1.0, 3.0, look::shade(0.08)))
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Env, Key};
+
+    use super::*;
+
+    #[test]
+    fn asks_before_it_drops_what_a_person_typed() {
+        // Given
+        let window = || Window::new(sample::data(), None);
+        let env = Env::new(false, 1.0);
+        let mut app = spec()
+            .with_init(window)
+            .headless_runtime((920.0, 760.0), env);
+        app.frame(0.1);
+        for press in ["scheduled-1/edit", "name"] {
+            app.click(press);
+            app.frame(0.1);
+        }
+        app.key(Key::Command('a').into());
+        app.key(Key::Text("Deep work".into()).into());
+        app.click(lists::IN_SHEET);
+        app.frame(0.1);
+        assert!(app.find_by_role("listbox", "Lists").is_ok());
+
+        // When
+        for _ in 0..2 {
+            app.pointer_down(20.0, 400.0);
+            app.pointer_up(20.0, 400.0);
+            app.frame(0.1);
+        }
+
+        // Then
+        assert!(app.find_by_role("dialog", "Discard your changes?").is_ok());
+        let Some(Sheet::Block(form)) = app.state.sheets.last() else {
+            panic!("the form is closed");
+        };
+        assert_eq!(form.name.text, "Deep work");
+    }
 }

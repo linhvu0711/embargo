@@ -6,8 +6,8 @@ use embargo_app::model::{
     Step,
 };
 use embargo_app::time::{Moment, TimeOfDay};
-use embargo_app::window::{self, Page, Window};
-use rune::AppSpec;
+use embargo_app::window::{self, Page, Sheet, Window};
+use rune::{AppSpec, TextEdit};
 
 /// A name, which `docs/prototype/states.js` has too, and how to get there.
 type Scene = (&'static str, fn(&mut Window));
@@ -71,17 +71,49 @@ static SCENES: &[Scene] = &[
         window.quick.minutes = 120;
         window.quick.level = Level::Locked;
     }),
-    ("nothing", |window| {
-        window.data.lists.clear();
-        window.data.scheduled.clear();
-    }),
+    ("nothing", nothing),
     ("lists", |window| window.page = Page::Lists),
     ("lists-empty", |window| {
-        window.data.lists.clear();
-        window.data.scheduled.clear();
+        nothing(window);
         window.page = Page::Lists;
     }),
     ("settings", |window| window.page = Page::Settings),
+    ("start", Window::open_start),
+    ("start-other", Window::open_own_length),
+    ("start-no-lists", |window| {
+        nothing(window);
+        window.open_start();
+    }),
+    ("list-menu", |window| {
+        window.open_start();
+        window.list_menu = true;
+    }),
+    ("block-new", |window| window.open_block(ScheduledId::NEW)),
+    ("block-new-no-lists", |window| {
+        nothing(window);
+        window.open_block(ScheduledId::NEW);
+    }),
+    ("block-edit", |window| window.open_block(ScheduledId(1))),
+    ("block-edit-held", |window| {
+        focus(window);
+        window.open_block(ScheduledId(2));
+    }),
+    ("list-new", |window| window.open_list(ListId::NEW)),
+    ("list-edit", |window| window.open_list(ListId(1))),
+    ("list-edit-held", |window| {
+        focus(window);
+        window.open_list(ListId(1));
+    }),
+    ("search", |window| search(window, "ne")),
+    ("search-site", |window| {
+        search(window, "https://github.com/rust")
+    }),
+    ("search-had", |window| search(window, "zalo")),
+    ("search-nothing", |window| search(window, "qq")),
+    ("apps-loading", |window| {
+        search(window, "");
+        window.data.apps.clear();
+    }),
 ];
 
 fn main() {
@@ -91,6 +123,21 @@ fn main() {
         ..window::spec()
     };
     spec.with_init(|| Window::new(data(), None)).run();
+}
+
+fn nothing(window: &mut Window) {
+    window.data.lists.clear();
+    window.data.scheduled.clear();
+}
+
+/// These words in the form of the list `Social`.
+fn search(window: &mut Window, words: &str) {
+    window.open_list(ListId(1));
+    if let Some(Sheet::List(form)) = window.sheets.last_mut() {
+        form.search = TextEdit::new(words);
+        form.search.focused = true;
+        form.found = Some(0);
+    }
 }
 
 /// The block `Social`, at 12:20:14.

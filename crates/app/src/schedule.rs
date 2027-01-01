@@ -1,14 +1,14 @@
 //! The scheduled blocks on the Blocks page: today as a strip, and each block
-//! as a row.
+//! as a row. And the form for one of them.
 
-use rune::{Color, El, col, el, icon, row, text};
+use rune::{Color, El, TextEdit, col, el, icon, row, text};
 
 use crate::icons;
 use crate::look::{self, Look, Ramp, Tone, font, title};
-use crate::model::{Data, Level, Running, Scheduled, Span};
+use crate::model::{Data, Level, ListId, Running, Scheduled, ScheduledId, Span};
 use crate::parts::{self, Kind};
-use crate::time::{Moment, TimeOfDay, days_word};
-use crate::window::Window;
+use crate::time::{Moment, TimeOfDay, WEEKDAYS, days_word};
+use crate::window::{self, Foot, Sheet, Window};
 use crate::{lists, marks};
 
 const DAY: f32 = (24 * 60 * 60) as f32;
@@ -30,7 +30,9 @@ pub fn section(window: &Window, look: &Look, width: f32) -> El {
         .child(heading);
     if data.scheduled.is_empty() {
         let words = "Pick the days and times, and Embargo starts the block for you.";
-        let new = parts::button(look, Kind::Main, Some(&icons::CALENDAR), "Schedule one");
+        let new = parts::button(look, Kind::Main, Some(&icons::CALENDAR), "Schedule one")
+            .key("new-block")
+            .on_press(|window: &mut Window| window.open_block(ScheduledId::NEW));
         let tile = parts::large_tile(&icons::CALENDAR, Ramp::blue());
         return col().child(heading).child(parts::empty(
             look,
@@ -41,6 +43,8 @@ pub fn section(window: &Window, look: &Look, width: f32) -> El {
         ));
     }
     let new = parts::icon_button(look, Kind::Plain, &icons::PLUS, "Schedule a block")
+        .key("new-block")
+        .on_press(|window: &mut Window| window.open_block(ScheduledId::NEW))
         .h(30.0)
         .my(-5.0);
 
@@ -131,6 +135,7 @@ fn line_of(
         .items_center()
         .radius(16.0)
         .hover_fill(look.hover)
+        .on_press(move |window: &mut Window| window.open_block(id))
         .child(tile.opacity(dim))
         .child(
             col()
@@ -303,4 +308,195 @@ fn draw(bar: &Bar, look: &Look, width: f32) -> El {
     block
         .linear_gradient(165_f32.to_radians(), Ramp(ramp.0, strip).stops(1.0))
         .box_shadow(look::shine(Color::WHITE.alpha(0.33)))
+}
+
+pub struct BlockForm {
+    id: ScheduledId,
+    pub name: TextEdit,
+    pub list: Option<ListId>,
+    days: [bool; 7],
+    start: TextEdit,
+    end: TextEdit,
+    level: Level,
+}
+
+impl BlockForm {
+    pub fn new(data: &Data, id: ScheduledId) -> Self {
+        match data.scheduled(id) {
+            Some(block) => Self {
+                id,
+                name: TextEdit::new(block.name.as_str()),
+                list: Some(block.list),
+                days: block.days,
+                start: TextEdit::new(block.start.to_string()),
+                end: TextEdit::new(block.end.to_string()),
+                level: block.level,
+            },
+            None => Self {
+                id,
+                name: TextEdit::new(""),
+                list: data.lists.first().map(|list| list.id),
+                days: [true, true, true, true, true, false, false],
+                start: TextEdit::new("09:00"),
+                end: TextEdit::new("12:00"),
+                level: Level::Hard,
+            },
+        }
+    }
+
+    pub fn changed(&self, data: &Data) -> bool {
+        let typed = |form: &Self| [&form.name, &form.start, &form.end].map(|f| f.text.clone());
+        let old = Self::new(data, self.id);
+        typed(self) != typed(&old)
+            || (self.list, self.days, self.level) != (old.list, old.days, old.level)
+    }
+
+    fn times(&self) -> (Option<TimeOfDay>, Option<TimeOfDay>) {
+        let read = |field: &TextEdit| TimeOfDay::read(&field.text);
+        (read(&self.start), read(&self.end))
+    }
+
+    /// The block, or what is still missing. #7 says what is wrong with the
+    /// times.
+    pub(crate) fn block(&self, data: &Data) -> Result<Scheduled, &'static str> {
+        let name = self.name.text.trim();
+        if name.is_empty() {
+            return Err("Give it a name.");
+        }
+        let list = self.list.ok_or("Pick a list.")?;
+        if self.days == [false; 7] {
+            return Err("Pick at least one day.");
+        }
+        let (Some(start), Some(end)) = self.times() else {
+            return Err("");
+        };
+        if start == end {
+            return Err("");
+        }
+        Ok(Scheduled {
+            id: self.id,
+            name: name.into(),
+            list,
+            days: self.days,
+            start,
+            end,
+            level: self.level,
+            on: data.scheduled(self.id).is_none_or(|block| block.on),
+        })
+    }
+}
+
+/// The open form for a scheduled block.
+fn form(window: &mut Window) -> Option<&mut BlockForm> {
+    match window.sheets.last_mut() {
+        Some(Sheet::Block(form)) => Some(form.as_mut()),
+        _ => None,
+    }
+}
+
+pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
+    let data = &window.data;
+    let old = data.scheduled(form.id);
+    let holder = data.holder(form.id);
+    let held = holder.is_some();
+    let note = holder.map(|run| {
+        let (level, end) = (run.level.name(), run.end.clock());
+        let words = format!(
+            "This block is running on {level}. Until {end} you can make it stricter, not looser."
+        );
+        parts::note(look, run.level.icon(), &words).key("note")
+    });
+
+    let name = parts::field(look, &form.name, "Name", "Morning work")
+        .key("name")
+        .w(270.0)
+        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.name));
+    let name = if old.is_none() {
+        name.autofocus()
+    } else {
+        name
+    };
+    let list = if data.lists.is_empty() {
+        lists::new_button(look, Kind::Plain)
+    } else {
+        let select = lists::select(window, look, lists::IN_SHEET, form.list);
+        parts::off_when(held, select)
+    };
+    let what = parts::card(look)
+        .child(parts::form_row(look, &icons::PEN, "Name", "", [name]))
+        .child(parts::form_line(look))
+        .child(parts::form_row(look, &icons::LISTS, "List", "", [list]));
+
+    let days = WEEKDAYS.iter().enumerate().map(|(n, day)| {
+        // A day it had can't go while it runs.
+        let fixed = held && old.is_some_and(|block| block.days[n]);
+        parts::day(look, day, form.days[n], fixed)
+            .key(*day)
+            .on_press(move |window: &mut Window| {
+                if let Some(form) = self::form(window) {
+                    form.days[n] = !form.days[n];
+                }
+            })
+    });
+    let about = match days_word(form.days) {
+        words if words.is_empty() => "None".into(),
+        words => words,
+    };
+    let days = parts::form_row(
+        look,
+        &icons::CALENDAR,
+        "Days",
+        &about,
+        [row().gap(6.0).children(days)],
+    );
+
+    let missing = form.block(data).err();
+    let (start, end) = form.times();
+    let overnight = start.zip(end).is_some_and(|(start, end)| end < start);
+    let mut on = form.days.iter().enumerate().filter(|(_, on)| **on);
+    let about = match (on.next(), on.next()) {
+        _ if !overnight => String::new(),
+        (Some((day, _)), None) => format!("Ends on {}", WEEKDAYS[(day + 1) % 7]),
+        _ => "Ends the next day".into(),
+    };
+    let start = parts::short_field(look, &form.start, "Start")
+        .key("start-time")
+        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.start));
+    let start = if held {
+        start.disabled(true).opacity(0.5)
+    } else {
+        start
+    };
+    let end = parts::short_field(look, &form.end, "End")
+        .key("end-time")
+        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.end));
+    let to = text("to").font(font(13.0, 400.0, 20.0)).color(look.text2);
+    let time = parts::form_row(look, &icons::CLOCK, "Time", &about, [start, to, end]);
+    let when = parts::card(look)
+        .child(days)
+        .child(parts::form_line(look))
+        .child(time);
+
+    let least = holder.map_or(Level::Easy, |run| run.level);
+    let levels = parts::levels(look, form.level, least, |window: &mut Window, level| {
+        if let Some(form) = self::form(window) {
+            form.level = level;
+        }
+    });
+    let body = col().children(note).child(what).child(when).child(levels);
+
+    let delete = old.map(|_| parts::off_when(held, parts::delete_button(look)));
+    let save = parts::button(look, Kind::Main, None, "Save")
+        .key("save")
+        .on_press(Window::save_block);
+    let foot = Foot {
+        delete,
+        missing,
+        save: Some(parts::off_when(missing.is_some(), save)),
+    };
+    let title = match old {
+        Some(_) => "Edit scheduled block",
+        None => "Schedule a block",
+    };
+    window::sheet(look, title, body, foot)
 }

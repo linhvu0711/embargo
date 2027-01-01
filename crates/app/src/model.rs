@@ -10,8 +10,18 @@ use crate::time::{Moment, TimeOfDay, weekday};
 #[derive(Clone, Copy, PartialEq)]
 pub struct ListId(pub u32);
 
+impl ListId {
+    /// Of a list that is not saved yet.
+    pub const NEW: Self = Self(0);
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct ScheduledId(pub u32);
+
+impl ScheduledId {
+    /// Of a block that is not saved yet.
+    pub const NEW: Self = Self(0);
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct BlockId(pub u32);
@@ -58,7 +68,8 @@ pub struct App {
     pub icon: Option<Pixels>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+/// From loose to strict.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
 pub enum Level {
     Easy,
     Hard,
@@ -118,11 +129,16 @@ pub struct Scheduled {
 impl Scheduled {
     /// When it runs, if it starts on this day.
     pub fn run(&self, day: i64) -> Option<Span> {
+        self.days[weekday(day)].then(|| self.span(day))
+    }
+
+    /// From this day on, also when it is not one of its days.
+    pub fn span(&self, day: i64) -> Span {
         let overnight = i64::from(self.end <= self.start);
-        self.days[weekday(day)].then(|| Span {
+        Span {
             from: Moment::new(day, self.start),
             until: Moment::new(day + overnight, self.end),
-        })
+        }
     }
 
     /// Nothing when it has no day.
@@ -225,6 +241,21 @@ pub struct Data {
 impl Data {
     pub fn list(&self, id: ListId) -> Option<&List> {
         self.lists.iter().find(|list| list.id == id)
+    }
+
+    pub fn scheduled(&self, id: ScheduledId) -> Option<&Scheduled> {
+        self.scheduled.iter().find(|block| block.id == id)
+    }
+
+    /// The name of an app, or the address of a site.
+    pub fn name<'a>(&'a self, item: &'a Item) -> &'a str {
+        match item {
+            Item::App(id) => {
+                let app = self.apps.iter().find(|app| app.id == *id);
+                app.map_or(id, |app| &app.name)
+            }
+            Item::Site(address) => address,
+        }
     }
 
     /// The blocks on Hard or Locked that hold this list: nothing may go

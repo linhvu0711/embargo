@@ -15,6 +15,17 @@ addEventListener('load', () => {
     block(level, step)
     document.querySelector(`[data-a=${button}]`).click()
   }
+  const open = (dialog, level = 'none') => {
+    set('block', level)
+    set('dialog', dialog)
+  }
+  const search = (words) => {
+    open('edit list')
+    const field = document.querySelector('[data-i=q]')
+    field.focus()
+    field.value = words
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }
   const waitIsOver = () => {
     passed += 30000
   }
@@ -84,6 +95,34 @@ addEventListener('load', () => {
     },
     settings() {
       set('page', 'settings')
+    },
+    start: () => open('start'),
+    'start-other': () => document.querySelector('[data-a=q-other]').click(),
+    'start-no-lists'() {
+      set('data', 'empty')
+      open('start')
+    },
+    'list-menu'() {
+      open('start')
+      document.querySelector('.sheet [data-a=pop]').click()
+    },
+    'block-new': () => open('new block'),
+    'block-new-no-lists'() {
+      set('data', 'empty')
+      open('new block')
+    },
+    'block-edit': () => open('edit block'),
+    'block-edit-held': () => open('edit block', 'hard'),
+    'list-new': () => open('new list'),
+    'list-edit': () => open('edit list'),
+    'list-edit-held': () => open('edit list', 'hard'),
+    search: () => search('ne'),
+    'search-site': () => search('https://github.com/rust'),
+    'search-had': () => search('zalo'),
+    'search-nothing': () => search('qq'),
+    'apps-loading'() {
+      set('apps', 'loading')
+      search('')
     },
   }
   set('theme', theme)

@@ -109,6 +109,47 @@ pub fn scheduled() -> Vec<Scheduled> {
     ]
 }
 
+/// Gives back the ID of the list.
+pub fn save_list(data: &mut Data, mut list: List) -> ListId {
+    if let Some(old) = data.lists.iter_mut().find(|old| old.id == list.id) {
+        *old = list;
+        return old.id;
+    }
+    let last = data.lists.iter().map(|list| list.id.0).max();
+    let id = ListId(last.unwrap_or(0) + 1);
+    list.id = id;
+    data.lists.push(list);
+    id
+}
+
+pub fn save_block(data: &mut Data, mut block: Scheduled) {
+    let Some(old) = data.scheduled.iter_mut().find(|old| old.id == block.id) else {
+        let last = data.scheduled.iter().map(|block| block.id.0).max();
+        block.id = ScheduledId(last.unwrap_or(0) + 1);
+        let id = block.id;
+        data.scheduled.push(block);
+        return running::start_due(data, id);
+    };
+    let id = old.id;
+    let times = |block: &Scheduled| (block.start.0, block.end.0, block.days);
+    let moved = times(old) != times(&block);
+    *old = block;
+    let run = data
+        .running
+        .iter_mut()
+        .find(|run| run.scheduled == Some(id));
+    match run {
+        Some(run) => {
+            run.name.clone_from(&old.name);
+            run.list = old.list;
+            run.level = old.level;
+            run.end = old.span(run.start.day()).until;
+        }
+        None if moved => running::start_due(data, id),
+        None => (),
+    }
+}
+
 /// Off also stops the block it started.
 pub fn switch(data: &mut Data, id: ScheduledId) {
     let Some(block) = data.scheduled.iter_mut().find(|block| block.id == id) else {

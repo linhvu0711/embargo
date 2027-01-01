@@ -4,8 +4,8 @@
 use std::f32::consts::PI;
 
 use rune::{
-    Align, BackdropBlur, Color, Cx, Drag, El, HasPopup, HelpLook, Icon, ScrollSpec, Side, Tx, col,
-    el, icon, row, text,
+    Align, BackdropBlur, Color, Cx, Drag, El, HasPopup, HelpLook, Icon, ScrollSpec, Side, TextEdit,
+    Tx, col, el, icon, row, text, text_input,
 };
 
 use crate::icons;
@@ -134,6 +134,12 @@ pub fn card(look: &Look) -> El {
 
 /// A card that says there is nothing here, and what to do about it.
 pub fn empty(look: &Look, tile: El, heading: &str, words: &str, action: El) -> El {
+    let heading = text(heading).font(look::font(16.0, 700.0, 20.0));
+    missing(look, tile, heading, words, action)
+}
+
+/// The same in a form.
+pub fn missing(look: &Look, tile: El, heading: El, words: &str, action: El) -> El {
     card(look).child(
         row()
             .px(18.0)
@@ -142,16 +148,12 @@ pub fn empty(look: &Look, tile: El, heading: &str, words: &str, action: El) -> E
             .items_center()
             .child(tile)
             .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .child(text(heading).font(look::font(16.0, 700.0, 20.0)))
-                    .child(
-                        text(words)
-                            .font(look::font(13.0, 400.0, 20.0))
-                            .color(look.text2)
-                            .wrap(),
-                    ),
+                col().grow(1.0).min_w(0.0).child(heading).child(
+                    text(words)
+                        .font(look::font(13.0, 400.0, 20.0))
+                        .color(look.text2)
+                        .wrap(),
+                ),
             )
             .child(action),
     )
@@ -169,6 +171,8 @@ pub enum Kind {
     White(Tone),
     /// On a block card.
     Clear,
+    /// Takes something away.
+    Danger,
 }
 
 pub fn button(look: &Look, kind: Kind, picture: Option<&'static Icon>, words: &str) -> El {
@@ -179,12 +183,33 @@ pub fn button(look: &Look, kind: Kind, picture: Option<&'static Icon>, words: &s
         .child(text(words).font(look::font(13.0, 600.0, 20.0)).color(color))
 }
 
+/// A small round button that takes one thing out of a form.
+pub fn remove_button(look: &Look, name: &str) -> El {
+    icon_tip(row().role("button").center(), name)
+        .size(26.0, 26.0)
+        .radius(13.0)
+        .hover_group()
+        .hover_fill(look.fill_hover)
+        .child(
+            icon(&icons::X, 14.0)
+                .color(look.text2)
+                .group_color(look.text),
+        )
+}
+
 /// A round button with only an icon.
 pub fn icon_button(look: &Look, kind: Kind, picture: &'static Icon, name: &str) -> El {
     let (button, color) = face(look, kind);
     icon_tip(button, name)
         .w(34.0)
         .child(icon(picture, 16.0).color(color))
+}
+
+/// At the left end of a form, for the thing that is open.
+pub fn delete_button(look: &Look) -> El {
+    icon_button(look, Kind::Danger, &icons::TRASH, "Delete")
+        .key("delete")
+        .help_side(Side::Top)
 }
 
 /// The large button at the end of a form.
@@ -214,12 +239,17 @@ pub fn select(look: &Look, chosen: El, open: bool) -> El {
 
 /// A menu under the button with this key. It is at least this wide.
 pub fn menu(look: &Look, button: &str, width: f32) -> El {
-    look.float(col())
-        .role("listbox")
-        .anchored(button, Side::Bottom, Align::End, 5.0)
+    choices(look, button)
+        .min_w(width)
         .focus_return(button)
         .focus_group()
-        .min_w(width)
+}
+
+/// The box of a menu, under the control with this key.
+pub fn choices(look: &Look, control: &str) -> El {
+    look.float(col())
+        .role("listbox")
+        .anchored(control, Side::Bottom, Align::End, 5.0)
         .max_h(248.0)
         .padding(6.0)
         .radius(15.0)
@@ -233,9 +263,34 @@ pub fn option(look: &Look, pictures: El, words: &str, on: bool) -> El {
     let check = icon(&icons::CHECK, 14.0)
         .color(look.text)
         .group_color(look.ink_text);
-    row()
-        .role("option")
+    choice(look, false)
         .a11y_selected(on)
+        .child(el().w(14.0).children(on.then_some(check)))
+        .child(pictures)
+        .child(choice_words(look, words, false))
+}
+
+/// A line of what a search found. The arrow keys light one up.
+pub fn result(look: &Look, picture: El, words: &str, kind: &str, lit: bool) -> El {
+    let dim = look.ink_text.alpha(0.7);
+    choice(look, lit)
+        .a11y_selected(lit)
+        // The person goes on typing.
+        .preserve_focus_on_press(true)
+        .focusable(false)
+        .child(picture)
+        .child(choice_words(look, words, lit).grow(1.0))
+        .child(
+            text(kind)
+                .font(look::font(13.0, 500.0, 20.0))
+                .color(if lit { dim } else { look.text2 })
+                .group_color(dim),
+        )
+}
+
+fn choice(look: &Look, lit: bool) -> El {
+    let line = row()
+        .role("option")
         .hover_group()
         .h(36.0)
         .pl(8.0)
@@ -243,15 +298,204 @@ pub fn option(look: &Look, pictures: El, words: &str, on: bool) -> El {
         .gap(9.0)
         .items_center()
         .radius(10.0)
-        .hover_fill(look.ink)
-        .child(el().w(14.0).children(on.then_some(check)))
-        .child(pictures)
+        .hover_fill(look.ink);
+    if lit { line.fill(look.ink) } else { line }
+}
+
+fn choice_words(look: &Look, words: &str, lit: bool) -> El {
+    text(words)
+        .font(look::font(13.0, 500.0, 20.0))
+        .color(if lit { look.ink_text } else { look.text })
+        .group_color(look.ink_text)
+        .nowrap()
+}
+
+/// Text to type in. `hint` shows while it is empty.
+pub fn field(look: &Look, typed: &TextEdit, name: &str, hint: &str) -> El {
+    let weight = if typed.text.is_empty() { 400.0 } else { 500.0 };
+    text_input(typed, look::font(13.0, weight, 20.0))
+        .single_line()
+        .label(name)
+        .placeholder(hint, look.text2)
+        .color(look.text)
+        .h(36.0)
+        .px(12.0)
+        .align_y(Align::Center)
+        .radius(11.0)
+        .fill(look.fill)
+        .focus_within_ring(2.0, -2.0, look.focus)
+}
+
+/// A field that stands on the page by itself.
+pub fn large_field(look: &Look, typed: &TextEdit, name: &str, hint: &str) -> El {
+    let field = field(look, typed, name, hint)
+        .h(40.0)
+        // Half a point lower, as Chromium draws it.
+        .pt(1.0)
+        .fill(look.card);
+    look.raise(field)
+}
+
+/// A field for a few digits.
+pub fn short_field(look: &Look, typed: &TextEdit, name: &str) -> El {
+    field(look, typed, name, "")
+        .font(look::font(14.0, 600.0, 20.0).features("tnum"))
+        .w(74.0)
+        .align(Align::Center)
+        .select_all_on_focus(true)
+}
+
+/// How far the light in the corner of a chosen level reaches.
+const LEVEL_LIGHT: [f32; 2] = [143.0, 125.0];
+
+/// Picks a level in a form. Those below `least` can't be picked.
+pub fn levels<S: 'static>(
+    look: &Look,
+    chosen: Level,
+    least: Level,
+    pick: impl Fn(&mut S, Level) + Copy + 'static,
+) -> El {
+    let choices = Level::ALL.map(|level| {
+        let on = level == chosen;
+        let tone = level.tone();
+        let (name, about) = if on {
+            (Color::WHITE, Color::WHITE.alpha(0.91))
+        } else {
+            (look.text, look.text2)
+        };
+        let tile = if on {
+            let back = el().size(36.0, 36.0).center().radius(11.0);
+            back.fill(Color::WHITE.alpha(0.2))
+                .child(icon(level.icon(), 19.0).color(Color::WHITE))
+        } else {
+            tile(level.icon(), tone.ramp)
+        };
+        let words = col()
+            .child(
+                text(level.name())
+                    .font(look::font(14.5, 700.0, 20.0))
+                    .color(name),
+            )
+            .child(
+                text(level.words())
+                    .font(look::font(12.0, 400.0, 16.0))
+                    .color(about)
+                    .wrap(),
+            );
+        let choice = col()
+            .key(level.name())
+            .role("radio")
+            .checked(on)
+            .gap(9.0)
+            .padding(13.0)
+            .radius(18.0)
+            .on_press(move |state: &mut S| pick(state, level));
+        let choice = if on {
+            let light = [(0.0, tone.light), (1.0, tone.light.alpha(0.0))];
+            choice
+                .linear_gradient(165_f32.to_radians(), tone.ramp.stops(1.0))
+                .box_shadow(look::shine(Color::WHITE.alpha(0.4)))
+                .box_shadow(look::cast(6.0, 18.0, tone.ramp.0.alpha(0.35)))
+                .child(
+                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .radius(18.0)
+                        .radial_gradient([0.2, 0.0], LEVEL_LIGHT, light),
+                )
+        } else {
+            look.raise(choice.fill(look.card))
+        };
+        off_when(level < least, choice.child(tile).child(words))
+    });
+    el().role("radiogroup")
+        .label("Level")
+        .focus_group()
+        .equal_columns(3)
+        .gap(10.0)
+        .children(choices)
+}
+
+/// A day of the week in a form, by its first letter. A `fixed` one stays as it
+/// is.
+pub fn day(look: &Look, name: &str, on: bool, fixed: bool) -> El {
+    let (back, hover, color) = if on {
+        (look.ink, look.ink, look.ink_text)
+    } else {
+        (look.fill, look.fill_hover, look.text2)
+    };
+    let day = el()
+        .role("button")
+        .label(name)
+        .checked(on)
+        .size(34.0, 34.0)
+        .center()
+        .radius(17.0)
+        .fill(back)
+        .hover_fill(hover)
+        .child(
+            text(&name[..1])
+                .font(look::font(13.0, 600.0, 20.0))
+                .color(color),
+        );
+    if fixed {
+        day.disabled(true).opacity(0.55)
+    } else {
+        day
+    }
+}
+
+/// A few words of advice at the top of a form.
+pub fn note(look: &Look, picture: &'static Icon, words: &str) -> El {
+    row()
+        .px(13.0)
+        .py(11.0)
+        .gap(11.0)
+        .items_center()
+        .radius(14.0)
+        .fill(look.fill)
+        .child(icon(picture, 18.0).color(look.text2))
         .child(
             text(words)
-                .font(look::font(13.0, 500.0, 20.0))
-                .group_color(look.ink_text)
-                .nowrap(),
+                .font(look::font(12.5, 400.0, 18.0))
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0),
         )
+}
+
+/// A line of a form on a card: what it is about, small words under that, and
+/// the control.
+pub fn form_row(
+    look: &Look,
+    picture: &'static Icon,
+    name: &str,
+    about: &str,
+    control: impl IntoIterator<Item = El>,
+) -> El {
+    let about = (!about.is_empty()).then(|| {
+        text(about)
+            .font(look::font(12.0, 400.0, 16.0))
+            .color(look.text2)
+    });
+    row()
+        .min_h(54.0)
+        .px(14.0)
+        .py(9.0)
+        .gap(11.0)
+        .items_center()
+        .child(icon(picture, 18.0).color(look.text2))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(text(name).font(look::font(13.0, 600.0, 20.0)))
+                .children(about),
+        )
+        .children(control)
+}
+
+/// The line between two rows of a form.
+pub fn form_line(look: &Look) -> El {
+    el().h(1.0).mb(-1.0).ml(44.0).mr(14.0).fill(look.line)
 }
 
 pub fn switch(look: &Look, name: &str, on: bool) -> El {
@@ -347,6 +591,10 @@ fn face(look: &Look, kind: Kind) -> (El, Color) {
                 .fill(Color::WHITE.alpha(0.169))
                 .hover_fill(Color::WHITE.alpha(0.259)),
             Color::WHITE,
+        ),
+        Kind::Danger => (
+            button.fill(look.red_soft).hover_fill(look.red.alpha(0.2)),
+            look.red,
         ),
     }
 }

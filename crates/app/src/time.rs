@@ -6,7 +6,7 @@ use std::ops::{Add, Sub};
 const MINUTE: i64 = 60;
 const DAY: i64 = 24 * 60 * MINUTE;
 
-const WEEKDAYS: [&str; 7] = [
+pub const WEEKDAYS: [&str; 7] = [
     "Monday",
     "Tuesday",
     "Wednesday",
@@ -34,6 +34,25 @@ const MONTHS: [&str; 12] = [
 /// A time of day, in minutes since midnight.
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
 pub struct TimeOfDay(pub u16);
+
+impl TimeOfDay {
+    /// What a person typed, as "9", "930" or "09:30".
+    pub fn read(typed: &str) -> Option<Self> {
+        let typed = typed.trim();
+        let (hours, minutes) = match typed.split_once(':') {
+            Some(parts) => parts,
+            None if typed.len() > 2 => typed.split_at_checked(typed.len() - 2)?,
+            None => (typed, "00"),
+        };
+        let number = |digits: &str| {
+            let only_digits = digits.bytes().all(|digit| digit.is_ascii_digit());
+            only_digits.then(|| digits.parse::<u16>().ok()).flatten()
+        };
+        let fits = hours.len() <= 2 && minutes.len() == 2;
+        let (hours, minutes) = (number(hours)?, number(minutes)?);
+        (fits && hours < 24 && minutes < 60).then_some(Self(hours * 60 + minutes))
+    }
+}
 
 impl fmt::Display for TimeOfDay {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
