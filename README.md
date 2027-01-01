@@ -2,9 +2,9 @@
 
 Embargo is a free Mac app that blocks the apps and sites you choose, for the hours you choose. You pick how hard a block is to break: Easy, Hard or Locked.
 
-It isn't ready to download yet. The [issues](https://github.com/linhvu0711/embargo/issues) show what is being built.
+[Download Embargo](https://linhvu0711.github.io/embargo/) for your Mac. The [issues](https://github.com/linhvu0711/embargo/issues) show what comes next.
 
-To see how it will look and work, download [the prototype](docs/prototype/embargo.html) and open it in a browser. [`scope.md`](docs/prototype/scope.md) lists every screen in it.
+[The prototype](docs/prototype/embargo.html) shows every screen. Download it and open it in a browser. [`scope.md`](docs/prototype/scope.md) lists them.
 
 Embargo is for macOS 26 and 27 on Apple silicon.
 
