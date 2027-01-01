@@ -36,7 +36,7 @@ const WHATS_NEW: &str = concat!(
     env!("CARGO_PKG_VERSION")
 );
 
-/// Twice the widest icon on a screen with two pixels a point.
+/// Twice the widest icon in the window and the menu, for two pixels a point.
 const ICON_SIDE: u32 = 128;
 
 /// `on_reopen` takes a plain function, which holds no handle of its own.
@@ -276,7 +276,7 @@ fn look_for_apps(window: &'static AppHandle<Window>) {
             open.data.found(apps);
             let ids = open.data.without_icons();
             in_background("app-icons", move || {
-                let icons = read_icons(ids);
+                let icons = read_icons(ids, ICON_SIDE);
                 window.update(move |open, _| open.data.add_icons(icons));
             });
         });
@@ -284,9 +284,9 @@ fn look_for_apps(window: &'static AppHandle<Window>) {
 }
 
 /// The bundle ID of each app that has an icon, and that icon.
-fn read_icons(ids: Vec<String>) -> Vec<(String, Pixels)> {
+fn read_icons(ids: Vec<String>, side: u32) -> Vec<(String, Pixels)> {
     let read = |id: String| {
-        let icon = app_icon(&id, ICON_SIDE)?;
+        let icon = app_icon(&id, side)?;
         Some((id, Pixels::from_rgba(icon.side, icon.side, icon.rgba)))
     };
     ids.into_iter().filter_map(read).collect()

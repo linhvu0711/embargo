@@ -6,8 +6,10 @@ use embargo_app::screen::{self, Leave, Screen, Shown};
 use embargo_app::view::Rules;
 use embargo_app::window::Window;
 use embargo_core::View;
-use embargo_mac::{Cover, Place, app_icon, display_of};
-use rune::{App, OverlayHandle, OverlayPlacement, Pixels};
+use embargo_mac::{Cover, Place, display_of};
+use rune::{App, OverlayHandle, OverlayPlacement};
+
+use crate::{in_background, read_icons};
 
 /// Twice the largest icon on the screen, for a display with two pixels a point.
 const ICON_SIDE: u32 = 184;
@@ -29,13 +31,13 @@ impl BlockScreen {
         }
     }
 
+    /// The thread that hides the apps calls this. The first picture of an icon
+    /// can take seconds, so another thread draws it.
     pub fn cover(&'static self, cover: Cover) {
         let (covers, place) = match cover.place {
             Place::Middle(display) => (false, display),
             Place::Over(window) => (true, window),
         };
-        let icon = app_icon(&cover.id, ICON_SIDE)
-            .map(|icon| Pixels::from_rgba(icon.side, icon.side, icon.rgba));
         let shown = Shown {
             app: cover.app,
             id: cover.id,
@@ -44,7 +46,7 @@ impl BlockScreen {
         };
         self.panel.update(move |screen, _| {
             let size = (place.width as f32, place.height as f32);
-            let (width, height) = screen.show(shown, icon, size);
+            let (width, height) = screen.show(shown, size);
             // A small window gets a larger panel, and all of it stays in sight.
             let display = display_of(place);
             let right = display.x + display.width - f64::from(width);
@@ -61,6 +63,12 @@ impl BlockScreen {
             self.panel.show();
             if !covers {
                 self.panel.request_keys();
+            }
+            if let Some(id) = screen.without_icon() {
+                in_background("screen-icon", move || {
+                    let icons = read_icons(vec![id], ICON_SIDE);
+                    self.panel.update(move |screen, _| screen.add_icons(icons));
+                });
             }
         });
     }

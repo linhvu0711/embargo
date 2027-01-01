@@ -10,7 +10,7 @@ use embargo_core::View;
 use embargo_mac::place_of_icon;
 use rune::{App, OverlayHandle, OverlayPlacement, Tray, TrayError, TrayEvent, TrayIcon, TraySpec};
 
-use crate::{in_background, read_icons};
+use crate::{ICON_SIDE, in_background, read_icons};
 
 /// 22 points at twice the pixels. macOS colors them to suit the menu bar.
 const MARK: &[u8] = include_bytes!("../assets/menu-bar.png");
@@ -127,7 +127,7 @@ impl MenuBar {
             menu.open(display.height as f32);
             let ids = menu.data.without_icons();
             in_background("menu-icons", move || {
-                let icons = read_icons(ids);
+                let icons = read_icons(ids, ICON_SIDE);
                 self.menu.update(move |menu, _| menu.data.add_icons(icons));
             });
         });

@@ -9,7 +9,7 @@ use rune::{
 use crate::acts::Acts;
 use crate::look::{self, Look, Tone, font, title};
 use crate::marks::{self, item_icon};
-use crate::model::{App, BlockId, Data, Item, Step};
+use crate::model::{BlockId, Data, Item, Step};
 use crate::parts::{self, Kind, large_button, tall_button};
 use crate::solo::Solo;
 use crate::view::Rules;
@@ -86,18 +86,11 @@ impl Screen {
 
     /// From now on it is about this app. `size` is that of the display or of the
     /// window. Gives how large the panel must be.
-    pub fn show(
-        &mut self,
-        shown: Shown,
-        icon: Option<Pixels>,
-        (width, height): (f32, f32),
-    ) -> (f32, f32) {
-        self.data.apps = vec![App {
+    pub fn show(&mut self, shown: Shown, (width, height): (f32, f32)) -> (f32, f32) {
+        self.data.found(vec![embargo_core::App {
             id: shown.id.clone(),
             name: shown.app.clone(),
-            icon,
-            here: true,
-        }];
+        }]);
         self.shown = shown;
         self.data.refused = None;
         if let Some(view) = self.rules.as_ref().map(|rules| rules.view()) {
@@ -108,6 +101,16 @@ impl Screen {
         let around = 2.0 * COVER_PADDING;
         self.size = (width.max(inside + around), height.max(TALLEST + around));
         self.size
+    }
+
+    /// The bundle ID of the app, when its icon is still to come.
+    pub fn without_icon(&self) -> Option<String> {
+        let mut bare = self.data.without_icons().into_iter();
+        bare.find(|id| *id == self.shown.id)
+    }
+
+    pub fn add_icons(&mut self, icons: Vec<(String, Pixels)>) {
+        self.data.add_icons(icons);
     }
 
     /// What is true now. A break opens the app, so this has nothing to say.
