@@ -10,9 +10,10 @@ use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, extern_class, extern_methods,
     msg_send,
 };
+use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{
-    NSBundle, NSError, NSInteger, NSOperationQueue, NSSet, NSString, NSTimer, NSUserDefaults,
-    ns_string,
+    NSBundle, NSError, NSInteger, NSOperationQueue, NSSet, NSString, NSTimer, NSURL,
+    NSUserDefaults, ns_string,
 };
 
 use crate::is_in_front;
@@ -376,6 +377,13 @@ impl Updates {
         let tell = RcBlock::new(move || on_main(|updater| updater.blocks_run_until(until)));
         // SAFETY: the block holds only a time, which any thread may hold.
         unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&tell) };
+    }
+}
+
+/// Opens this address in the person's browser.
+pub fn open_page(address: &str) {
+    if let Some(address) = NSURL::URLWithString(&NSString::from_str(address)) {
+        NSWorkspace::sharedWorkspace().openURL(&address);
     }
 }
 

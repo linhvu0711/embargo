@@ -14,13 +14,21 @@ use embargo_core::{Refusal, Reply, Request, Update, View};
 use embargo_engine::{Engine, Handle};
 use embargo_mac::{
     BROWSERS, Blocker, Event, System, Updates, app_icon, come_to_front, command_link,
-    installed_apps, is_in_front, start_is_quiet,
+    installed_apps, is_in_front, open_page, start_is_quiet,
 };
 use rune::{App, AppHandle, Chrome, Pixels, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
+use rune_notify::Notification;
 
 const QUIT: &str = "quit";
 /// Starts Embargo with no window, as the `embargo` command does.
 const NO_WINDOW: &str = "--no-window";
+
+/// The notice after an update.
+const UPDATED: &str = "updated";
+const WHATS_NEW: &str = concat!(
+    "https://github.com/linhvu0711/embargo/releases/tag/v",
+    env!("CARGO_PKG_VERSION")
+);
 
 /// 22 points at twice the pixels. macOS colors it to suit the menu bar.
 const MENU_BAR_ICON: &[u8] = include_bytes!("../assets/menu-bar.png");
@@ -105,6 +113,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         TrayEvent::Menu(id) if id == QUIT => handle.quit(),
         _ => {}
     })?;
+    // A click on a notice can also start Embargo, so this comes first.
+    rune_notify::on_click(|click| {
+        if click.id == UPDATED {
+            open_page(WHATS_NEW);
+        }
+    });
+    if engine.was_updated() {
+        let title = concat!("Updated to ", env!("CARGO_PKG_VERSION"));
+        rune_notify::post(&Notification::new(UPDATED, title).body("See what is new"));
+    }
     app.run();
     Ok(())
 }

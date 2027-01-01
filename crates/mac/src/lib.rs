@@ -21,7 +21,7 @@ pub use browsers::{BROWSERS, Browser, Tabs};
 pub use front::{come_to_front, is_in_front};
 pub use icon::{Icon, app_icon};
 pub use system::{System, installed_apps};
-pub use updates::{Updates, start_is_quiet};
+pub use updates::{Updates, open_page, start_is_quiet};
 pub use windows::Windows;
 
 use block_page::BlockPage;

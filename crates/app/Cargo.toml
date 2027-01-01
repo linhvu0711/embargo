@@ -13,6 +13,7 @@ rune.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 embargo-engine.workspace = true
 embargo-mac.workspace = true
+rune-notify.workspace = true
 
 [lints.rust]
 unsafe_code = "forbid"
