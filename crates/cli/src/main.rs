@@ -22,7 +22,7 @@ use print::Reader;
 
 /// Block apps and sites on this Mac.
 #[derive(Parser)]
-#[command(name = "embargo", flatten_help = true)]
+#[command(name = "embargo")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -49,13 +49,11 @@ enum Ask {
     /// Stop a block
     Stop(Stop),
     /// The lists of apps and sites that blocks use
-    #[command(flatten_help = true)]
     List {
         #[command(subcommand)]
         command: ListCommand,
     },
     /// The blocks that start and end by themselves
-    #[command(flatten_help = true)]
     Scheduled {
         #[command(subcommand)]
         command: ScheduledCommand,
