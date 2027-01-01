@@ -1,15 +1,42 @@
-//! What is on the blocklist, and whether an app or a page is on it.
+//! The lists a person makes, and what is blocked right now.
 
 use alloc::{string::String, vec, vec::Vec};
 
-/// The apps and sites that are blocked.
-#[derive(Clone, Debug)]
-pub struct Blocklist {
+use serde::{Deserialize, Serialize};
+
+use crate::Site;
+use crate::site::host;
+
+/// Stays the same when the list gets another name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListId(pub(crate) u64);
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct App {
+    /// The bundle ID.
+    pub id: String,
+    /// The name the person knows it by.
+    pub name: String,
+}
+
+/// A named set of apps and sites.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct List {
+    pub id: ListId,
+    pub name: String,
+    pub apps: Vec<App>,
+    pub sites: Vec<Site>,
+}
+
+/// The apps and sites that are blocked right now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Held {
     pub sites: Vec<String>,
+    /// Bundle IDs.
     pub apps: Vec<String>,
 }
 
-impl Blocklist {
+impl Held {
     /// Stands in for the person's own lists until #3 brings them.
     pub fn fixed() -> Self {
         Self {
@@ -36,16 +63,6 @@ impl Blocklist {
     }
 }
 
-/// The host in lower case. A browser reads `\` as `/`, and shows the source
-/// of a page under an address with `view-source:` in front.
-fn host(address: &str) -> Option<String> {
-    let (_, rest) = address.split_once("://")?;
-    let end = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
-    let host = rest[..end].rsplit('@').next()?;
-    let host = host.split(':').next()?;
-    Some(host.trim_end_matches('.').to_ascii_lowercase())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -53,7 +70,7 @@ mod tests {
     #[test]
     fn blocks_the_site_and_its_subdomains_only() {
         // Given
-        let list = Blocklist {
+        let list = Held {
             sites: vec!["youtube.com".into()],
             apps: vec![],
         };

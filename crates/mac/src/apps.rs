@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use embargo_core::{Blocklist, Step, Why, next_step};
+use embargo_core::{Held, Step, Why, next_step};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
 use objc2_foundation::{NSArray, NSString};
@@ -54,7 +54,7 @@ impl Pick {
 }
 
 pub(crate) fn watch(
-    list: Blocklist,
+    list: Held,
     browsers: &'static [Browser],
     page: BlockPage,
     on_event: OnEvent,
@@ -80,7 +80,7 @@ pub(crate) fn watch(
 }
 
 struct Watcher {
-    list: Arc<Blocklist>,
+    list: Arc<Held>,
     browsers: &'static [Browser],
     page: BlockPage,
     on_event: OnEvent,

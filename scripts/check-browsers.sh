@@ -34,7 +34,7 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT TERM
 
-if pid="$(pgrep -x Embargo)"; then
+if pid="$(pgrep -x EmbargoApp)"; then
   embargo="$(ps -o comm= -p "$pid")"
   embargo="${embargo%/Contents/MacOS/*}"
   echo "Embargo was running. It opens again after the check." >&2

@@ -19,7 +19,7 @@ This file is the Standard: the rules for how code is written in this repo. Read 
 
 ## Structure
 
-- `core` decides, `mac` acts, `app` draws. A rule about blocking goes in `crates/core`, a call into macOS in `crates/mac`, a screen in `crates/app`.
+- `core` decides, `engine` keeps and answers, `mac` acts, `app` draws, `cli` asks. A rule about blocking goes in `crates/core`, the saved file and the socket in `crates/engine`, a call into macOS in `crates/mac`, a screen in `crates/app`, and the `embargo` command in `crates/cli`.
 - `unsafe` code is only in `mac`. Every other crate sets `unsafe_code = "forbid"`.
 - Each `.rs` file starts with a `//!` comment that says what it holds.
 

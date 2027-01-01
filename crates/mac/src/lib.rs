@@ -4,15 +4,17 @@ pub mod apple_events;
 mod apps;
 mod block_page;
 mod browsers;
+mod system;
 mod windows;
 
 use std::io;
 use std::sync::Arc;
 use std::time::Instant;
 
-use embargo_core::{Blocklist, Why};
+use embargo_core::{Held, Why};
 
 pub use browsers::{BROWSERS, Browser, Tabs};
+pub use system::System;
 
 use block_page::BlockPage;
 
@@ -77,7 +79,7 @@ pub struct Blocker {
 impl Blocker {
     /// `on_event` is called from the blocker's own threads.
     pub fn start(
-        list: Blocklist,
+        list: Held,
         browsers: &'static [Browser],
         on_event: impl Fn(Event) + Send + Sync + 'static,
     ) -> io::Result<Blocker> {

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use embargo_core::{Answer, Blocklist, Watch, Why};
+use embargo_core::{Answer, Held, Watch, Why};
 use objc2::rc::autoreleasepool;
 
 use crate::apple_events::{Code, Descriptor, Failure, Permission, Target};
@@ -121,7 +121,7 @@ impl Watched {
     pub(crate) fn start(
         browser: &'static Browser,
         pid: i32,
-        list: Arc<Blocklist>,
+        list: Arc<Held>,
         page: BlockPage,
     ) -> io::Result<Arc<Watched>> {
         let watched = Arc::new(Watched {
@@ -164,7 +164,7 @@ struct Watcher {
     tabs: &'static Tabs,
     target: Target,
     allowed: bool,
-    list: Arc<Blocklist>,
+    list: Arc<Held>,
     page: BlockPage,
     /// When each address was swapped, while a tab still shows it.
     swapped: HashMap<String, Instant>,

@@ -6,12 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[[bin]]
-name = "embargo"
-path = "src/main.rs"
-
 [dependencies]
 embargo-core.workspace = true
+embargo-engine.workspace = true
 embargo-mac.workspace = true
 rune.workspace = true
 
