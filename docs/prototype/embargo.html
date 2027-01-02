@@ -735,7 +735,6 @@ function appScreen(){const x=appNow(),over=cardUp(),done=!held(x).length,asks=he
  if(S.app==='would not hide'&&over)return fakeWin('Discord',`<div class="cover fillc L-${soloTone(x)}" ${look()}><div>${solo(x,1)}${done?'':'<p style="margin-top:18px;font-size:12px;line-height:17px;text-align:center;opacity:.9">Discord would not hide, so Embargo covers it. It is still open and you lose no work.</p>'}</div></div>`)
  if(!over)return fakeWin(nm(x))
  return fakeWin('Report.md')+(S.gone?'':`<div class="bscreen fillc L-${soloTone(x)}" data-k="bs" ${look()}>${solo(x,1)}${asks||done?'':`<div style="margin-top:14px">${btn('shut','Back to work',{c:'sol w l'})}</div>`}</div>`)}
-/* ---------- menu + bar + notice ---------- */
 function bar(){const b=S.blocks.slice().sort((a,c)=>c.end-a.end)[0],br=S.blocks.find(free)
  const nameOf={window:'Embargo','first run':'Embargo','block page':'Brave Browser','block screen':cardUp()&&S.app!=='would not hide'?'Obsidian':nm(appNow())}[S.screen]
  return `<b>${nameOf}</b><span class="st">File</span><span class="st">Edit</span><span class="st">View</span><span class="st">Window</span><span class="sp"></span><button class="mbi ${S.menu?'on':''}" data-a="menu" id="mbi" aria-label="Embargo menu">${i(br?'cup':'mark')}${br?`<span class="num" data-left="${br.breakEnd}">${left(br.breakEnd-now())}</span>`:b?`<span class="num" data-short="${b.end}">${short(b.end-now())}</span>`:''}</button><span class="st">${i('wifi')}</span><span class="num" data-clock>${dateLine()}</span>`}
