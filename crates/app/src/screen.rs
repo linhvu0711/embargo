@@ -1,5 +1,7 @@
 //! The block screen: what stands in place of a blocked app.
 
+use std::time::{Duration, Instant};
+
 use embargo_core::{Access, Holding, Press, Target, View, Why};
 use rune::{
     Align, Color, Cx, El, KeyPolicy, OverlayOptions, OverlayPlacement, OverlaySpec, Pixels,
@@ -26,6 +28,9 @@ const COVER_PADDING: f32 = 20.0;
 const TALLEST: f32 = 540.0;
 /// What the display keeps free of the rows of several blocks.
 const AROUND_ROWS: f32 = 290.0;
+/// A click sooner than this was not meant for the screen. macOS can also show
+/// an app again just after it was hidden, which brings the screen back.
+const SETTLE: Duration = Duration::from_millis(300);
 
 /// What only the app around the screen can do. Each closes the screen.
 pub enum Leave {
@@ -51,6 +56,7 @@ pub struct Screen {
     holding: Option<Holding>,
     /// Of the display or of the window.
     size: (f32, f32),
+    came: Option<Instant>,
     go: fn(Leave),
     /// None for a screen that only draws.
     rules: Option<Box<dyn Rules>>,
@@ -64,6 +70,7 @@ impl Screen {
             shown,
             holding: None,
             size: (920.0, 760.0),
+            came: None,
             go: |_| (),
             rules: None,
         }
@@ -96,6 +103,7 @@ impl Screen {
         if let Some(view) = self.rules.as_ref().map(|rules| rules.view()) {
             self.learn(view);
         }
+        self.came = Some(Instant::now());
         // The card does not fit in a small window.
         let inside = if self.solo().many() { MANY } else { ONE };
         let around = 2.0 * COVER_PADDING;
@@ -155,7 +163,8 @@ impl Screen {
     }
 
     fn dismiss(&mut self) {
-        if !self.stays() {
+        let settled = self.came.is_none_or(|came| came.elapsed() > SETTLE);
+        if settled && !self.stays() {
             (self.go)(Leave::Away);
         }
     }
