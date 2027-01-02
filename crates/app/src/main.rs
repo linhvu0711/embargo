@@ -17,10 +17,11 @@ use embargo_app::screen::Leave;
 use embargo_app::view::Rules;
 use embargo_app::window::{self, Ask, Window};
 use embargo_core::{Refusal, Reply, Request, Update, View};
-use embargo_engine::{Engine, Handle};
+use embargo_engine::{Engine, Handle, Leaving};
 use embargo_mac::{
     BROWSERS, Blocker, Event, NO_WINDOW, Page, PageFiles, Swapped, System, Updates, app_icon,
     boot_id, come_to_front, command_link, installed_apps, is_in_front, open_page, start_is_quiet,
+    start_watcher,
 };
 use menu_bar::MenuBar;
 use rune::{App, AppHandle, Chrome, Pixels, QuitReason, QuitResponse, Tx};
@@ -139,6 +140,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     let rules = InProcess(engine.handle());
     RULES.get_or_init(|| rules.clone());
+    // Only now, since the watcher opens an Embargo that doesn't run.
+    let started = thread::Builder::new()
+        .name("watcher".into())
+        .spawn(start_watcher);
+    if let Err(error) = started {
+        eprintln!("Embargo won't open by itself: {error}");
+    }
     let screen = BlockScreen::add_to(&mut app, rules.clone(), leave);
     SCREEN.get_or_init(|| screen);
     menu_bar.start(rules.clone(), go)?;
@@ -249,11 +257,18 @@ fn leave(what: Leave) {
 
 /// A strict block also holds Embargo itself, but never the whole Mac.
 fn may_quit(window: &mut Window, why: QuitReason, _: &mut Tx) -> QuitResponse {
-    if why == QuitReason::SessionEnd || window.may_quit() {
-        return QuitResponse::Quit;
+    let leaving = if why == QuitReason::SessionEnd {
+        Leaving::LoggedOut
+    } else if window.may_quit() {
+        Leaving::Quit
+    } else {
+        show_window();
+        return QuitResponse::Defer;
+    };
+    if let Some(InProcess(engine)) = RULES.get() {
+        engine.will_quit(leaving);
     }
-    show_window();
-    QuitResponse::Defer
+    QuitResponse::Quit
 }
 
 fn show_window() {

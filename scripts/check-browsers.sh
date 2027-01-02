@@ -38,7 +38,7 @@ if pid="$(pgrep -x EmbargoApp)"; then
   embargo="$(ps -o comm= -p "$pid")"
   embargo="${embargo%/Contents/MacOS/*}"
   echo "Embargo was running. It opens again after the check." >&2
-  kill "$pid"
+  bash scripts/quit.sh
 fi
 
 # Terminal may press keys once it has the Accessibility permission.

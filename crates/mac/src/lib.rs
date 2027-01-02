@@ -12,6 +12,7 @@ mod icon;
 mod open;
 mod system;
 mod updates;
+mod watcher;
 mod windows;
 
 use std::io;
@@ -28,6 +29,7 @@ pub use icon::{Icon, app_icon};
 pub use open::{NO_WINDOW, open_app};
 pub use system::{System, installed_apps};
 pub use updates::{Updates, open_page, start_is_quiet};
+pub use watcher::{is_kept_closed, open_login_items, start_watcher};
 pub use windows::Windows;
 
 use block_page::BlockPage;

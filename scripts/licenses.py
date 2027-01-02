@@ -12,7 +12,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 
-ROOT_PACKAGES = ("embargo-app", "embargo-cli")
+ROOT_PACKAGES = ("embargo-app", "embargo-cli", "embargo-watcher")
 TARGET_TRIPLE = "aarch64-apple-darwin"
 OBJC2_REPO = "https://github.com/madsmtm/objc2"
 OBJC2_NOTICE_REL = pathlib.Path("scripts/licenses/objc2-MIT.txt")

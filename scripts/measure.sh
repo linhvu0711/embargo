@@ -63,7 +63,7 @@ finish() {
   rm -rf "$work"
 }
 trap finish EXIT
-quit EmbargoApp
+bash scripts/quit.sh
 
 # Each build has a home folder of its own, so the person's lists and blocks
 # are never touched.
