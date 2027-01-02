@@ -699,7 +699,6 @@ function shAi(){const st=AI[S.ai]
  <div class="seg" role="radiogroup" aria-label="AI app">${Object.keys(AI).map(k=>`<button role="radio" aria-checked="${S.ai===k}" class="${S.ai===k?'on':''}" data-a="ai" data-v="${k}">${k}</button>`).join('')}</div>
  <ol class="card how" data-k="${S.ai}">${st.map(([t,code],n)=>`<li><i>${n+1}</i><div class="g"><div class="ti"><span>${t.replace('%L',esc(exList()))}</span>${code?copyB('ai','Copy'):''}</div>${code?`<div class="code"><span>${esc(code)}</span></div>`:''}</div></li>`).join('')}</ol></div>
  <div class="foot"><span class="g"></span>${btn('close','Done',{c:'p'})}</div></div>`}
-/* ---------- dialogs ---------- */
 const passWords=b=>{const more=S.blocks.filter(x=>x.level==='locked').length>1;return{h:`This block is locked until ${clock(b.end)}`,p:`Your emergency pass can end ${more?'every Locked block':'it'} now. You get one a week, so the next one comes on ${passDay()}.`}}
 function dialog(){const d=S.dlg,box=(h,p,a,c='',t='')=>`<div class="dlg ${c}" role="alertdialog" data-k="dl">${c==='mac'?`<div style="display:grid;place-items:center;margin-bottom:12px">${logo(56)}</div>`:t}<h2>${h}</h2><p>${p}</p><div class="acts">${a}</div></div>`
  if(d.k==='pass'){const w=passWords(d.b);return box(w.h,w.p,btn('dlg-x','Keep the block',{c:'p'})+btn('pass-go','Use emergency pass',{c:'d'}),'',tile('locked','locked','l'))}
