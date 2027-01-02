@@ -4,29 +4,15 @@
 //! A [`Failure`] holds a number and never the text macOS adds, which can
 //! repeat a page address.
 
-use std::sync::{Mutex, mpsc};
-use std::thread;
 use std::time::Duration;
 
-use objc2::rc::{Retained, autoreleasepool};
-use objc2_core_services::AEDeterminePermissionToAutomateTarget;
+use objc2::rc::Retained;
 use objc2_foundation::{NSAppleEventDescriptor, NSAppleEventSendOptions, NSData, NSString};
 
 /// The four letters that name a class, a property or a command.
 pub type Code = [u8; 4];
 
 pub const WINDOW: Code = *b"cwin";
-
-/// May Embargo send events to an app?
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Permission {
-    Allowed,
-    /// The person hasn't been asked yet.
-    NotAsked,
-    Refused,
-    /// The app isn't running, or isn't ready yet.
-    Gone,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -45,46 +31,6 @@ impl Failure {
             code => Self::Other(code),
         }
     }
-}
-
-/// How long an answer about permission takes at most, when there is one.
-const ANSWER_LIMIT: Duration = Duration::from_secs(5);
-
-/// How many questions about one process may wait for an answer. Each holds a
-/// thread, maybe for good.
-const WAITING_LIMIT: usize = 5;
-
-/// What macOS says about the app with this process ID, with no question to the
-/// person. It sometimes never answers about an app that just started, so a
-/// thread of its own asks, and `Gone` means to ask again.
-pub fn permission_now(pid: i32) -> Permission {
-    /// The process ID of each question without an answer.
-    static WAITING: Mutex<Vec<i32>> = Mutex::new(Vec::new());
-    let mut waiting = WAITING.lock().unwrap();
-    if waiting.iter().filter(|one| **one == pid).count() >= WAITING_LIMIT {
-        return Permission::Gone;
-    }
-    let (tell, answer) = mpsc::channel();
-    let asking = thread::Builder::new()
-        .name("permission".into())
-        .spawn(move || {
-            let now = autoreleasepool(|_| Target::process(pid).permission(false));
-            let mut waiting = WAITING.lock().unwrap();
-            if let Some(place) = waiting.iter().position(|one| *one == pid) {
-                waiting.swap_remove(place);
-            }
-            // Nobody listens after the limit.
-            let _ = tell.send(now);
-        });
-    if let Err(error) = asking {
-        eprintln!("Embargo can't ask macOS about a browser: {error}");
-        return Permission::Gone;
-    }
-    waiting.push(pid);
-    drop(waiting);
-    answer
-        .recv_timeout(ANSWER_LIMIT)
-        .unwrap_or(Permission::Gone)
 }
 
 /// A value, or the name of a thing in the other app.
@@ -223,20 +169,6 @@ pub struct Target(Retained<NSAppleEventDescriptor>);
 impl Target {
     pub fn process(pid: i32) -> Self {
         Self(NSAppleEventDescriptor::descriptorWithProcessIdentifier(pid))
-    }
-
-    /// With `ask`, macOS asks the person if it hasn't yet, and this waits for
-    /// the answer.
-    pub fn permission(&self, ask: bool) -> Permission {
-        let any = number(*b"****");
-        // SAFETY: the descriptor lives as long as `self`.
-        let code = unsafe { AEDeterminePermissionToAutomateTarget(self.0.aeDesc(), any, any, ask) };
-        match code {
-            0 => Permission::Allowed,
-            -1744 => Permission::NotAsked,
-            -1743 => Permission::Refused,
-            _ => Permission::Gone,
-        }
     }
 
     pub fn get(&self, what: &Descriptor, limit: Duration) -> Result<Option<Descriptor>, Failure> {

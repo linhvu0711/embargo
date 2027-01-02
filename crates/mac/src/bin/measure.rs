@@ -15,7 +15,8 @@ use std::process::{Child, Command, ExitCode};
 use std::time::{Duration, Instant};
 use std::{env, io, thread};
 
-use embargo_mac::apple_events::{Descriptor, Permission, Target};
+use embargo_mac::apple_events::{Descriptor, Target};
+use embargo_mac::permission::{self, Now, Permission};
 use embargo_mac::{BROWSERS, Browser, Rect, Tabs, Windows, display_of};
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -291,7 +292,7 @@ fn fill(browser: &Browser) -> Result<(), String> {
     stop_waiting(opening);
     let app = running(browser.bundle_id).ok_or_else(|| format!("{name} quit."))?;
     let target = Target::process(app.processIdentifier());
-    if target.permission(true) != Permission::Allowed {
+    if permission::ask(browser) != Now::Says(Permission::Allowed) {
         return Err(format!("Embargo isn't allowed to see the tabs of {name}."));
     }
     let count = || {
