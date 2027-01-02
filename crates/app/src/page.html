@@ -327,12 +327,18 @@ const show = (next) => {
   go()
 }
 
-/** What Embargo needs to know this page again after a restart. */
+/** What Embargo needs to know this page again after a restart. The tab's own
+    storage keeps it through a reload, and throws where a person blocks cookies. */
 let behind
+try {
+  behind = sessionStorage.getItem(location.pathname)
+} catch {}
 const keepBehind = async () => {
   try {
     const answer = await fetch(`${location.pathname}/behind`)
-    if (answer.ok) behind = await answer.text()
+    if (!answer.ok) return
+    behind = await answer.text()
+    sessionStorage.setItem(location.pathname, behind)
   } catch {}
 }
 
@@ -376,7 +382,7 @@ addEventListener('DOMContentLoaded', async () => {
     // Embargo may have quit. Then nobody needs to know that the page is shown.
     requestAnimationFrame(() => fetch(`${location.pathname}/shown`, { method: 'POST' }).catch(() => {})),
   )
-  keepBehind()
+  if (!behind) keepBehind()
   const eachSecond = () => {
     setTimeout(() => {
       if (!document.hidden) look()

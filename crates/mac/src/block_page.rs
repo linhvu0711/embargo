@@ -145,13 +145,15 @@ impl BlockPage {
         if secret.len() != 32 || !secret.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return None;
         }
-        if (method, what) == ("PUT", "") {
-            return self.take_back(secret, body);
+        // A tab from before a restart needs these while its page isn't known.
+        match (method, what) {
+            ("GET", "") => return Some(self.html(secret)),
+            ("GET", "font") => return Some(answer("font/ttf", self.files.font)),
+            ("PUT", "") => return self.take_back(secret, body),
+            _ => {}
         }
         let instead_of = self.pages.lock().unwrap().get(secret)?.instead_of.clone();
         match (method, what) {
-            ("GET", "") => Some(self.html(secret)),
-            ("GET", "font") => Some(answer("font/ttf", self.files.font)),
             ("GET", "behind") => Some(behind(&instead_of)),
             ("GET", "state") => Some(json(&self.page.state(&instead_of))),
             ("POST", "act") => Some(json(&self.page.act(&instead_of, body))),
@@ -369,9 +371,16 @@ mod tests {
         let own = page.host();
         let last = one.chars().last().unwrap();
         let wrong = one[..one.len() - 1].to_owned() + if last == '0' { "1" } else { "0" };
-        let table: [Row; 18] = [
+        let short = one[..one.len() - 1].to_owned();
+        let table: [Row; 22] = [
             ("GET", "", &one, &own, "200", None),
-            ("GET", "", &wrong, &own, "404", None),
+            // A tab that loads again after a restart isn't known yet.
+            ("GET", "", &wrong, &own, "200", None),
+            ("GET", "", &short, &own, "404", None),
+            ("GET", "/behind", &wrong, &own, "404", None),
+            // A browser asks this before it sends PUT for another website.
+            ("OPTIONS", "", &wrong, &own, "404", None),
+            ("PUT", "", &wrong, "example.com", "404", None),
             ("GET", "", &one, "example.com", "404", None),
             ("POST", "/shown", &wrong, &own, "404", None),
             ("POST", "/shown", &one, "example.com", "404", None),
