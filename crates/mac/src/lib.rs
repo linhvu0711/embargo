@@ -13,6 +13,7 @@ mod open;
 mod permits;
 mod system;
 mod updates;
+mod wake;
 mod watcher;
 mod windows;
 
@@ -36,6 +37,7 @@ pub use windows::Windows;
 
 use block_page::BlockPage;
 pub use block_page::{Page, PageFiles, Swapped};
+use wake::Wake;
 
 /// What happened.
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +115,7 @@ type Opened = Arc<Mutex<Option<String>>>;
 pub struct Blocker {
     held: Shared,
     opened: Opened,
+    wake: Arc<Wake>,
 }
 
 impl Blocker {
@@ -131,18 +134,33 @@ impl Blocker {
         })?;
         let held = Shared::default();
         let opened = Opened::default();
-        apps::watch(held.clone(), opened.clone(), browsers, page, on_event)?;
-        Ok(Blocker { held, opened })
+        let wake = Arc::new(Wake::default());
+        apps::watch(
+            held.clone(),
+            opened.clone(),
+            wake.clone(),
+            browsers,
+            page,
+            on_event,
+        )?;
+        Ok(Blocker { held, opened, wake })
     }
 
     /// Blocks this from now on, and nothing else.
     pub fn block(&self, held: Held) {
-        *self.held.lock().unwrap() = Arc::new(held);
+        let mut now = self.held.lock().unwrap();
+        if **now == held {
+            return;
+        }
+        *now = Arc::new(held);
+        drop(now);
+        self.wake.news();
     }
 
     /// Brings back the app with this bundle ID, once it is not blocked. The
     /// watcher does it, so that it does not hide the app again.
     pub fn open(&self, id: String) {
         *self.opened.lock().unwrap() = Some(id);
+        self.wake.news();
     }
 }

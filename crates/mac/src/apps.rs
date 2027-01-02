@@ -14,6 +14,7 @@ use objc2_foundation::{NSArray, NSString};
 use crate::block_page::BlockPage;
 use crate::browsers::{Browser, Hold, Watched};
 use crate::displays::{display_of, display_with_pointer};
+use crate::wake::Wake;
 use crate::windows::Windows;
 use crate::{Cover, Event, Opened, Place, Rect, Shared};
 
@@ -56,6 +57,7 @@ impl Pick {
 pub(crate) fn watch(
     held: Shared,
     opened: Opened,
+    wake: Arc<Wake>,
     browsers: &'static [Browser],
     page: BlockPage,
     on_event: OnEvent,
@@ -73,9 +75,10 @@ pub(crate) fn watch(
         shown: None,
     };
     thread::Builder::new().name("apps".into()).spawn(move || {
+        let mut seen = 0;
         loop {
             autoreleasepool(|_| watcher.round());
-            thread::sleep(ROUND);
+            wake.sleep(&mut seen, Some(ROUND));
         }
     })?;
     Ok(())

@@ -10,7 +10,8 @@ use core::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BlockId, FirstRun, FirstStep, Level, List, Running, Scheduled, ScheduledId, TimeOfDay, When,
+    BlockId, FirstRun, FirstStep, Level, List, Running, Scheduled, ScheduledId, TimeOfDay,
+    Timestamp, When,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -241,6 +242,18 @@ pub struct Holding {
 }
 
 impl View {
+    /// The same, but for the time of day and what counts down. Two of these
+    /// differ when more than the time changed.
+    pub fn without_time(&self) -> Self {
+        let mut view = self.clone();
+        view.now.at = Timestamp(0);
+        view.now.time = TimeOfDay::at_minute(0);
+        for block in &mut view.running {
+            block.seconds_left = 0;
+        }
+        view
+    }
+
     pub fn holding(&self, target: &Target) -> Holding {
         let has = |block: &&Running| {
             let list = self.lists.iter().find(|list| list.id == block.list);
