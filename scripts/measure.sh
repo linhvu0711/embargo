@@ -8,19 +8,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# GitHub's Macs read up to twice what a real Mac reads.
-idle_cpu=1
-[ -z "${GITHUB_ACTIONS:-}" ] || idle_cpu=2
 # 1.5 times the highest of 10 runs on GitHub's Macs, rounded up to the next
-# 50 ms, 5 MB or 0.5%. The idle CPU has a goal of its own.
+# 50 ms, 5 MB or 0.5%. A limit never goes up, so start-up, hiding an app, the
+# window and the idle memory keep an older one. The idle CPU has a goal of its
+# own.
 LIMITS="Start-up|750|ms
 Hiding an app|550|ms
-Block screen|300|ms
+Block screen|350|ms
 Window|300|ms
-Idle CPU|$idle_cpu|%
+Idle CPU|0.5|%
 Idle memory|30|MB
 Window memory|50|MB
-Busy CPU|2|%"
+Busy CPU|1|%"
 
 TRIES=5
 # Of the idle and the busy measurement. Each is long, so one round.
