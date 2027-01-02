@@ -355,7 +355,11 @@ fn on_permits(ask: permits::Ask) {
             permits::Ask::Allow(browser) => {
                 allow(&browser);
                 look_at_permits(window, LOOK.lock().unwrap());
-                window.update(|window, _| window.browser_answered());
+                window.update(|window, _| {
+                    window.browser_answered();
+                    // macOS puts the browser it asked about in front.
+                    come_to_front();
+                });
             }
             permits::Ask::BrowserSettings(browser) => {
                 open_page(AUTOMATION);
