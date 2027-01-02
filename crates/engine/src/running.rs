@@ -85,11 +85,14 @@ impl Running {
         let file = RunningFile::open(folder)?;
         // The watcher holds it only while it writes one word.
         file.0.lock()?;
-        file.write(Word::Runs, boot)?;
         Ok(Self {
             file,
             boot: boot.into(),
         })
+    }
+
+    pub(crate) fn has_started(&self) -> io::Result<()> {
+        self.file.write(Word::Runs, &self.boot)
     }
 
     pub(crate) fn will_quit(&self, why: Leaving) -> io::Result<()> {
@@ -122,7 +125,7 @@ pub fn keep_open(
     };
     let mut opened: Option<Instant> = None;
     while opens {
-        // Else an Embargo that fails at once would open without end.
+        // Else an Embargo that crashes at once would open all the time.
         if let Some(opened) = opened {
             pause(START_LIMIT.saturating_sub(opened.elapsed()));
         }
@@ -207,7 +210,11 @@ mod tests {
         ] {
             // Given
             let folder = TempFolder::new();
-            let start = |boot| Engine::start(&folder.0, NoApps, boot, |_| {}).unwrap();
+            let start = |boot| {
+                let engine = Engine::start(&folder.0, NoApps, boot, |_| {}).unwrap();
+                engine.handle().has_started().unwrap();
+                engine
+            };
             if !watcher_is_first {
                 end(start("today"), how);
             }
@@ -229,5 +236,22 @@ mod tests {
                 assert_eq!((back, done), (usize::from(comes_back), true), "{row:?}");
             });
         }
+    }
+
+    #[test]
+    fn gives_up_on_an_embargo_that_fails_to_start() {
+        // Given
+        let folder = TempFolder::new();
+        let mut opened = 0;
+        let fail = || {
+            opened += 1;
+            assert!(opened <= TRIES, "it opens without end");
+            drop(Engine::start(&folder.0, NoApps, "today", |_| {}).unwrap());
+        };
+        // When
+        let done = keep_open(&folder.0, "today", |_| {}, fail);
+        // Then
+        assert_eq!(done.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert_eq!(opened, TRIES);
     }
 }

@@ -165,6 +165,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let title = concat!("Updated to ", env!("CARGO_PKG_VERSION"));
         rune_notify::post(&Notification::new(UPDATED, title).body("See what is new"));
     }
+    engine.handle().has_started()?;
     app.run();
     Ok(())
 }

@@ -64,6 +64,12 @@ impl Handle {
         self.keeper.view()
     }
 
+    /// Nothing can fail the start any more. From now on, Embargo opens again
+    /// after a force-quit.
+    pub fn has_started(&self) -> io::Result<()> {
+        self.running.has_started()
+    }
+
     /// Embargo is about to end the normal way, so it stays closed. A
     /// force-quit gives it no time to say so.
     pub fn will_quit(&self, why: Leaving) {
