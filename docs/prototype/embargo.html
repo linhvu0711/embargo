@@ -774,7 +774,6 @@ function tick(){let ch=false;const n=now()
  desk.querySelectorAll('[data-short]').forEach(e=>{const v=short(+e.dataset.short-n);if(e.textContent!==v)e.textContent=v})
  desk.querySelectorAll('[data-ra]').forEach(e=>{const k=lit(+e.dataset.ra,+e.dataset.rz);if(e.dataset.n!==k+''){e.dataset.n=k;e.querySelectorAll('rect').forEach((r,j)=>r.classList.toggle('on',j>=RN-k))}})
  const c=desk.querySelector('[data-clock]'),v=dateLine();if(c&&c.textContent!==v){c.textContent=v;draw()}}
-/* ---------- actions ---------- */
 let uid=10
 const B=id=>S.blocks.find(b=>b.id===id)
 const startBlock=(list,min,level)=>{S.blocks.unshift({id:'b'+(++uid),name:L(list).name,list,level,start:now(),end:now()+min*MIN,phase:'run',wait:30})}
