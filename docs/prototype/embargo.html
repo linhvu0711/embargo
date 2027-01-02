@@ -560,7 +560,6 @@ const freshSched=()=>[
  {id:'s2',name:'Afternoon focus',list:'social',days:[0,2,4],start:'13:00',end:'17:00',level:'hard'},
  {id:'s3',name:'Wind-down',list:'evenings',days:[0,1,2,3,4,5,6],start:'22:00',end:'07:00',level:'locked'}]
 const freshFirst=()=>({step:1,off:[],added:[],q:'',get items(){return firstAll(this).filter(x=>!this.off.includes(x))},name:'Distractions',allowed:{safari:true}})
-/* ---------- state ---------- */
 const S={screen:'window',page:'blocks',menu:false,menuForm:false,lists:freshLists(),sched:freshSched(),blocks:[],pass:true,pop:null,sheet:null,dlg:null,notice:'none',
  browsers:'allowed',notif:'allowed',login:'on',update:'up to date',cli:'not installed',apploading:false,app:'hidden',look:'System',autoUpdate:true,comeBack:true,ai:'Claude Code',copied:null,
  quick:{list:'social',len:60,level:'easy'},first:freshFirst()}
