@@ -490,7 +490,6 @@ pub fn red_when(wrong: bool, look: &Look, field: El) -> El {
             inset: true,
             ..look::edge(2.0, look.red)
         };
-        // The line that shows where the person types is red too.
         field
             .box_shadow(line)
             .focus_within_ring(2.0, -2.0, look.red)
