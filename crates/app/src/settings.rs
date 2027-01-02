@@ -97,7 +97,7 @@ fn automatic(updates: &Updates, look: &Look) -> El {
 
 fn version(updates: &Updates, look: &Look) -> El {
     let name = format!("Embargo {}", updates.version);
-    let line = line(look, parts::logo(), &name, text(about(updates)));
+    let line = line(look, parts::logo(36.0), &name, text(about(updates)));
     if matches!(updates.state, Update::Ready { until: Some(_), .. }) {
         return line;
     }

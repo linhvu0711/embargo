@@ -17,7 +17,7 @@ use embargo_app::permits::{Browser, Sight};
 use embargo_app::screen::{self, Screen, Shown};
 use embargo_app::time::{Moment, TimeOfDay};
 use embargo_app::window::{self, Page, Sheet, Updates, Window};
-use embargo_core::{Day, Failed, PASS_AGAIN, Refusal, Timestamp, Update, When, Why};
+use embargo_core::{Day, Failed, FirstRun, PASS_AGAIN, Refusal, Timestamp, Update, When, Why};
 use rune::{App, AppSpec, TextEdit};
 
 /// A name, which `docs/prototype/states.js` has too, and how to get there.
@@ -125,6 +125,21 @@ static SCENES: &[Scene<Window>] = &[
     ("settings-browser-refused", |window| {
         updates(window, Update::UpToDate);
         window.permits.browsers = vec![permit("Brave", Sight::Refused)];
+    }),
+    ("first-list", first_run),
+    ("first-none", |window| {
+        first_run(window);
+        let first = window.data.first_run.as_mut().unwrap();
+        first.left_out = FIRST_APPS
+            .iter()
+            .map(|(id, _)| *id)
+            .chain(FIRST_SITES)
+            .map(Into::into)
+            .collect();
+    }),
+    ("first-no-name", |window| {
+        first_run(window);
+        window.first_name = TextEdit::new("");
     }),
     ("guide", |window| guide(window, AiApp::ClaudeCode)),
     ("guide-codex", |window| guide(window, AiApp::Codex)),
@@ -359,6 +374,36 @@ fn updates(window: &mut Window, state: Update) {
         automatic: true,
         state,
     };
+}
+
+const FIRST_APPS: [(&str, &str); 4] = [
+    ("com.hnc.Discord", "Discord"),
+    ("com.vng.zalo", "Zalo"),
+    ("com.apple.MobileSMS", "Messages"),
+    ("com.automattic.beeper.desktop", "Beeper"),
+];
+const FIRST_SITES: [&str; 6] = [
+    "youtube.com",
+    "x.com",
+    "instagram.com",
+    "facebook.com",
+    "reddit.com",
+    "tiktok.com",
+];
+
+/// A Mac with no list yet.
+fn first_run(window: &mut Window) {
+    nothing(window);
+    window.data.apps = FIRST_APPS
+        .map(|(id, name)| model::App {
+            id: id.into(),
+            name: name.into(),
+            icon: None,
+            here: true,
+        })
+        .into();
+    window.data.first_run = Some(FirstRun::default());
+    window.first_name = TextEdit::new("Distractions");
 }
 
 fn permit(name: &str, sight: Sight) -> Browser {

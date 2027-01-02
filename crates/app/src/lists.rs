@@ -1,6 +1,6 @@
 //! The Lists page, the form for a list, and the button that picks one.
 
-use embargo_core::{NEVER_BLOCKED, Refusal, Request, Site};
+use embargo_core::{Choice, Edits, NEVER_BLOCKED, Refusal, Request, Site};
 use rune::{
     AutoComplete, Cx, El, HasPopup, Key, KeyEvent, LoopSpec, ScrollSpec, TextEdit, Tx, col, el,
     icon, row, text,
@@ -276,22 +276,21 @@ impl ListForm {
         if self.items.is_empty() {
             return Err(Line::missing("Add at least one app or site."));
         }
+        let choice = choice(name, &self.items);
         if self.is_new() {
-            let (apps, sites) = apart(self.items.iter());
-            let name = name.into();
+            let Choice { name, apps, sites } = choice;
             return Ok(Request::NewList { name, apps, sites });
         }
         let (old_name, old_items) = &self.was;
-        let (add_apps, add_sites) = apart(only_in(&self.items, old_items));
-        let (remove_apps, remove_sites) = apart(only_in(old_items, &self.items));
+        let edits = Edits::between(&self::choice(old_name, old_items), &choice);
         let list = data.list(self.id).map_or(old_name, |list| &list.name);
         Ok(Request::ChangeList {
             list: list.clone(),
-            name: (name != old_name).then(|| name.into()),
-            add_apps,
-            add_sites,
-            remove_apps,
-            remove_sites,
+            name: edits.name,
+            add_apps: edits.add_apps,
+            add_sites: edits.add_sites,
+            remove_apps: edits.remove_apps,
+            remove_sites: edits.remove_sites,
         })
     }
 
@@ -383,6 +382,13 @@ impl ListForm {
 fn only_in<'a>(items: &'a [Item], others: &[Item]) -> Vec<&'a Item> {
     let here = |item: &&Item| !others.contains(item);
     items.iter().filter(here).collect()
+}
+
+/// What Embargo is asked to put in a list.
+pub(crate) fn choice<'a>(name: &str, items: impl IntoIterator<Item = &'a Item>) -> Choice {
+    let (apps, sites) = apart(items);
+    let name = name.into();
+    Choice { name, apps, sites }
 }
 
 /// The bundle IDs of the apps, and the addresses of the sites.

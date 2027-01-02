@@ -36,26 +36,26 @@ fn square(picture: &'static Icon, ramp: Ramp, side: f32, radius: f32, inner: f32
         .child(icon(picture, inner).color(Color::WHITE))
 }
 
-/// Embargo's own icon, as large as a tile.
-pub fn logo() -> El {
+/// Embargo's own icon.
+pub fn logo(side: f32) -> El {
     let light = Color::srgb(0xfe843d);
     let base = Ramp(Color::srgb(0xee4c27), Color::srgb(0x91052d));
     let fill = || {
         el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .radius(8.5)
+            .radius(side * 0.235)
     };
-    el().size(36.0, 36.0)
+    el().size(side, side)
         .center()
-        .radius(8.5)
+        .radius(side * 0.235)
         .linear_gradient(165_f32.to_radians(), base.stops(1.0))
         .box_shadow(look::shine(Color::WHITE.alpha(0.5)))
         .box_shadow(look::cast(2.0, 6.0, Color::srgb(0x860f23).alpha(0.35)))
         .child(fill().radial_gradient(
             [0.3, 0.08],
-            [32.4, 28.8],
+            [0.9 * side, 0.8 * side],
             [(0.0, light), (1.0, light.alpha(0.0))],
         ))
-        .child(icon(&icons::MARK, 23.8).color(Color::WHITE))
+        .child(icon(&icons::MARK, side * 0.66).color(Color::WHITE))
 }
 
 /// The box around the choices of a segmented control.

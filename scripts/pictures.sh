@@ -36,6 +36,7 @@ sed 's|<head>|<head><script src="states.js"></script>|' docs/prototype/embargo.h
 pair() {
   local name="$1" theme="$2" shot="$1-$2" window=() size=(920 760) embargo
   case "$name" in
+    first-*) window=(--size 860x620) size=(860 620) ;;
     menu-*) window=(--window menu --size 1280x814) size=(458 835) ;;
     screen-*) window=(--window screen --size 920x760) ;;
   esac

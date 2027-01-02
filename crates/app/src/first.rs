@@ -1,0 +1,307 @@
+//! The first run: the first list, in place of the side bar and the page.
+
+use embargo_core::{FirstRun, FirstStep, Reply, Request};
+use rune::{Align, Color, El, TextEdit, TextWrap, Tx, col, el, icon, row, text};
+
+use crate::acts::Acts;
+use crate::card;
+use crate::icons;
+use crate::lists;
+use crate::look::{Look, Tone, font, title};
+use crate::marks::{self, item_icon};
+use crate::model::{Data, Item, ListId};
+use crate::parts::{self, Kind};
+use crate::ring::BLOCKS;
+use crate::window::{self, Window};
+
+/// The window of the first run, and the one after it.
+pub(crate) const SMALL: (f32, f32) = (860.0, 620.0);
+pub(crate) const LARGE: (f32, f32) = (920.0, 760.0);
+
+/// The list starts with the first few of these that are on the Mac.
+const APPS: [&str; 8] = [
+    "com.hnc.Discord",
+    "com.vng.zalo",
+    "com.apple.MobileSMS",
+    "com.automattic.beeper.desktop",
+    "net.whatsapp.WhatsApp",
+    "ru.keepcoder.Telegram",
+    "com.apple.news",
+    "com.apple.TV",
+];
+const APPS_SHOWN: usize = 4;
+const SITES: [&str; 6] = [
+    "youtube.com",
+    "x.com",
+    "instagram.com",
+    "facebook.com",
+    "reddit.com",
+    "tiktok.com",
+];
+
+const PANE: f32 = 352.0;
+const SCENE: f32 = 330.0;
+const ORBS: [f32; 2] = [286.0, 410.0];
+/// Where the items stand, from the middle of the ring.
+const PLACES: [card::Place; 10] = [
+    (-108.0, -92.0, marks::LARGE),
+    (108.0, -92.0, marks::LARGE),
+    (-134.0, -14.0, marks::MIDDLE),
+    (134.0, -14.0, marks::MIDDLE),
+    (-108.0, 68.0, marks::LARGE),
+    (108.0, 68.0, marks::LARGE),
+    (-40.0, -138.0, marks::MIDDLE),
+    (40.0, -138.0, marks::MIDDLE),
+    (-42.0, 118.0, marks::MIDDLE),
+    (42.0, 118.0, marks::MIDDLE),
+];
+
+/// What the person can untick.
+fn items(data: &Data) -> Vec<Item> {
+    let here = |id: &&str| data.apps.iter().any(|app| app.here && app.id == *id);
+    let apps = APPS.into_iter().filter(here).take(APPS_SHOWN);
+    let sites = SITES.map(|site| Item::Site(site.into()));
+    apps.map(|id| Item::App(id.into())).chain(sites).collect()
+}
+
+/// An item as the saved file names it.
+fn name_of(item: &Item) -> &String {
+    match item {
+        Item::App(id) => id,
+        Item::Site(address) => address,
+    }
+}
+
+fn ticked(data: &Data, first: &FirstRun) -> Vec<Item> {
+    let mut items = items(data);
+    items.retain(|item| !first.left_out.contains(name_of(item)));
+    items
+}
+
+impl Window {
+    /// The name that the person typed for the first list, as it was kept.
+    pub(crate) fn fill_first_name(&mut self) {
+        if let Some(first) = &self.data.first_run {
+            self.first_name = TextEdit::new(first.name.as_str());
+        }
+    }
+
+    fn tick(&mut self, item: &Item) {
+        let Some(first) = &self.data.first_run else {
+            return;
+        };
+        let name = name_of(item);
+        let mut left_out = first.left_out.clone();
+        if left_out.contains(name) {
+            left_out.retain(|one| one != name);
+        } else {
+            left_out.push(name.clone());
+        }
+        self.keep_first_run(left_out);
+    }
+
+    fn name_first_list(&mut self) {
+        if let Some(first) = &self.data.first_run {
+            self.keep_first_run(first.left_out.clone());
+        }
+    }
+
+    fn keep_first_run(&mut self, left_out: Vec<String>) {
+        let name = self.first_name.text.clone();
+        self.ask(Request::KeepFirstRun { name, left_out });
+    }
+
+    fn make_first_list(&mut self) {
+        if let Some(first) = &self.data.first_run {
+            let choice = lists::choice(self.first_name.text.trim(), &ticked(&self.data, first));
+            if let Some(Reply::List(list)) = self.ask(Request::FirstList(choice)) {
+                self.quick.list = Some(ListId(list.id.0));
+            }
+        }
+    }
+}
+
+pub(crate) fn view(window: &Window, first: &FirstRun, look: &Look) -> El {
+    let (items, lit, caption, side) = (
+        ticked(&window.data, first),
+        BLOCKS,
+        "Embargo keeps these out while you work.",
+        first_list(window, first, look),
+    );
+    row()
+        .w_full()
+        .h_full()
+        .child(pane(&window.data, &items, lit, caption))
+        .child(side)
+}
+
+/// The left side, with the ring and what it is about.
+fn pane(data: &Data, items: &[Item], lit: u8, caption: &str) -> El {
+    let ring = card::wall_of(&Tone::hard(), 170.0, lit, false, card::EDGE);
+    let scene = card::scene(SCENE, items, &PLACES, &data.apps)
+        .child(card::middle(ring))
+        .child(card::middle(parts::logo(66.0)));
+    let caption = text(caption)
+        .role("heading")
+        .font(title(15.0, 600.0, 20.0))
+        .color(Color::WHITE)
+        .opacity(0.95)
+        .wrap()
+        .text_wrap(TextWrap::Balance)
+        .align(Align::Center)
+        .max_w(250.0);
+    let content = col()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .clip_rounded(0.0)
+        .padding(20.0)
+        .center()
+        .child(
+            col()
+                .w_full()
+                .children(card::orbs(ORBS, SCENE / 2.0))
+                .child(scene),
+        )
+        .child(caption);
+    card::backdrop(&Tone::brand(), 0.0, [PANE, SMALL.1])
+        .w(PANE)
+        .h_full()
+        .child(content)
+}
+
+fn first_list(window: &Window, first: &FirstRun, look: &Look) -> El {
+    let data = &window.data;
+    let picks = items(data).into_iter().map(|item| {
+        let on = !first.left_out.contains(name_of(&item));
+        pick(item, on, data, look)
+    });
+    let weight = if window.first_name.text.is_empty() {
+        400.0
+    } else {
+        600.0
+    };
+    let name = parts::large_field(look, &window.first_name, "List name", "")
+        .key("first-name")
+        .font(font(14.0, weight, 20.0))
+        .grow(1.0)
+        .on_edit(|window: &mut Window| &mut window.first_name)
+        .on_input_change(|window: &mut Window, _: &mut Tx| window.name_first_list());
+    let name = row()
+        .gap(14.0)
+        .items_center()
+        .child(text("List name").font(font(13.0, 600.0, 20.0)))
+        .child(name);
+    let ready = !data.looking
+        && !ticked(data, first).is_empty()
+        && !window.first_name.text.trim().is_empty();
+    let next = parts::large_button(look, Kind::Main, None, "Continue")
+        .key("continue")
+        .on_press(Window::make_first_list);
+    side(
+        look,
+        "What pulls you away?",
+        "This makes your first list. Untick what you want to keep.",
+    )
+    .child(el().equal_columns(2).gap(8.0).children(picks))
+    .child(name)
+    .child(foot(
+        window,
+        look,
+        row()
+            .child(steps(look, FirstStep::List))
+            .child(parts::off_when(!ready, next).default_button()),
+    ))
+}
+
+/// The right side, without what the person does there.
+fn side(look: &Look, heading: &str, about: &str) -> El {
+    col()
+        .grow(1.0)
+        .min_w(0.0)
+        .pt(30.0)
+        .px(28.0)
+        .pb(24.0)
+        .gap(16.0)
+        .child(
+            col()
+                .gap(7.0)
+                .child(
+                    text(heading)
+                        .role("heading")
+                        .font(title(27.0, 700.0, 32.0))
+                        .wrap(),
+                )
+                .child(
+                    text(about)
+                        .font(font(14.0, 400.0, 20.0))
+                        .color(look.text2)
+                        .wrap(),
+                ),
+        )
+}
+
+/// At the bottom, with why Embargo refused above it.
+fn foot(window: &Window, look: &Look, foot: El) -> El {
+    let refusal = window::refusal(window).map(|line| line.draw(look).role("alert"));
+    col()
+        .grow(1.0)
+        .gap(10.0)
+        .justify_end()
+        .children(refusal)
+        .child(foot.gap(10.0).items_center())
+}
+
+/// A dot for each step, and a wide one for the open one.
+fn steps(look: &Look, open: FirstStep) -> El {
+    let dots = [FirstStep::List, FirstStep::Browsers].map(|step| {
+        let (width, color) = if step == open {
+            (22.0, look.ink)
+        } else {
+            (7.0, look.off)
+        };
+        el().size(width, 7.0).radius(3.5).fill(color)
+    });
+    row().grow(1.0).gap(6.0).children(dots)
+}
+
+fn pick(item: Item, on: bool, data: &Data, look: &Look) -> El {
+    let name = data.name(&item);
+    let tick = el().size(20.0, 20.0).center().radius(10.0);
+    let tick = if on {
+        tick.fill(look.brand)
+            .child(icon(&icons::TICK, 12.0).color(Color::WHITE))
+    } else {
+        tick.border(1.5, look.off)
+    };
+    let card = row()
+        .h(50.0)
+        .pl(8.0)
+        .pr(12.0)
+        .gap(9.0)
+        .items_center()
+        .radius(15.0)
+        .fill(look.card)
+        .child(item_icon(&item, &data.apps, marks::MIDDLE))
+        .child(
+            text(name)
+                .font(font(13.0, 600.0, 20.0))
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        )
+        .child(tick);
+    let card = look.raise(card);
+    let card = if on {
+        card
+    } else {
+        card.group_opacity(0.6, 1.0)
+    };
+    col()
+        .key(format!("pick-{}", name_of(&item)))
+        .role("checkbox")
+        .label(name)
+        .checked(on)
+        .hover_group()
+        .radius(15.0)
+        .child(card)
+        .on_press(move |window: &mut Window| window.tick(&item))
+}

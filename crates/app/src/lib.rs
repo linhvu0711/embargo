@@ -7,6 +7,7 @@ mod card;
 mod choices;
 pub mod command;
 pub mod dialogs;
+mod first;
 pub mod guide;
 pub mod icons;
 pub mod lists;

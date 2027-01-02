@@ -95,6 +95,11 @@ pub static CHECK: Icon = icon!(
     "check",
     r#"<path d="M5 12.500l4.5 4.500L19 7.5" stroke-width="2.5"/>"#
 );
+/// The same with a thicker line, for a small circle.
+pub static TICK: Icon = icon!(
+    "tick",
+    r#"<path d="M5 12.500l4.5 4.500L19 7.5" stroke-width="3.4"/>"#
+);
 pub static CLOCK: Icon = icon!(
     "clock",
     r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.500V12l3 2"/>"#

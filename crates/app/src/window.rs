@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use embargo_core::{Reply, Request, Update};
 use rune::{
-    Align, AppSpec, Current, Cx, El, Icon, Key, KeyEvent, ScrollSpec, Tx, WakeKey, col, el, icon,
-    row, text,
+    Align, AppSpec, Current, Cx, El, Icon, Key, KeyEvent, ScrollSpec, TextEdit, Tx, WakeKey, col,
+    el, icon, row, text,
 };
 
 use crate::acts::Acts;
@@ -20,7 +20,7 @@ use crate::parts::{self, Kind};
 use crate::permits::{self, Permits};
 use crate::schedule::BlockForm;
 use crate::view::Rules;
-use crate::{acts, appearance, blocks, icons, lists, schedule, settings};
+use crate::{acts, appearance, blocks, first, icons, lists, schedule, settings};
 
 /// Wix Madefor Display. Its licence goes into the app beside it.
 static FONTS: &[&[u8]] = &[include_bytes!("../assets/WixMadeforDisplay.ttf")];
@@ -158,6 +158,10 @@ pub struct Window {
     pub change_command: Option<fn(Change)>,
     /// macOS may be asking for a password.
     pub(crate) command_changes: bool,
+    /// Of the first list, on the first run.
+    pub first_name: TextEdit,
+    /// The window has the size of the first run.
+    first_size: bool,
     pub permits: Permits,
     /// Asks macOS or opens System Settings. None where there is no macOS.
     pub on_permits: Option<fn(permits::Ask)>,
@@ -186,6 +190,7 @@ impl Window {
         };
         window.data.looking = true;
         window.refresh();
+        window.fill_first_name();
         window
     }
 
@@ -490,7 +495,7 @@ pub fn spec() -> AppSpec<Window> {
         on_key: Some(on_key),
         fonts: FONTS,
         families: ("Wix Madefor Display", "ui-monospace"),
-        ..AppSpec::without_init("Embargo", (920.0, 760.0), view)
+        ..AppSpec::without_init("Embargo", first::LARGE, view)
     }
 }
 
@@ -508,6 +513,10 @@ fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     // The person may have changed it in System Settings.
     if changed && window.page == Page::Settings {
         window.ask_macos(permits::Ask::Look);
+    }
+    let first = window.data.first_run.is_some();
+    if std::mem::replace(&mut window.first_size, first) != first {
+        tx.resize_window(if first { first::SMALL } else { first::LARGE });
     }
     if window.copied.is_some_and(|at| at.elapsed() >= COPIED_FOR) {
         window.copied = None;
@@ -543,11 +552,16 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
                 .h(DRAG_HEIGHT)
                 .window_drag(),
         )
-        .child(side(window, look))
-        .child(match window.page {
-            Page::Blocks => blocks::page(window, look, width),
-            Page::Lists => lists::page(window, look),
-            Page::Settings => settings::page(window, look),
+        .children(match &window.data.first_run {
+            Some(first) => vec![first::view(window, first, look)],
+            None => vec![
+                side(window, look),
+                match window.page {
+                    Page::Blocks => blocks::page(window, look, width),
+                    Page::Lists => lists::page(window, look),
+                    Page::Settings => settings::page(window, look),
+                },
+            ],
         })
         .children(window.sheets.last().map(|open| {
             let sheet = match open {
@@ -627,7 +641,7 @@ impl Line {
         }
     }
 
-    fn draw(&self, look: &Look) -> El {
+    pub(crate) fn draw(&self, look: &Look) -> El {
         let (weight, color) = if self.red {
             (500.0, look.red)
         } else {
@@ -641,7 +655,7 @@ impl Line {
 }
 
 /// Why Embargo refused, when it did. A card says it itself.
-fn refusal(window: &Window) -> Option<Line> {
+pub(crate) fn refusal(window: &Window) -> Option<Line> {
     match &window.data.refused {
         Some((None, words)) => Some(Line::wrong(words)),
         _ => None,

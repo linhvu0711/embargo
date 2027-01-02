@@ -38,6 +38,8 @@ pub struct Look {
     pub focus: Color,
     /// A switch that is on.
     pub on: Color,
+    /// A ticked circle.
+    pub brand: Color,
     pub red: Color,
     pub red_soft: Color,
     pub warm_soft: Color,
@@ -73,6 +75,7 @@ impl Look {
                 ink_text: Color::srgb(0x13161c),
                 focus: Color::srgb(0x5ba0fa),
                 on: Color::srgb(0x29ac68),
+                brand: Color::srgb(0xe54723),
                 red: Color::srgb(0xff7676),
                 red_soft: Color::srgb(0xf96b6b).alpha(0.17),
                 warm_soft: Color::srgb(0xec9532).alpha(0.16),
@@ -102,6 +105,7 @@ impl Look {
             ink_text: white,
             focus: Color::srgb(0x2f7fe3),
             on: Color::srgb(0x0fa05c),
+            brand: Color::srgb(0xe54723),
             red: Color::srgb(0xc51b32),
             red_soft: Color::srgb(0xdb2e40).alpha(0.11),
             warm_soft: Color::srgb(0xed9435).alpha(0.17),
@@ -262,6 +266,15 @@ pub struct Tone {
 }
 
 impl Tone {
+    /// Embargo's own color, with the ring of Hard.
+    pub fn brand() -> Self {
+        Self {
+            ramp: Ramp::brand(),
+            glow: Color::srgb(0xea4d25),
+            ..Self::hard()
+        }
+    }
+
     pub fn easy() -> Self {
         Self {
             ramp: Ramp(Color::srgb(0x007f60), Color::srgb(0x004647)),

@@ -61,6 +61,7 @@ addEventListener('load', () => {
     settings('not installed')
     set('update', state)
   }
+  const first = () => set('screen', 'first run')
   const guide = (app) => {
     settings('not installed')
     open('connect an AI app')
@@ -176,6 +177,16 @@ addEventListener('load', () => {
     'settings-browser-refused'() {
       settings('not installed')
       set('browsers', 'refused')
+    },
+    'first-list': first,
+    'first-none'() {
+      first()
+      const ticked = () => document.querySelector('.pick[aria-checked=true]')
+      while (ticked()) ticked().click()
+    },
+    'first-no-name'() {
+      first()
+      type(document.querySelector('[data-i=first]'), '')
     },
     guide: () => guide('Claude Code'),
     'guide-codex': () => guide('Codex'),

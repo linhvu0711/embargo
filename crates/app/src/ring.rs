@@ -7,7 +7,7 @@ use crate::look::Tone;
 use crate::model::Span;
 use crate::time::Moment;
 
-const BLOCKS: u8 = 48;
+pub const BLOCKS: u8 = 48;
 /// The prototype draws the ring on a square of this width.
 const DRAWING: f32 = 300.0;
 /// From the middle of the ring to the middle of a block.
