@@ -18,7 +18,7 @@ unsafe extern "C" {}
 
 // SAFETY: as in unistd.h. It can't fail.
 unsafe extern "C" {
-    safe fn getuid() -> u32;
+    pub(crate) safe fn getuid() -> u32;
 }
 
 extern_class!(

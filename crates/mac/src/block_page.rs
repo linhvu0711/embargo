@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::watcher::getuid;
+
 /// What the server sends to a browser. `SECRET` in the HTML stands for the
 /// secret of the page's own address.
 pub struct PageFiles {
@@ -36,8 +38,12 @@ pub trait Page: Send + Sync + 'static {
     fn act(&self, page: &Swapped, pressed: &str) -> String;
 }
 
+/// A tab from before a restart still asks at the old port, so each start takes
+/// the same one. macOS hands out ports from 49152 on, so these stay free.
+const FIRST_PORT: u16 = 41800;
 const REQUEST_TIME: Duration = Duration::from_secs(2);
-const REQUEST_SIZE: usize = 8 * 1024;
+/// A tab gives back its address after a restart, and some are long.
+const REQUEST_SIZE: usize = 64 * 1024;
 
 /// Serves the pages for as long as the process runs.
 #[derive(Clone)]
@@ -66,7 +72,11 @@ impl BlockPage {
         page: impl Page,
         on_shown: impl Fn(String, Instant) + Send + Sync + 'static,
     ) -> io::Result<BlockPage> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        // Each person who is logged in runs an Embargo of their own.
+        let port = FIRST_PORT + (getuid() % 1000) as u16;
+        // On any other port only the tabs from before a restart are lost.
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+            .or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))?;
         let server = BlockPage {
             port: listener.local_addr()?.port(),
             random: Arc::new(File::open("/dev/urandom")?),
@@ -133,16 +143,41 @@ impl BlockPage {
         }
         let path = path.strip_prefix('/')?;
         let (secret, what) = path.split_once('/').unwrap_or((path, ""));
+        if secret.len() != 32 || !secret.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        // A tab from before a restart needs these while its page isn't known.
+        match (method, what) {
+            ("GET", "") => return Some(self.html(secret)),
+            ("GET", "font") => return Some(answer("font/ttf", self.files.font)),
+            ("PUT", "") => return self.take_back(secret, body),
+            _ => {}
+        }
         let instead_of = self.pages.lock().unwrap().get(secret)?.instead_of.clone();
         match (method, what) {
-            ("GET", "") => Some(self.html(secret)),
-            ("GET", "font") => Some(answer("font/ttf", self.files.font)),
+            ("GET", "behind") => Some(behind(&instead_of)),
             ("GET", "state") => Some(json(&self.page.state(&instead_of))),
             ("POST", "act") => Some(json(&self.page.act(&instead_of, body))),
             ("GET", "open") => open(&instead_of.address),
             ("POST", "shown") => self.shown(secret),
             _ => None,
         }
+    }
+
+    /// Learns a page from before a restart, from what [`behind`] told its tab.
+    /// No other website can send this: a browser asks with OPTIONS first.
+    fn take_back(&self, secret: &str, body: &str) -> Option<Vec<u8>> {
+        let (site, address) = body.split_once('\n')?;
+        let served = Served {
+            instead_of: Swapped {
+                site: site.into(),
+                address: address.into(),
+            },
+            shown: false,
+        };
+        let mut pages = self.pages.lock().unwrap();
+        pages.entry(secret.into()).or_insert(served);
+        Some(no_content())
     }
 
     /// The page says that it is painted.
@@ -155,7 +190,7 @@ impl BlockPage {
         if !before {
             (self.on_shown)(self.address(secret), now);
         }
-        Some(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".into())
+        Some(no_content())
     }
 
     fn html(&self, secret: &str) -> Vec<u8> {
@@ -176,6 +211,16 @@ impl BlockPage {
         reply.push_str(&body);
         reply.into()
     }
+}
+
+/// What the tab keeps, and gives back after a restart.
+fn behind(page: &Swapped) -> Vec<u8> {
+    let behind = format!("{}\n{}", page.site, page.address);
+    answer("text/plain; charset=utf-8", behind.as_bytes())
+}
+
+fn no_content() -> Vec<u8> {
+    b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".into()
 }
 
 fn json(body: &str) -> Vec<u8> {
@@ -295,12 +340,15 @@ mod tests {
         }
     }
 
-    fn send(page: &BlockPage, method: &str, address: &str, host: &str) -> String {
+    fn send(page: &BlockPage, method: &str, address: &str, host: &str, body: &str) -> String {
         let path = address.splitn(4, '/').nth(3).unwrap();
         let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, page.port)).unwrap();
-        let head =
-            format!("{method} /{path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: 5\r\n\r\n");
-        write!(stream, "{head}press").unwrap();
+        let length = body.len();
+        write!(
+            stream,
+            "{method} /{path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {length}\r\n\r\n{body}"
+        )
+        .unwrap();
         let mut answer = String::new();
         stream.read_to_string(&mut answer).unwrap();
         answer
@@ -324,9 +372,16 @@ mod tests {
         let own = page.host();
         let last = one.chars().last().unwrap();
         let wrong = one[..one.len() - 1].to_owned() + if last == '0' { "1" } else { "0" };
-        let table: [Row; 18] = [
+        let short = one[..one.len() - 1].to_owned();
+        let table: [Row; 22] = [
             ("GET", "", &one, &own, "200", None),
-            ("GET", "", &wrong, &own, "404", None),
+            // A tab that loads again after a restart isn't known yet.
+            ("GET", "", &wrong, &own, "200", None),
+            ("GET", "", &short, &own, "404", None),
+            ("GET", "/behind", &wrong, &own, "404", None),
+            // A browser asks this before it sends PUT for another website.
+            ("OPTIONS", "", &wrong, &own, "404", None),
+            ("PUT", "", &wrong, "example.com", "404", None),
             ("GET", "", &one, "example.com", "404", None),
             ("POST", "/shown", &wrong, &own, "404", None),
             ("POST", "/shown", &one, "example.com", "404", None),
@@ -348,7 +403,7 @@ mod tests {
         ];
         for (method, path, address, host, status, event) in table {
             // When
-            let answer = send(&page, method, &format!("{address}{path}"), host);
+            let answer = send(&page, method, &format!("{address}{path}"), host, "press");
             // Then
             assert_eq!(&answer[9..12], status, "{method} {path} {host}");
             assert!(!answer.contains("Access-Control-Allow-Origin"));
@@ -359,5 +414,31 @@ mod tests {
             let heard = heard.try_iter().next();
             assert_eq!(heard.as_deref(), event, "{method} {path} {host}");
         }
+    }
+
+    #[test]
+    fn knows_a_tab_from_before_a_restart() {
+        // Given
+        let (sender, _heard) = mpsc::channel();
+        let [before, after] =
+            [(); 2].map(|()| BlockPage::start(&FILES, Told(sender.clone()), |_, _| {}).unwrap());
+        let long = ADDRESS.to_owned() + &"1".repeat(10_000);
+        let address = before.address_for(Swapped {
+            site: "youtube.com".into(),
+            address: long.clone(),
+        });
+        // When
+        let told = send(
+            &before,
+            "GET",
+            &format!("{address}/behind"),
+            &before.host(),
+            "",
+        );
+        let (_, behind) = told.split_once("\r\n\r\n").unwrap();
+        send(&after, "PUT", &address, &after.host(), behind);
+        let answer = send(&after, "GET", &format!("{address}/open"), &after.host(), "");
+        // Then
+        assert_eq!(header(&answer, "location"), Some(&*long));
     }
 }
