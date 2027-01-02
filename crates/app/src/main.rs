@@ -3,7 +3,9 @@
 mod block_screen;
 mod menu_bar;
 
-use std::sync::{Mutex, MutexGuard, OnceLock, mpsc};
+use std::iter;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::Duration;
 
@@ -193,6 +195,7 @@ fn new_window(rules: InProcess) -> Window {
     let mut window = Window::open(rules);
     window.change_command = Some(change_command);
     window.on_permits = Some(on_permits);
+    window.data.ask_icon = Some(|id| ask_for_icon(AskedBy::Window, id));
     window.updates = updates();
     window.on_updates = Some(Box::new(|ask| {
         let Some(updates) = UPDATES.get() else { return };
@@ -289,29 +292,60 @@ fn show_window() {
     }
 }
 
-/// Each time the window opens, since the person may have a new app. The names
-/// come first, and the icons after them.
+/// Each time the window opens, since the person may have a new app.
 fn look_for_apps(window: &'static AppHandle<Window>) {
     in_background("apps", move || {
         let apps = installed_apps();
-        window.update(move |open, _| {
-            open.data.found(apps);
-            let ids = open.data.without_icons();
-            in_background("app-icons", move || {
-                let icons = read_icons(ids, ICON_SIDE);
-                window.update(move |open, _| open.data.add_icons(icons));
-            });
-        });
+        window.update(move |open, _| open.data.found(apps));
     });
 }
 
-/// The bundle ID of each app that has an icon, and that icon.
-fn read_icons(ids: Vec<String>, side: u32) -> Vec<(String, Pixels)> {
+/// The screen that shows an icon.
+#[derive(Clone, Copy, PartialEq)]
+enum AskedBy {
+    Window,
+    Menu,
+}
+
+static ICONS: OnceLock<Sender<(AskedBy, String)>> = OnceLock::new();
+
+/// The icon of the app with this bundle ID comes in `add_icons`.
+fn ask_for_icon(by: AskedBy, id: String) {
+    let icons = ICONS.get_or_init(|| {
+        let (ask, asked) = mpsc::channel();
+        in_background("app-icons", move || answer_with_icons(&asked));
+        ask
+    });
+    // Nobody listens when the thread did not start.
+    let _ = icons.send((by, id));
+}
+
+/// Those that wait are read together, so that a page draws its rows once.
+fn answer_with_icons(asked: &Receiver<(AskedBy, String)>) {
+    while let Ok(first) = asked.recv() {
+        let all: Vec<_> = iter::once(first).chain(asked.try_iter()).collect();
+        let read = |by| {
+            let ids = all.iter().filter(|one| one.0 == by);
+            read_icons(ids.map(|(_, id)| id.clone()).collect(), ICON_SIDE)
+        };
+        let (window, menu) = (read(AskedBy::Window), read(AskedBy::Menu));
+        if !window.is_empty() {
+            WINDOW.wait().update(|open, _| open.data.add_icons(window));
+        }
+        if !menu.is_empty() {
+            MENU_BAR.wait().add_icons(menu);
+        }
+    }
+}
+
+/// None for an app that has no icon.
+fn read_icons(ids: Vec<String>, side: u32) -> Vec<(String, Option<Pixels>)> {
     let read = |id: String| {
-        let icon = app_icon(&id, side)?;
-        Some((id, Pixels::from_rgba(icon.side, icon.side, icon.rgba)))
+        let icon = app_icon(&id, side);
+        let icon = icon.map(|icon| Pixels::from_rgba(icon.side, icon.side, icon.rgba));
+        (id, icon)
     };
-    ids.into_iter().filter_map(read).collect()
+    ids.into_iter().map(read).collect()
 }
 
 fn in_background(name: &str, work: impl FnOnce() + Send + 'static) {

@@ -99,7 +99,7 @@ fn line_of(
     let tile = parts::tile(block.level.icon(), block.level.tone().ramp);
     let tile = if block.on { tile } else { tile.grayscale(1.0) };
     let letters = marks::SMALL.with_letters(look.text2);
-    let pictures = list.map(|list| lists::pictures(list, data, 4, letters));
+    let pictures = list.map(|list| lists::pictures::<Window>(list, data, 4, letters));
     let button = row()
         .key("edit")
         .role("button")

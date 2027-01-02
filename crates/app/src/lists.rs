@@ -3,6 +3,7 @@
 use embargo_core::{Choice, Edits, Request};
 use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 
+use crate::acts::Acts;
 use crate::icons;
 use crate::look::{Look, Ramp, cast, edge, font, shade, title};
 use crate::marks::{self, item_icon};
@@ -53,7 +54,7 @@ pub(crate) fn new_button(look: &Look, kind: Kind) -> El {
 }
 
 /// The button that picks a list. `press` opens the menu below.
-pub(crate) fn select<S: 'static>(
+pub(crate) fn select<S: Acts>(
     data: &Data,
     look: &Look,
     key: &str,
@@ -65,7 +66,7 @@ pub(crate) fn select<S: 'static>(
         Some(list) => row()
             .gap(9.0)
             .items_center()
-            .child(pictures(list, data, 3, marks::SMALL))
+            .child(pictures::<S>(list, data, 3, marks::SMALL))
             .child(
                 text(list.name.as_str())
                     .font(font(13.0, 600.0, 20.0))
@@ -80,7 +81,7 @@ pub(crate) fn select<S: 'static>(
 }
 
 /// Every list, under the button with this key.
-pub(crate) fn menu<S: 'static>(
+pub(crate) fn menu<S: Acts>(
     data: &Data,
     look: &Look,
     cx: &Cx<S>,
@@ -92,7 +93,7 @@ pub(crate) fn menu<S: 'static>(
     let [width, _] = cx.layout_size(button).unwrap_or_default();
     let options = data.lists.iter().map(|list| {
         let id = list.id;
-        let pictures = pictures(list, data, 3, marks::SMALL);
+        let pictures = pictures::<S>(list, data, 3, marks::SMALL);
         parts::option(look, pictures, &list.name, chosen == Some(id))
             .key(format!("option-{}", id.0))
             .on_press(move |screen: &mut S| pick(screen, id))
@@ -104,12 +105,12 @@ pub(crate) fn menu<S: 'static>(
 }
 
 /// The first few items of a list.
-pub fn pictures(list: &List, data: &Data, count: usize, size: marks::Size) -> El {
+pub fn pictures<S: Acts>(list: &List, data: &Data, count: usize, size: marks::Size) -> El {
     let pictures = list
         .items
         .iter()
         .take(count)
-        .map(|item| item_icon(item, &data.apps, size));
+        .map(|item| item_icon::<S>(item, data, size));
     marks::stack(pictures, 7.0)
 }
 
@@ -120,7 +121,7 @@ fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
         .items
         .iter()
         .take(PICTURES)
-        .map(|item| item_icon(item, &data.apps, marks::LARGE));
+        .map(|item| item_icon::<Window>(item, data, marks::LARGE));
     let more = list.items.len().saturating_sub(PICTURES);
     let names: Vec<_> = data.users(id).map(|block| block.name.as_str()).collect();
     let when = if names.is_empty() {
@@ -408,7 +409,7 @@ fn item_row(item: &Item, stays: bool, data: &Data, look: &Look) -> El {
         .items_center()
         .radius(12.0)
         .fill(look.fill)
-        .child(item_icon(item, &data.apps, marks::MIDDLE))
+        .child(item_icon::<Window>(item, data, marks::MIDDLE))
         .child(
             text(name)
                 .font(font(13.0, 500.0, 20.0))

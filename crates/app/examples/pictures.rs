@@ -419,7 +419,6 @@ fn first_run(window: &mut Window) {
         .map(|(id, name)| model::App {
             id: id.into(),
             name: name.into(),
-            icon: None,
             here: true,
         })
         .into();
@@ -689,7 +688,6 @@ fn data() -> Data {
             .map(|name| model::App {
                 id: name.into(),
                 name: name.into(),
-                icon: None,
                 here: true,
             })
             .into(),

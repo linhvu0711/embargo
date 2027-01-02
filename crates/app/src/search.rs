@@ -263,7 +263,7 @@ fn draw(
             Item::App(_) => "App",
             Item::Site(_) => "Site",
         };
-        let picture = item_icon(&item, &data.apps, marks::SMALL);
+        let picture = item_icon::<Window>(&item, data, marks::SMALL);
         parts::result(look, picture, data.name(&item), kind, n == lit)
             .key(result_key(n))
             .on_press(move |window: &mut Window| add(window, item.clone()))

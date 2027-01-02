@@ -57,7 +57,6 @@ impl Data {
                 self.apps.push(App {
                     id: app.id.clone(),
                     name: app.name.clone(),
-                    icon: None,
                     here: false,
                 });
             }

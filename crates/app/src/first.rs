@@ -9,8 +9,8 @@ use crate::card;
 use crate::icons;
 use crate::lists;
 use crate::look::{Look, Tone, font, title};
-use crate::marks::{self, item_icon};
-use crate::model::{App, Data, Item, ListId, ScheduledId};
+use crate::marks::{self, item_icon, named_icon};
+use crate::model::{Data, Item, ListId, ScheduledId};
 use crate::parts::{self, Kind};
 use crate::permits::{self, Browser, Sight};
 use crate::ring::BLOCKS;
@@ -178,10 +178,12 @@ impl Window {
 
 pub(crate) fn view(window: &Window, first: &FirstRun, look: &Look) -> El {
     let (pane, side) = if first.step == FirstStep::List {
-        let items = ticked(&window.data, first);
+        let data = &window.data;
+        let items = ticked(data, first);
+        let items = items.iter().map(|item| (item, data.name(item)));
         let caption = "Embargo keeps these out while you work.";
         (
-            pane(&window.data.apps, &items, BLOCKS, caption),
+            pane(data, items, BLOCKS, caption),
             first_list(window, first, look),
         )
     } else {
@@ -193,33 +195,29 @@ pub(crate) fn view(window: &Window, first: &FirstRun, look: &Look) -> El {
 /// The ring is lit as far as macOS lets Embargo look.
 fn browsers_pane(window: &Window) -> El {
     let browsers = &window.permits.browsers;
-    let (apps, items): (Vec<_>, Vec<_>) = browsers
-        .iter()
-        .map(|browser| (picture(window, browser), Item::App(browser.id.clone())))
-        .unzip();
+    let items: Vec<_> = browsers.iter().map(item_of).collect();
+    let names = browsers.iter().map(|browser| browser.name.as_str());
     let allowed = browsers.iter().filter(|one| one.sight == Sight::Allowed);
     let part = allowed.count() as f32 / browsers.len().max(1) as f32;
     let lit = (part * f32::from(BLOCKS)).round() as u8;
-    pane(&apps, &items, lit, "It works in every browser you use.")
+    let items = items.iter().zip(names);
+    let caption = "It works in every browser you use.";
+    pane(&window.data, items, lit, caption)
 }
 
-/// The browser as an app, also before Embargo found the apps on this Mac.
-fn picture(window: &Window, browser: &Browser) -> App {
-    let mut apps = window.data.apps.iter();
-    App {
-        id: browser.id.clone(),
-        name: browser.name.clone(),
-        icon: apps
-            .find(|app| app.id == browser.id)
-            .and_then(|app| app.icon.clone()),
-        here: true,
-    }
+fn item_of(browser: &Browser) -> Item {
+    Item::App(browser.id.clone())
 }
 
 /// The left side, with the ring and what it is about.
-fn pane(apps: &[App], items: &[Item], lit: u8, caption: &str) -> El {
+fn pane<'a>(
+    data: &Data,
+    items: impl Iterator<Item = (&'a Item, &'a str)>,
+    lit: u8,
+    caption: &str,
+) -> El {
     let ring = card::wall_of(&Tone::hard(), 170.0, lit, false, card::EDGE);
-    let scene = card::scene(SCENE, items, &PLACES, apps)
+    let scene = card::scene::<Window>(SCENE, items, &PLACES, data)
         .child(card::middle(ring))
         .child(card::middle(parts::logo(66.0)));
     let caption = text(caption)
@@ -372,8 +370,8 @@ fn browser(window: &Window, browser: &Browser, look: &Look) -> El {
             parts::button(look, kind, None, words)
         })
     };
-    let item = Item::App(browser.id.clone());
-    let tile = item_icon(&item, &[picture(window, browser)], marks::MIDDLE);
+    let (item, name) = (item_of(browser), &browser.name);
+    let tile = named_icon::<Window>(&item, name, &window.data, marks::MIDDLE);
     parts::tile_row(look, tile, &browser.name, about.map(text)).children(end)
 }
 
@@ -448,7 +446,7 @@ fn pick(item: Item, on: bool, data: &Data, look: &Look) -> El {
         .items_center()
         .radius(15.0)
         .fill(look.card)
-        .child(item_icon(&item, &data.apps, marks::MIDDLE))
+        .child(item_icon::<Window>(&item, data, marks::MIDDLE))
         .child(
             text(name)
                 .font(font(13.0, 600.0, 20.0))

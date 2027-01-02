@@ -113,11 +113,11 @@ impl Screen {
 
     /// The bundle ID of the app, when its icon is still to come.
     pub fn without_icon(&self) -> Option<String> {
-        let mut bare = self.data.without_icons().into_iter();
-        bare.find(|id| *id == self.shown.id)
+        let id = &self.shown.id;
+        self.data.icon(id).is_none().then(|| id.clone())
     }
 
-    pub fn add_icons(&mut self, icons: Vec<(String, Pixels)>) {
+    pub fn add_icons(&mut self, icons: Vec<(String, Option<Pixels>)>) {
         self.data.add_icons(icons);
     }
 
@@ -339,7 +339,7 @@ fn many(screen: &Screen, solo: &Solo, look: &Look) -> El {
 
 fn picture(screen: &Screen, size: marks::Size) -> El {
     let item = Item::App(screen.shown.id.clone());
-    item_icon(&item, &screen.data.apps, size.floating())
+    item_icon::<Screen>(&item, &screen.data, size.floating())
 }
 
 fn heading(words: &str) -> El {

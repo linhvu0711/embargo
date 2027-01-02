@@ -1,6 +1,8 @@
 //! What the screens draw. No rule about blocking is here: that is
 //! `embargo-core`'s.
 
+use std::collections::HashMap;
+
 use embargo_core::{Appearance, FirstRun, Press, View};
 use rune::{Icon, Pixels};
 
@@ -67,7 +69,6 @@ impl List {
 pub struct App {
     pub id: String,
     pub name: String,
-    pub icon: Option<Pixels>,
     /// On this Mac. One that is gone stays on its lists.
     pub here: bool,
 }
@@ -224,6 +225,10 @@ pub struct Data {
     pub lists: Vec<List>,
     pub scheduled: Vec<Scheduled>,
     pub apps: Vec<App>,
+    /// By bundle ID. None for one that is asked for and not there yet.
+    pub icons: HashMap<String, Option<Pixels>>,
+    /// Ends with `add_icons`. None for a screen whose rows ask for no icon.
+    pub ask_icon: Option<fn(String)>,
     /// Embargo still looks for the apps on this Mac.
     pub looking: bool,
     pub now: Moment,
@@ -277,36 +282,44 @@ impl Data {
 
     /// Takes over the apps on this Mac. One that is only on a list stays too.
     pub fn found(&mut self, here: Vec<embargo_core::App>) {
-        let mut old = std::mem::take(&mut self.apps);
-        for app in here {
-            let known = old.iter().position(|known| known.id == app.id);
-            self.apps.push(App {
-                id: app.id,
-                name: app.name,
-                icon: known.and_then(|place| old.swap_remove(place).icon),
-                here: true,
-            });
-        }
+        let here = here.into_iter().map(|app| App {
+            id: app.id,
+            name: app.name,
+            here: true,
+        });
+        let mut old = std::mem::replace(&mut self.apps, here.collect());
         old.retain(|app| {
             let item = Item::App(app.id.clone());
-            self.lists.iter().any(|list| list.items.contains(&item))
+            self.apps.iter().all(|known| known.id != app.id)
+                && self.lists.iter().any(|list| list.items.contains(&item))
         });
         self.apps
             .extend(old.into_iter().map(|app| App { here: false, ..app }));
         self.looking = false;
     }
 
-    /// The bundle IDs of the apps whose icon is still to come.
-    pub fn without_icons(&self) -> Vec<String> {
-        let bare = self.apps.iter().filter(|app| app.icon.is_none());
-        bare.map(|app| app.id.clone()).collect()
+    pub(crate) fn icon(&self, id: &str) -> Option<&Pixels> {
+        self.icons.get(id)?.as_ref()
     }
 
-    pub fn add_icons(&mut self, icons: Vec<(String, Pixels)>) {
+    /// Asks for it once.
+    pub(crate) fn want_icon(&mut self, id: &str) {
+        if let Some(ask) = self.ask_icon
+            && !self.icons.contains_key(id)
+        {
+            self.icons.insert(id.into(), None);
+            ask(id.into());
+        }
+    }
+
+    /// With no icon for an app that gave none. It is asked again when a row
+    /// with it comes back into sight.
+    pub fn add_icons(&mut self, icons: Vec<(String, Option<Pixels>)>) {
         for (id, icon) in icons {
-            if let Some(app) = self.apps.iter_mut().find(|app| app.id == id) {
-                app.icon = Some(icon);
-            }
+            match icon {
+                Some(icon) => self.icons.insert(id, Some(icon)),
+                None => self.icons.remove(&id),
+            };
         }
     }
 
