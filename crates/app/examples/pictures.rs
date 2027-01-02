@@ -29,7 +29,7 @@ use embargo_app::search::Search;
 use embargo_app::time::{Moment, TimeOfDay};
 use embargo_app::window::{self, Page, Sheet, Updates, Window};
 use embargo_core::{
-    BlockId, Day, Failed, FirstRun, FirstStep, Holding, Level, ListId, PASS_AGAIN, Refusal,
+    BlockId, Day, Failed, FirstRun, FirstStep, Holding, Hours, Level, ListId, PASS_AGAIN, Refusal,
     ScheduledId, Timestamp, Update, When, Why,
 };
 use rune::{App, AppSpec, TextEdit};
@@ -828,9 +828,14 @@ fn scheduled(
         id: ScheduledId(id),
         name: name.into(),
         list: ListId(list),
-        days: std::array::from_fn(|day| days.contains(&day)),
-        start: TimeOfDay::at_minute(start * 60),
-        end: TimeOfDay::at_minute(end * 60),
+        days: std::array::from_fn(|day| days.contains(&day))
+            .try_into()
+            .unwrap(),
+        hours: Hours::new(
+            TimeOfDay::at_minute(start * 60),
+            TimeOfDay::at_minute(end * 60),
+        )
+        .unwrap(),
         level,
         on: true,
         next: Some(next),

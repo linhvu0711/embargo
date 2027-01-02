@@ -141,7 +141,7 @@ impl Sub for Moment {
 }
 
 /// Of a day counted from the start of 1970, a Thursday. Monday is 0.
-pub fn weekday(day: i64) -> usize {
+fn weekday(day: i64) -> usize {
     (day + 3).rem_euclid(7) as usize
 }
 

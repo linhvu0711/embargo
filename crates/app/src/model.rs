@@ -3,12 +3,14 @@
 
 use std::collections::HashMap;
 
-use embargo_core::{Appearance, BlockId, FirstRun, Level, ListId, Press, ScheduledId, View};
+use embargo_core::{
+    Appearance, BlockId, Days, FirstRun, Hours, Level, ListId, Press, ScheduledId, View,
+};
 use rune::{Icon, Pixels};
 
 use crate::icons;
 use crate::look::Tone;
-use crate::time::{Moment, TimeOfDay, weekday};
+use crate::time::Moment;
 use crate::view::Seen;
 
 #[derive(Clone, PartialEq)]
@@ -101,31 +103,12 @@ pub struct Scheduled {
     pub id: ScheduledId,
     pub name: String,
     pub list: ListId,
-    /// From Monday on.
-    pub days: [bool; 7],
-    pub start: TimeOfDay,
-    /// At or before `start`, it is on the next day.
-    pub end: TimeOfDay,
+    pub days: Days,
+    pub hours: Hours,
     pub level: Level,
     pub on: bool,
     /// When its hours start next, also when it is off.
     pub next: Option<Moment>,
-}
-
-impl Scheduled {
-    /// When it runs, if it starts on this day.
-    pub fn run(&self, day: i64) -> Option<Span> {
-        self.days[weekday(day)].then(|| self.span(day))
-    }
-
-    /// From this day on, also when it is not one of its days.
-    pub fn span(&self, day: i64) -> Span {
-        let overnight = i64::from(self.end <= self.start);
-        Span {
-            from: Moment::new(day, self.start),
-            until: Moment::new(day + overnight, self.end),
-        }
-    }
 }
 
 /// A block that runs now.

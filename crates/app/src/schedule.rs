@@ -6,7 +6,7 @@ use rune::{Color, El, TextEdit, Tx, col, el, icon, row, text};
 
 use crate::icons;
 use crate::look::{self, Look, Ramp, Tone, font};
-use crate::model::{Data, Looks, Running, Scheduled, Span};
+use crate::model::{Data, Looks, Running, Scheduled};
 use crate::parts::{self, Kind};
 use crate::time::{Moment, TimeOfDay, WEEKDAYS, days_word, read_time};
 use crate::window::{self, Foot, Line, Sheet, Window};
@@ -76,9 +76,9 @@ fn line_of(
     let list = data.list(block.list);
     let about = format!(
         "{}, {} to {}. {}",
-        days_word(block.days),
-        block.start,
-        block.end,
+        days_word(block.days.from_monday()),
+        block.hours.start,
+        block.hours.end,
         list.map_or("", |list| &list.name)
     );
     let tag = match (run, next) {
@@ -171,32 +171,26 @@ struct Bar<'a> {
 /// under each other.
 fn today(data: &Data, look: &Look, width: f32) -> El {
     let part = |moment: Moment| moment.part_of(data.now.day());
-    let bar = |span: Span, level, name| {
-        let (left, right) = (part(span.from).max(0.0), part(span.until).min(1.0));
+    let bar = |from: f32, until: f32, level, name| {
+        let (left, right) = (from.max(0.0), until.min(1.0));
         (right > left).then_some(Bar {
             left,
             width: right - left,
             level,
             name,
-            past: part(span.until) <= part(data.now),
+            past: until <= part(data.now),
         })
     };
     let scheduled = data.scheduled.iter().filter(|block| block.on);
     let scheduled = scheduled.flat_map(|block| {
-        // One that started yesterday can still run today.
-        [data.now.day() - 1, data.now.day()]
-            .into_iter()
-            .filter_map(|day| block.run(day))
-            .filter_map(move |span| bar(span, block.level, &block.name))
+        let parts = block.hours.on_day(&block.days, data.now.day());
+        parts.into_iter().filter_map(move |minutes| {
+            let [from, until] = [minutes.start, minutes.end].map(|at| f32::from(at) / 1440.0);
+            bar(from, until, block.level, &block.name)
+        })
     });
     let others = data.running.iter().filter(|run| run.scheduled.is_none());
-    let others = others.filter_map(|run| {
-        let span = Span {
-            from: run.start,
-            until: run.end,
-        };
-        bar(span, run.level, &run.name)
-    });
+    let others = others.filter_map(|run| bar(part(run.start), part(run.end), run.level, &run.name));
     let mut bars: Vec<_> = scheduled.chain(others).collect();
     bars.sort_by(|a, b| a.left.total_cmp(&b.left));
 
@@ -320,9 +314,9 @@ impl BlockForm {
             Some(block) => Draft {
                 name: block.name.clone(),
                 list: Some(block.list),
-                days: block.days,
-                start: block.start.to_string(),
-                end: block.end.to_string(),
+                days: block.days.from_monday(),
+                start: block.hours.start.to_string(),
+                end: block.hours.end.to_string(),
                 level: block.level,
             },
             None => Draft {
@@ -380,9 +374,10 @@ impl BlockForm {
         let held = self
             .id
             .and_then(|id| data.holder(id).and(data.scheduled(id)));
-        match held.map(|block| (block.start, block.end)) {
-            Some((start, end)) if !hours.cover(Hours { start, end }) => Err(format!(
-                "While it runs, the end can only move later than {end}."
+        match held.map(|block| block.hours) {
+            Some(held) if !hours.cover(held) => Err(format!(
+                "While it runs, the end can only move later than {}.",
+                held.end
             )),
             _ => Ok(hours),
         }
@@ -485,7 +480,7 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
 
     let days = WEEKDAYS.iter().enumerate().map(|(n, day)| {
         // A day it had can't go while it runs.
-        let fixed = held && old.is_some_and(|block| block.days[n]);
+        let fixed = held && old.is_some_and(|block| block.days.from_monday()[n]);
         parts::day(look, day, form.days[n], fixed)
             .key(*day)
             .on_press(move |window: &mut Window| {
@@ -509,7 +504,8 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
     let start_is_wrong = start.is_none();
     // With a start that can be read, only the end can mend the rest.
     let end_is_wrong = end.is_none() || !start_is_wrong && form.hours(data).is_err();
-    let overnight = start.zip(end).is_some_and(|(start, end)| end < start);
+    let hours = start.zip(end).map(|(start, end)| Hours::new(start, end));
+    let overnight = matches!(hours, Some(Ok(hours)) if hours.ends_next_day());
     let mut on = form.days.iter().enumerate().filter(|(_, on)| **on);
     let about = match (on.next(), on.next()) {
         _ if !overnight => String::new(),
