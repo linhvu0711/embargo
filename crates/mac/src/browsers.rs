@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use embargo_core::{Answer, Watch, Why};
+use embargo_core::{Answer, Hold, Watch};
 use objc2::rc::autoreleasepool;
 use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
 
@@ -115,15 +115,6 @@ pub static BROWSERS: &[Browser] = &[
         tabs: Tabs::Cannot,
     },
 ];
-
-/// What the app watcher must do with a browser.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Hold {
-    Free,
-    /// Hide it with no block screen, so that macOS's question stays in view.
-    WhileAsking,
-    Blocked(Why),
-}
 
 /// One running browser. Its thread ends once the app watcher drops this.
 pub(crate) struct Watched {

@@ -17,7 +17,7 @@ mod state;
 mod time;
 mod update;
 
-pub use app::{Step, next_step};
+pub use app::{Found, Hiding, Hold, Round, Screen, Step};
 pub use block::{BlockId, BreakLength, Length, Level, Running, Stage, Wish};
 pub use browser::{Answer, Watch, Why};
 pub use first::{FirstRun, FirstStep, Made};
