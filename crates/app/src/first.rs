@@ -14,7 +14,7 @@ use crate::model::{App, Data, Item, ListId, ScheduledId};
 use crate::parts::{self, Kind};
 use crate::permits::{self, Browser, Sight};
 use crate::ring::BLOCKS;
-use crate::search;
+use crate::search::{self, SITES};
 use crate::window::{self, Line, Page, Window};
 
 /// The window of the first run, and the one after it.
@@ -33,14 +33,7 @@ const APPS: [&str; 8] = [
     "com.apple.TV",
 ];
 const APPS_SHOWN: usize = 4;
-const SITES: [&str; 6] = [
-    "youtube.com",
-    "x.com",
-    "instagram.com",
-    "facebook.com",
-    "reddit.com",
-    "tiktok.com",
-];
+const SITES_SHOWN: usize = 6;
 
 const PANE: f32 = 352.0;
 const MARGIN: f32 = 28.0;
@@ -76,7 +69,8 @@ fn items(data: &Data, first: &FirstRun) -> Vec<Item> {
     let mut items: Vec<_> = apps.chain(sites).collect();
     let apps = APPS.into_iter().filter(|id| here(id)).take(APPS_SHOWN);
     let apps = apps.map(|id| Item::App(id.into()));
-    let sites = SITES.map(|site| Item::Site(site.into()));
+    let sites = SITES.iter().take(SITES_SHOWN);
+    let sites = sites.map(|site| Item::Site((*site).into()));
     for item in apps.chain(sites) {
         if !items.contains(&item) {
             items.push(item);
@@ -544,7 +538,7 @@ mod tests {
             app
         };
         let mut app = run();
-        for site in SITES {
+        for site in SITES.iter().take(SITES_SHOWN) {
             app.click(&format!("pick-{site}"));
             app.frame(0.1);
         }

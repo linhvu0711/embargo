@@ -15,8 +15,8 @@ use crate::model::{Data, Item};
 use crate::parts;
 use crate::window::{FORM_WIDTH, Sheet, Window};
 
-/// Sites to suggest.
-const SITES: [&str; 14] = [
+/// Sites to suggest, the best known first. The first run offers the first few.
+pub(crate) const SITES: [&str; 14] = [
     "youtube.com",
     "x.com",
     "instagram.com",
