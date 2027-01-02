@@ -80,6 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .accessory()
         .keep_running()
         .release_gpu_when_closed()
+        .on_focus(Window::focused)
         .on_ready({
             let mut started = false;
             move |_| {
@@ -347,8 +348,8 @@ fn on_permits(ask: permits::Ask) {
     let started = thread::Builder::new()
         .name("permits".into())
         .spawn(move || match ask {
-            // The one before it still waits for macOS.
-            permits::Ask::Look => {
+            permits::Ask::Look => look_at_permits(window, LOOK.lock().unwrap()),
+            permits::Ask::LookEachSecond => {
                 if let Ok(one) = LOOK.try_lock() {
                     look_at_permits(window, one);
                 }
@@ -405,7 +406,11 @@ fn look_at_permits(window: &AppHandle<Window>, _one: MutexGuard<'_, ()>) {
         no_notices: no_notices(),
         browsers: browsers.collect(),
     };
-    window.update(|window, _| window.permits = permits);
+    window.update_if(|window, _| {
+        let changed = window.permits != permits;
+        window.permits = permits;
+        changed
+    });
 }
 
 fn no_notices() -> bool {

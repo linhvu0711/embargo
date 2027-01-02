@@ -7,6 +7,7 @@ use rune::{Icon, Pixels};
 use crate::icons;
 use crate::look::Tone;
 use crate::time::{Moment, TimeOfDay, weekday};
+use crate::view::Seen;
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct ListId(pub u64);
@@ -243,6 +244,7 @@ pub struct Data {
     /// Why the last thing a person asked for was not done, and the running
     /// block it was about.
     pub refused: Option<(Option<BlockId>, String)>,
+    pub seen: Seen,
 }
 
 impl Data {
@@ -251,7 +253,7 @@ impl Data {
     pub(crate) fn take(&mut self, about: Option<BlockId>, answer: Result<View, String>) {
         self.refused = match answer {
             Ok(view) => {
-                self.show(view);
+                self.news(view);
                 None
             }
             Err(words) => Some((about, words)),

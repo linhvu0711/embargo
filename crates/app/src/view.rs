@@ -19,7 +19,30 @@ pub trait Rules {
     fn use_pass(&self) -> Result<(), Refusal>;
 }
 
+/// The last view, without the time of day.
+#[derive(Default)]
+pub struct Seen(Option<View>);
+
+impl Seen {
+    /// Says if more than the time changed since the last one, and keeps this
+    /// one.
+    pub fn is_new(&mut self, view: &View) -> bool {
+        let view = Some(view.without_time());
+        let is_new = self.0 != view;
+        self.0 = view;
+        is_new
+    }
+}
+
 impl Data {
+    /// Shows the view, and says if more than the time changed since the last
+    /// one.
+    pub fn news(&mut self, view: View) -> bool {
+        let is_new = self.seen.is_new(&view);
+        self.show(view);
+        is_new
+    }
+
     /// Takes over what Embargo knows now. What only the screen knows stays.
     pub fn show(&mut self, view: View) {
         let moment = |when: When| Moment::real(when, view.today);

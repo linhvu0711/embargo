@@ -74,6 +74,11 @@ impl Moment {
         self.clock.div_euclid(DAY)
     }
 
+    /// In whole minutes, as the words say it.
+    pub fn minute(self) -> i64 {
+        self.clock.div_euclid(MINUTE)
+    }
+
     /// How much of this day is over then, from 0 to 1. Less or more on
     /// another day.
     pub fn part_of(self, day: i64) -> f32 {

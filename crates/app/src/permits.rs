@@ -6,7 +6,7 @@ use crate::look::Look;
 use crate::parts;
 use crate::window::Window;
 
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub struct Permits {
     /// The person switched Embargo off under Login Items.
     pub stopped: bool,
@@ -15,6 +15,7 @@ pub struct Permits {
     pub browsers: Vec<Browser>,
 }
 
+#[derive(PartialEq)]
 pub struct Browser {
     /// Its bundle ID.
     pub id: String,
@@ -32,10 +33,19 @@ pub enum Sight {
     CantSay,
 }
 
+impl Sight {
+    /// The person can still allow it.
+    pub(crate) fn can_be_allowed(self) -> bool {
+        matches!(self, Self::NotAsked | Self::Refused)
+    }
+}
+
 /// What the window wants from macOS.
 pub enum Ask {
     /// The answer comes in `Window::permits`.
     Look,
+    /// The same, but not while an older look still waits for macOS.
+    LookEachSecond,
     /// macOS asks the person about this browser. Ends with
     /// `Window::browser_answered`.
     Allow(String),
@@ -88,17 +98,18 @@ pub(crate) fn lines(window: &Window, look: &Look) -> Vec<El> {
 /// The button for what a person can do about this browser, drawn with its
 /// words.
 pub(crate) fn button(window: &Window, browser: &Browser, draw: impl Fn(&str) -> El) -> Option<El> {
+    if !browser.sight.can_be_allowed() {
+        return None;
+    }
     let id = browser.id.clone();
-    let button = match browser.sight {
-        Sight::NotAsked => {
-            let allow = draw("Allow").on_press(move |window: &mut Window| window.ask_to_allow(&id));
-            // macOS asks about one browser at a time.
-            parts::off_when(window.asks_person, allow)
-        }
-        Sight::Refused => draw(OPEN).on_press(move |window: &mut Window| {
+    let button = if browser.sight == Sight::NotAsked {
+        let allow = draw("Allow").on_press(move |window: &mut Window| window.ask_to_allow(&id));
+        // macOS asks about one browser at a time.
+        parts::off_when(window.asks_person, allow)
+    } else {
+        draw(OPEN).on_press(move |window: &mut Window| {
             window.ask_macos(Ask::BrowserSettings(id.clone()));
-        }),
-        Sight::Allowed | Sight::CantSay => return None,
+        })
     };
     Some(button.key(format!("allow-{}", browser.id)))
 }

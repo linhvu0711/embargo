@@ -12,6 +12,25 @@ use crate::view::Rules;
 /// The next second.
 const SECOND: WakeKey = WakeKey::new(1);
 
+/// How often a screen looks different when only the time moves on.
+pub enum Ticks {
+    Never,
+    EachMinute,
+    EachSecond,
+}
+
+impl Ticks {
+    /// For a screen with the running blocks, and with a form that says when a
+    /// new one would end.
+    pub fn of_blocks(data: &Data) -> Self {
+        if data.running.is_empty() {
+            Self::EachMinute
+        } else {
+            Self::EachSecond
+        }
+    }
+}
+
 /// Does this to the block. Gives what Embargo knows after it, or the words
 /// for the person.
 pub fn press(rules: &dyn Rules, block: BlockId, press: Press) -> Result<View, String> {
@@ -33,15 +52,24 @@ pub trait Acts: 'static {
     /// Embargo did what the person pressed.
     fn pressed(&mut self, _: Press) {}
 
+    fn ticks(&self) -> Ticks {
+        Ticks::of_blocks(self.data())
+    }
+
     /// Shows what Embargo knows now. Says if anything can look different.
     fn refresh(&mut self) -> bool {
         let Some(view) = self.rules().map(|rules| rules.view()) else {
             return false;
         };
-        let data = self.data_mut();
-        let before = data.now;
-        data.show(view);
-        data.now != before
+        let before = self.data().now;
+        let is_new = self.data_mut().news(view);
+        let now = self.data().now;
+        is_new
+            || match self.ticks() {
+                Ticks::Never => false,
+                Ticks::EachMinute => now.minute() != before.minute(),
+                Ticks::EachSecond => now != before,
+            }
     }
 
     fn act(&mut self, block: BlockId, act: Act) {
@@ -102,7 +130,8 @@ pub trait Acts: 'static {
     }
 }
 
-/// Draws a screen each second, and only while someone can see it.
+/// Looks each second, and only while someone can see the screen. Says if it
+/// must be drawn again.
 pub(crate) fn each_second<S: Acts>(screen: &mut S, tx: &mut Tx) -> bool {
     if !tx.window_visible() {
         return false;
