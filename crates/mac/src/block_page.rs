@@ -42,7 +42,8 @@ pub trait Page: Send + Sync + 'static {
 /// the same one. macOS hands out ports from 49152 on, so these stay free.
 const FIRST_PORT: u16 = 41800;
 const REQUEST_TIME: Duration = Duration::from_secs(2);
-const REQUEST_SIZE: usize = 8 * 1024;
+/// A tab gives back its address after a restart, and some are long.
+const REQUEST_SIZE: usize = 64 * 1024;
 
 /// Serves the pages for as long as the process runs.
 #[derive(Clone)]
@@ -421,9 +422,10 @@ mod tests {
         let (sender, _heard) = mpsc::channel();
         let [before, after] =
             [(); 2].map(|()| BlockPage::start(&FILES, Told(sender.clone()), |_, _| {}).unwrap());
+        let long = ADDRESS.to_owned() + &"1".repeat(10_000);
         let address = before.address_for(Swapped {
             site: "youtube.com".into(),
-            address: ADDRESS.into(),
+            address: long.clone(),
         });
         // When
         let told = send(
@@ -437,6 +439,6 @@ mod tests {
         send(&after, "PUT", &address, &after.host(), behind);
         let answer = send(&after, "GET", &format!("{address}/open"), &after.host(), "");
         // Then
-        assert_eq!(header(&answer, "location"), Some(ADDRESS));
+        assert_eq!(header(&answer, "location"), Some(&*long));
     }
 }
