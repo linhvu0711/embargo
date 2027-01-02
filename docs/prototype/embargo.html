@@ -825,6 +825,7 @@ const A={
  pass(v,e){const b=B(v);if(e.closest('#menu'))S.menuPass=b;else S.dlg={k:'pass',b}},'pass-x'(){S.menuPass=false},'pass-go'(){S.blocks=S.blocks.filter(b=>b.level!=='locked');S.pass=false;S.dlg=null;S.menuPass=false},
  'sw-back'(){S.comeBack=!S.comeBack},'sw-up'(){S.autoUpdate=!S.autoUpdate},check(){S.update='checking';setTimeout(()=>{if(S.update==='checking'){S.update='up to date';draw()}},1400)},sys(v){if(v==='login')S.login='on';else if(v==='notif')S.notif='allowed';else if(v==='brave')S.browsers='allowed';else S.first.allowed[v.slice(2)]=true},
  ask(){S.dlg={k:'mac',app:'Brave Browser',id:'brave'}},'mac-yes'(){const d=S.dlg;S.dlg=null;if(d.first)S.first.allowed[d.id]=true;else S.browsers='allowed'},'mac-no'(){const d=S.dlg;S.dlg=null;if(d.first)S.first.allowed[d.id]=false;else S.browsers='refused'},
+ // A browser may refuse the copy. Copied shows all the same, so the state can be seen.
  cli(){S.cli='installed'},'cli-un'(){S.cli='not installed'},ai(v){S.ai=v;S.copied=null},look(v){S.look=v},'ai-guide'(){S.sheet={k:'ai'};S.copied=null},copy(v){const t=v==='ai'?AI[S.ai].find(x=>x[1])[1]:`sudo ln -sf ${BIN} /usr/local/bin/embargo`;navigator.clipboard&&navigator.clipboard.writeText(t).catch(()=>{});S.copied=v;setTimeout(()=>{S.copied=null;draw()},1500)},
  'f-pick'(v){const f=S.first;f.off=f.off.includes(v)?f.off.filter(x=>x!==v):[...f.off,v]},'f-next'(){S.first.step=2},'f-back'(){S.first.step=1},'f-allow'(v){S.dlg={k:'mac',app:APPS[v][0],id:v,first:1}},
  'f-start'(){firstDone();openStart()},'f-sched'(){firstDone();openSched()},
