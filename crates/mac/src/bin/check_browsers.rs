@@ -2,10 +2,12 @@
 //! kinds of window it works. `scripts/check-browsers.sh` starts it.
 //!
 //! check_browsers --list
-//!     The browsers on this Mac: bundle ID, a tab, name.
+//!     Every browser it knows: bundle ID, name, and `here` when it is on this
+//!     Mac, else `missing`. A tab stands between them.
 //! check_browsers <bundle id> <folder> [--times]
 //!     Writes `result.txt` in the folder, one line per case. With --times,
-//!     also how long 20 swaps took. The folder holds two pipes: the check
+//!     also how long 20 swaps took. The folder holds the page to serve,
+//!     `page.html`, with its state, `state.json`, and two pipes: the check
 //!     writes the keys it needs to `asks`, `private-window` or `any`, and the
 //!     script writes `pressed` or `refused` to `answers`.
 //!
@@ -64,8 +66,13 @@ fn main() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let (id, folder, times) = match args[..] {
         ["--list"] => {
-            for browser in BROWSERS.iter().filter(|row| row.is_installed()) {
-                println!("{}\t{}", browser.bundle_id, browser.name);
+            for browser in BROWSERS {
+                let on_mac = if browser.is_installed() {
+                    "here"
+                } else {
+                    "missing"
+                };
+                println!("{}\t{}\t{on_mac}", browser.bundle_id, browser.name);
             }
             return ExitCode::SUCCESS;
         }
@@ -209,7 +216,7 @@ fn check(row: &'static [Browser], folder: &Path, times: bool) -> Vec<String> {
     };
     let mut lines = match browser.tabs {
         Tabs::Cannot => {
-            let events = start(row);
+            let events = start(row, folder);
             vec![line(browser, WHOLE, blocked_whole(browser, &events))]
         }
         Tabs::Can { tab, address } => {
@@ -241,45 +248,32 @@ fn list() -> Held {
     }
 }
 
-/// The page of the app, in one fixed state.
-struct Fixed;
-
-static FILES: PageFiles = PageFiles {
-    html: include_str!("../../../app/src/page.html"),
-    font: include_bytes!("../../../app/assets/WixMadeforDisplay.ttf"),
-};
+/// The page that Embargo serves, in one fixed state.
+struct Fixed(String);
 
 impl Page for Fixed {
     fn state(&self, _: &Swapped) -> String {
-        r##"{
-            "now": 1798634172, "site": "youtube.com", "mark": {"ground": "#ff0000", "letter": "Y"},
-            "access": "blocked", "many": false, "tone": "hard",
-            "title": "youtube.com is blocked", "line": "Social, until 17:00",
-            "lengths": [5, 30, 5],
-            "blocks": [{
-                "id": 2, "name": "Social", "level": "hard", "chip": "Hard",
-                "tone": "hard", "wall": [10.5, 23.0],
-                "from": 1798628400, "until": 1798642800, "under": "until 17:00",
-                "about": {"pick": 5}, "small": "after a 30 s wait",
-                "buttons": [
-                    {"key": "ask", "main": true, "words": "Take 5 min", "press": {"Break": 5}},
-                    {"key": "stop", "main": false, "words": "Stop block", "press": "Stop"}
-                ],
-                "refused": null
-            }]
-        }"##
-        .into()
+        self.0.clone()
     }
 
-    fn act(&self, page: &Swapped, _: &str) -> String {
-        self.state(page)
+    fn act(&self, page: &Swapped, _: &str) -> Option<String> {
+        Some(self.state(page))
     }
 }
 
-fn start(row: &'static [Browser]) -> Receiver<Event> {
+/// `folder` holds the page and its state.
+fn start(row: &'static [Browser], folder: &Path) -> Receiver<Event> {
+    let read = |file| {
+        fs::read_to_string(folder.join(file)).expect("check-browsers.sh writes the page first")
+    };
+    // The server keeps the page for as long as this process runs.
+    let files = Box::leak(Box::new(PageFiles {
+        html: read("page.html").leak(),
+        font: include_bytes!("../../../app/assets/WixMadeforDisplay.ttf"),
+    }));
     let (sender, events) = mpsc::channel();
     // It ends with this process.
-    let blocker = Blocker::start(row, &FILES, Fixed, move |event| {
+    let blocker = Blocker::start(row, files, Fixed(read("state.json")), move |event| {
         let _ = sender.send(event);
     })
     .expect("the page server starts");
@@ -410,7 +404,7 @@ impl Check<'_> {
             }
             opened.map(|()| window)
         });
-        let events = start(row);
+        let events = start(row, self.folder);
         let mut results = vec![(
             OPEN_BEFORE,
             Outcome::from(before.is_some_and(|window| {

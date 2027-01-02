@@ -50,6 +50,7 @@ jobs:
     timeout-minutes: 5
     # gate: bash scripts/check-core.sh
     # gate: python3 -B -m unittest scripts/test_licenses.py
+    # gate: node --test crates/app/src/talk.test.js
     # gate: cargo fmt --all --check
     # gate: cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin
     steps:

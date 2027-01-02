@@ -196,6 +196,15 @@ impl Window {
         window
     }
 
+    /// Smaller in the first run.
+    pub fn size(&self) -> (f32, f32) {
+        if self.data.first_run.is_some() {
+            first::SMALL
+        } else {
+            first::LARGE
+        }
+    }
+
     /// The person changed something, so an old refusal says nothing any more.
     pub(crate) fn edited(&mut self) {
         self.data.refused = None;
@@ -544,7 +553,7 @@ fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     }
     let first = window.data.first_run.is_some();
     if std::mem::replace(&mut window.first_size, first) != first {
-        tx.resize_window(if first { first::SMALL } else { first::LARGE });
+        tx.resize_window(window.size());
     }
     if window.copied.is_some_and(|at| at.elapsed() >= COPIED_FOR) {
         window.copied = None;

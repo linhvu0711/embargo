@@ -9,20 +9,25 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+usage() { sed -n '3,5p' scripts/check-browsers.sh >&2; exit 64; }
+
 times=()
 if [ "${1:-}" = --times ]; then
   times=(--times)
   shift
 fi
-for name in "$@"; do
-  grep -qxF "        name: \"$name\"," crates/mac/src/browsers.rs || { sed -n '3,5p' scripts/check-browsers.sh >&2; exit 64; }
-done
 
 # With Embargo's own ID and certificate, the check shares its permissions.
 # The whole workspace, so it uses the libraries the app was built with.
-cargo build --release --locked --workspace --bin check_browsers
+cargo build --release --locked --workspace --bin check_browsers --example pictures
 bash scripts/bundle.sh target/release/check_browsers target/EmbargoCheck.app EmbargoCheck io.github.linhvu0711.embargo
 check="$PWD/target/EmbargoCheck.app"
+
+browsers="$("$check/Contents/MacOS/EmbargoCheck" --list)"
+known="$(cut -f 2 <<< "$browsers")"
+for name in "$@"; do
+  grep -qxF -- "$name" <<< "$known" || usage
+done
 
 work="$(mktemp -d)"
 embargo=
@@ -50,11 +55,12 @@ press() {
   osascript -e "tell application \"System Events\" to $keys" >&2
 }
 
-"$check/Contents/MacOS/EmbargoCheck" --list > "$work/browsers"
 : > "$work/all"
-while IFS=$'\t' read -r id name <&3; do
+while IFS=$'\t' read -r id name on_mac <&3; do
+  [ "$on_mac" = here ] || continue
   [ $# -eq 0 ] || [[ " $* " = *" $name "* ]] || continue
   run="$(mktemp -d "$work/run.XXXXXX")"
+  target/release/examples/pictures --block-page "$run"
   mkfifo "$run/asks" "$run/answers"
   exec 4<> "$run/asks" 5<> "$run/answers"
   {
@@ -79,7 +85,7 @@ while IFS=$'\t' read -r id name <&3; do
   cat "$run/errors" >&2 || true
   [ -s "$run/result.txt" ] || echo "$name: the check stopped early: failed" > "$run/result.txt"
   tee -a "$work/all" < "$run/result.txt"
-done 3< "$work/browsers"
+done 3<<< "$browsers"
 
 for name in "$@"; do
   grep -q "^$name: " "$work/all" || echo "$name: no result: failed" | tee -a "$work/all"

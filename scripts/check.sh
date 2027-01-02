@@ -2,8 +2,8 @@
 # The checks a pull request runs. CI runs each group from this file, in a job
 # of its own, so a check added here runs in both. Stops at the first that fails.
 # usage: check.sh [lint | tests]
-#   lint   what core depends on, the license script, the format, and clippy on
-#          the Mac code, on Linux too
+#   lint   what core depends on, the license script, the block page's script,
+#          the format, and clippy on the Mac code, on Linux too
 #   tests  every test on a Mac. On Linux, the tests of the parts that build there
 # Runs both when left out. The speed check, scripts/measure.sh, runs in CI
 # alone: its limits are for GitHub's Mac.
@@ -26,8 +26,13 @@ lint() (
     echo "Rust can't build for the Mac yet. Run: rustup target add $target" >&2
     exit 1
   fi
+  if ! command -v node > /dev/null; then
+    echo "There is no Node yet. Get it from https://nodejs.org" >&2
+    exit 1
+  fi
   check bash scripts/check-core.sh
   check python3 -B -m unittest scripts/test_licenses.py
+  check node --test crates/app/src/talk.test.js
   check cargo fmt --all --check
   check cargo clippy --workspace --all-targets --locked --target "$target"
 )

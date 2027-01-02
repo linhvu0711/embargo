@@ -55,8 +55,8 @@ pub struct Shown {
 pub struct Screen {
     data: Data,
     pub shown: Shown,
-    /// None when each running block holds the app.
-    holding: Option<Holding>,
+    /// The blocks that hold the app.
+    pub holding: Holding,
     /// Of the display or of the window.
     size: (f32, f32),
     came: Option<Instant>,
@@ -67,11 +67,11 @@ pub struct Screen {
 
 impl Screen {
     /// Draws this data, and changes none of it.
-    pub fn new(data: Data, shown: Shown) -> Self {
+    pub fn new(data: Data, shown: Shown, holding: Holding) -> Self {
         Self {
             data,
             shown,
-            holding: None,
+            holding,
             size: (920.0, 760.0),
             came: None,
             go: |_| (),
@@ -90,7 +90,7 @@ impl Screen {
         Self {
             go,
             rules: Some(Box::new(rules)),
-            ..Self::new(Data::default(), nothing)
+            ..Self::new(Data::default(), nothing, Holding::new([]))
         }
     }
 
@@ -163,15 +163,12 @@ impl Screen {
             Why::App => Target::App(self.shown.id.clone()),
             Why::CantSay | Why::NotAllowed | Why::SwapFailed => Target::Browser,
         };
-        self.holding = Some(view.holding(&target));
+        self.holding = view.holding(&target);
         self.data.show(view);
     }
 
     fn solo(&self) -> Solo<'_> {
-        match &self.holding {
-            Some(holding) => Solo::new(&self.data, holding, &self.shown.app),
-            None => Solo::of_all(&self.data, &self.shown.app),
-        }
+        Solo::new(&self.data, &self.holding, &self.shown.app)
     }
 
     fn access(&self) -> Access {

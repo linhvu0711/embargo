@@ -474,34 +474,11 @@ fn pick(item: Item, on: bool, data: &Data, look: &Look) -> El {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    use embargo_core::{Refusal, Reply, State, Timestamp, View};
     use rune::{Env, Key};
 
     use super::*;
-    use crate::lists::tests::TestMac;
     use crate::view::Rules;
-
-    const NOW: Timestamp = Timestamp(1_805_673_600);
-
-    #[derive(Clone, Default)]
-    struct TestRules(Rc<RefCell<State>>);
-
-    impl Rules for TestRules {
-        fn ask(&self, request: Request) -> Result<Reply, Refusal> {
-            self.0.borrow_mut().answer(request, NOW, &TestMac)
-        }
-
-        fn view(&self) -> View {
-            self.0.borrow().view(NOW, &TestMac)
-        }
-
-        fn use_pass(&self) -> Result<(), Refusal> {
-            unreachable!("no block runs")
-        }
-    }
+    use crate::view::tests::TestRules;
 
     #[test]
     fn puts_what_the_person_added_in_the_first_list() {

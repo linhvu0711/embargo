@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- The block page, as `solo` in docs/prototype/embargo.html. page.rs says what
-     it shows. SECRET stands for the secret of its own address. -->
+     it shows, and adds talk.js, which talks to Embargo, at the end. SECRET
+     stands for the secret of its own address. -->
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -161,6 +162,8 @@ const make = (tag, name, ...inside) => {
 }
 
 let state
+/** From `talk`, once the page is there. */
+let embargo
 /** Embargo's clock less this one, in seconds. */
 let ahead = 0
 const clock = () => Math.floor(Date.now() / 1000)
@@ -240,10 +243,9 @@ const slider = (block, ask) => {
 const controls = (block) => {
   const small = block.small && make('small', '', block.small)
   const buttons = block.buttons.map((it) =>
-    button(it.key, it.words, it.main, () => {
-      const picked = it.key === 'ask' ? { Break: picks.get(block.id) } : it.press
-      send(block.id, picked)
-    }),
+    button(it.key, it.words, it.main, () =>
+      embargo.send(block.id, it.press, it.slider ? picks.get(block.id) : undefined),
+    ),
   )
   if (!block.about) return null
   const { say, ask } = block.about
@@ -254,7 +256,7 @@ const controls = (block) => {
           'div',
           'length',
           make('span', 'label', svg(ICONS.cup), make('span', '', 'Take a break', small)),
-          slider(block, buttons[0]),
+          slider(block, buttons[block.buttons.findIndex((it) => it.slider)]),
         )
   const refused = block.refused && make('small', '', block.refused)
   if (refused) refused.setAttribute('role', 'alert')
@@ -277,8 +279,6 @@ const card = (block) => {
   return it
 }
 
-const go = () => location.replace(`${location.pathname}/open`)
-
 /** One block has the site, or all that have it are on a break. */
 const solo = () => {
   const [block] = state.blocks
@@ -292,13 +292,10 @@ const solo = () => {
     it.dataset.block = block.id
     return it
   }
-  // Asking first gives this page back to an Embargo that has restarted.
-  const press = async () => {
-    const [known] = await ask('state')
-    if (known) go()
-  }
-  const end = button('', 'End break', false, () => send(block.id, 'EndBreak'))
-  text.append(make('div', 'controls', make('div', 'buttons', button('go', `Go to ${state.site}`, true, press), end)))
+  const open = button('go', `Go to ${state.site}`, true, () => embargo.open())
+  const [only] = block.buttons
+  const end = button('', only.words, false, () => embargo.send(block.id, only.press))
+  text.append(make('div', 'controls', make('div', 'buttons', open, end)))
   const it = make('main', 'solo', ring(lit(block), block.wall, true, make('div', 'mid', mark())), text)
   it.dataset.block = block.id
   return it
@@ -337,99 +334,8 @@ const draw = (next) => {
   if (key) document.querySelector(`[data-block="${block}"] [data-key="${key}"]`)?.focus()
 }
 
-let opened = false
-/** Once no block has the site, the page goes to it. A tab behind another one
-    waits until a person sees it, so that no video plays out of sight. */
-const show = (next) => {
-  if (next.access !== 'over') return draw(next)
-  if (document.hidden || opened) return
-  opened = true
-  go()
-}
-
-/** What Embargo needs to know this page again after a restart. The tab's own
-    storage keeps it through a reload, and throws where a person blocks cookies. */
-let behind
-try {
-  behind = sessionStorage.getItem(location.pathname)
-} catch {}
-const keepBehind = async () => {
-  try {
-    const answer = await fetch(`${location.pathname}/behind`)
-    if (!answer.ok) return
-    behind = await answer.text()
-    sessionStorage.setItem(location.pathname, behind)
-  } catch {}
-}
-
-/** The state, and the number of the news it has. Embargo may have quit. Then
-    there is none, and the page stays as it is. */
-const ask = async (path, options) => {
-  try {
-    const address = `${location.pathname}/${path}`
-    let answer = await fetch(address, options)
-    if (answer.status === 404 && behind) {
-      await fetch(location.pathname, { method: 'PUT', body: behind })
-      answer = await fetch(address, options)
-    }
-    return answer.ok ? [await answer.json(), answer.headers.get('News')] : []
-  } catch {
-    return []
-  }
-}
-
-/** An older answer must not hide what a press changed. */
-let asked = 0
-/** Gives the number of the news. Embargo answers `state` at once, and
-    `state/<number>` when there is newer news. */
-const look = async (path, signal) => {
-  const mine = ++asked
-  const [next, news] = await ask(path, { signal })
-  if (!next || mine !== asked) return
-  // Why the last press did nothing stays there until the next one.
-  for (const block of next.blocks) block.refused = state?.blocks.find((old) => old.id === block.id)?.refused
-  show(next)
-  return news
-}
-
-/** Ends the request that waits for news. */
-let waiting
-const stop = () => {
-  waiting?.abort()
-  waiting = undefined
-}
-/** Waits for news after this one, for as long as a person sees the page. */
-const follow = async (news) => {
-  stop()
-  if (document.hidden) return
-  const mine = (waiting = new AbortController())
-  while (mine === waiting) {
-    news = await look(news ? `state/${news}` : 'state', mine.signal)
-    // A lost request is tried again.
-    if (!news) await new Promise((done) => setTimeout(done, 1000))
-  }
-}
-
-const send = async (block, press) => {
-  stop()
-  const mine = ++asked
-  const [next, news] = await ask('act', { method: 'POST', body: JSON.stringify([block, press]) })
-  if (mine !== asked) return
-  if (next) {
-    show(next)
-    if (press.Break && next.access === 'break') go()
-  }
-  follow(news)
-}
-
-addEventListener('DOMContentLoaded', async () => {
-  follow(await look('state'))
-  // The second frame starts once the first one is painted.
-  requestAnimationFrame(() =>
-    // Embargo may have quit. Then nobody needs to know that the page is shown.
-    requestAnimationFrame(() => fetch(`${location.pathname}/shown`, { method: 'POST' }).catch(() => {})),
-  )
-  if (!behind) keepBehind()
+addEventListener('DOMContentLoaded', () => {
+  embargo = talk(draw)
   const eachSecond = () => {
     setTimeout(() => {
       if (state && !document.hidden) tick()
@@ -438,7 +344,4 @@ addEventListener('DOMContentLoaded', async () => {
   }
   eachSecond()
 })
-document.addEventListener('visibilitychange', () => (document.hidden ? stop() : follow()))
 </script>
-<body></body>
-</html>

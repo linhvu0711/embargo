@@ -475,7 +475,8 @@ def _rust_mit_license_path() -> pathlib.Path:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 3:
+    paths = argv[1:]
+    if len(paths) != 2 or any(not path or path.startswith("-") for path in paths):
         print(
             "usage: licenses.py <output file> <sparkle license>",
             file=sys.stderr,
@@ -483,8 +484,7 @@ def main(argv: list[str]) -> int:
         return 64
 
     repo_root = pathlib.Path(__file__).resolve().parent.parent
-    output_path = pathlib.Path(argv[1])
-    sparkle_license_path = pathlib.Path(argv[2])
+    output_path, sparkle_license_path = map(pathlib.Path, paths)
     font_license_path = repo_root / FONT_LICENSE_REL
     rust_mit_path = _rust_mit_license_path()
 

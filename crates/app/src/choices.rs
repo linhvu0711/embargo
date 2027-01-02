@@ -32,6 +32,8 @@ pub(crate) struct Choice {
     pub words: String,
     pub act: Act,
     pub off: bool,
+    /// Its break is as long as the slider says.
+    pub slider: bool,
 }
 
 /// Only a screen of the app itself has the emergency pass.
@@ -57,6 +59,18 @@ pub(crate) fn about_time(block: &Running) -> String {
     }
 }
 
+pub(crate) fn end_break() -> Choice {
+    Choice {
+        key: "end",
+        main: true,
+        picture: Some(&icons::BACK),
+        words: "End break".into(),
+        act: Act::Press(Press::EndBreak),
+        off: false,
+        slider: false,
+    }
+}
+
 pub(crate) fn choices(data: &Data, block: &Running, pass: Pass) -> Choices {
     let main = |key, picture, words: &str, press| Choice {
         key,
@@ -65,6 +79,7 @@ pub(crate) fn choices(data: &Data, block: &Running, pass: Pass) -> Choices {
         words: words.into(),
         act: Act::Press(press),
         off: false,
+        slider: false,
     };
     let stop = |act, off| Choice {
         key: "stop",
@@ -73,6 +88,7 @@ pub(crate) fn choices(data: &Data, block: &Running, pass: Pass) -> Choices {
         words: "Stop block".into(),
         act,
         off,
+        slider: false,
     };
     if block.level == Level::Locked && pass == Pass::Elsewhere {
         return Choices {
@@ -116,6 +132,7 @@ pub(crate) fn choices(data: &Data, block: &Running, pass: Pass) -> Choices {
                         words: format!("Take {minutes} minutes"),
                         act: Act::Press(Press::Break(minutes)),
                         off: false,
+                        slider: false,
                     },
                 ),
             };
@@ -124,11 +141,10 @@ pub(crate) fn choices(data: &Data, block: &Running, pass: Pass) -> Choices {
         (Step::Running, Some(span)) => {
             let cost = (block.level == Level::Hard)
                 .then(|| format!("Stopping takes {}.", a_wait(block.wait)));
-            let end = main("end", Some(&icons::BACK), "End break", Press::EndBreak);
             (
                 About::Say(format!("Blocked again at {}", span.until.clock())),
                 cost,
-                vec![end, stop(Act::Press(Press::Stop), false)],
+                vec![end_break(), stop(Act::Press(Press::Stop), false)],
             )
         }
         (Step::Running, None) if block.level == Level::Locked => {
@@ -143,13 +159,14 @@ pub(crate) fn choices(data: &Data, block: &Running, pass: Pass) -> Choices {
             let wait =
                 (block.level == Level::Hard).then(|| format!("after {}", a_wait(block.wait)));
             let words = format!("Take {minutes} min");
+            let take = Choice {
+                slider: true,
+                ..main("ask", None, &words, Press::Break(minutes))
+            };
             (
                 About::BreakLength,
                 wait,
-                vec![
-                    main("ask", None, &words, Press::Break(minutes)),
-                    stop(Act::Press(Press::Stop), false),
-                ],
+                vec![take, stop(Act::Press(Press::Stop), false)],
             )
         }
     };

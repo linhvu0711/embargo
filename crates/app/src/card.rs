@@ -393,9 +393,8 @@ fn controls<S: Acts>(data: &Data, block: &Running, look: &Look, stand: Stand, pa
     } = choices(data, block, pass);
     let buttons = buttons.into_iter().map(|choice| {
         let (id, act) = (block.id, choice.act);
-        let asks = choice.key == "ask";
         let calm = matches!(stand, Stand::Alone { calm: true });
-        let kind = if choice.main && !(asks && calm) {
+        let kind = if choice.main && !(choice.slider && calm) {
             Kind::White(block.tone())
         } else {
             Kind::Clear
@@ -410,7 +409,11 @@ fn controls<S: Acts>(data: &Data, block: &Running, look: &Look, stand: Stand, pa
             .key(choice.key)
             .on_press(move |screen: &mut S| screen.act(id, act));
         // Its words get longer with the slider, and the slider must not move.
-        let button = if asks { button.min_w(128.0) } else { button };
+        let button = if choice.slider {
+            button.min_w(128.0)
+        } else {
+            button
+        };
         parts::off_when(choice.off, button)
     });
     let align = match stand {
