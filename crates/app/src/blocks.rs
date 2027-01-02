@@ -1,11 +1,11 @@
 //! The Blocks page, and the form that starts a block.
 
-use embargo_core::Length;
+use embargo_core::{Length, Level, ListId};
 use rune::{El, TextEdit, Tx, col, el, row, text};
 
 use crate::acts::Acts;
 use crate::look::{self, Look, Ramp, font, title};
-use crate::model::{Data, Level, ListId};
+use crate::model::{Data, Looks};
 use crate::parts::{self, Kind};
 use crate::ring::ring;
 use crate::time::{Moment, length};
@@ -94,7 +94,7 @@ fn no_lists(look: &Look) -> El {
     let words = "Make a list of what pulls you away. Then start a block.";
     let new = parts::button(look, Kind::Main, Some(&icons::PLUS), "New list")
         .key("new-list")
-        .on_press(|window: &mut Window| window.open_list(ListId::NEW));
+        .on_press(|window: &mut Window| window.open_list(None));
     let tile = parts::large_tile(&icons::LISTS, Ramp::brand());
     parts::empty(look, tile, "Nothing is blocked", words, new)
 }

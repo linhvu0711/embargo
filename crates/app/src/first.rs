@@ -10,7 +10,7 @@ use crate::icons;
 use crate::lists;
 use crate::look::{Look, Tone, font, title};
 use crate::marks::{self, item_icon, named_icon};
-use crate::model::{Data, Item, ListId, ScheduledId};
+use crate::model::{Data, Item};
 use crate::parts::{self, Kind};
 use crate::permits::{self, Browser, Sight};
 use crate::ring::BLOCKS;
@@ -152,7 +152,7 @@ impl Window {
             .first_run
             .as_ref()
             .and_then(|first| first.made.as_ref());
-        let list = made.map(|made| ListId(made.list.0));
+        let list = made.map(|made| made.list);
         if self.ask(Request::FirstStep(FirstStep::Done)).is_none() {
             return;
         }
@@ -327,9 +327,7 @@ fn browsers(window: &Window, look: &Look) -> El {
     });
     let schedule = parts::large_button(look, Kind::Plain, Some(&icons::CALENDAR), "Schedule one")
         .key("schedule")
-        .on_press(|window: &mut Window| {
-            window.end_first_run(|window| window.open_block(ScheduledId::NEW))
-        });
+        .on_press(|window: &mut Window| window.end_first_run(|window| window.open_block(None)));
     let start = parts::large_button(look, Kind::Main, Some(&icons::PLAY), "Start a block")
         .key("start")
         .on_press(|window: &mut Window| window.end_first_run(Window::open_start));

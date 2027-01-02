@@ -1396,12 +1396,14 @@ mod tests {
         let day = ("mon", "09:00", "17:00");
         let night = ("sat", "22:00", "07:00");
         let short = ("sat", "22:00", "01:30");
+        let every = ("every day", "09:00", "17:00");
         let table = [
             (day, at(0, 8, 59), None),
             (day, at(0, 9, 0), Some(at(0, 17, 0))),
             (day, at(0, 16, 59), Some(at(0, 17, 0))),
             (day, at(0, 17, 0), None),
             (day, at(1, 12, 0), None),
+            (every, at(1, 12, 0), Some(at(1, 17, 0))),
             // The clocks go forward in this night.
             (night, at(5, 22, 0), Some(at(6, 7, 0))),
             (night, at(6, 6, 59), Some(at(6, 7, 0))),

@@ -1,13 +1,13 @@
 //! The Lists page, the form for a list, and the button that picks one.
 
-use embargo_core::{Choice, Edits, Request};
+use embargo_core::{Choice, Edits, ListId, Request};
 use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 
 use crate::acts::Acts;
 use crate::icons;
 use crate::look::{Look, Ramp, cast, edge, font, shade, title};
 use crate::marks::{self, item_icon};
-use crate::model::{Data, Item, List, ListId};
+use crate::model::{Data, Item, List, Looks};
 use crate::parts::{self, Kind};
 use crate::search::{self, Search};
 use crate::window::{self, Foot, Line, Sheet, Window};
@@ -25,7 +25,7 @@ pub fn page(window: &Window, look: &Look) -> El {
         let words = "A list holds the apps and sites you want to block together.";
         let new = parts::button(look, Kind::Main, Some(&icons::PLUS), "New list")
             .key("new-list")
-            .on_press(|window: &mut Window| window.open_list(ListId::NEW));
+            .on_press(|window: &mut Window| window.open_list(None));
         let tile = parts::large_tile(&icons::LISTS, Ramp::brand());
         return window::page(
             window,
@@ -37,7 +37,7 @@ pub fn page(window: &Window, look: &Look) -> El {
     }
     let new = parts::icon_button(look, Kind::Main, &icons::PLUS, "New list")
         .key("new-list")
-        .on_press(|window: &mut Window| window.open_list(ListId::NEW));
+        .on_press(|window: &mut Window| window.open_list(None));
     let cards = data.lists.iter().map(|list| {
         let lifted = window.pointed_list == Some(list.id);
         card(list, data, look, lifted)
@@ -50,7 +50,7 @@ pub fn page(window: &Window, look: &Look) -> El {
 pub(crate) fn new_button(look: &Look, kind: Kind) -> El {
     parts::button(look, kind, None, "New list")
         .key("sheet-new-list")
-        .on_press(|window: &mut Window| window.open_list(ListId::NEW))
+        .on_press(|window: &mut Window| window.open_list(None))
 }
 
 /// The button that picks a list. `press` opens the menu below.
@@ -150,7 +150,7 @@ fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
         .key(format!("list-{}", id.0))
         .role("button")
         .label(format!("{}, {counts}", list.name))
-        .on_press(move |window: &mut Window| window.open_list(id))
+        .on_press(move |window: &mut Window| window.open_list(Some(id)))
         .gap(12.0)
         .padding(18.0)
         .radius(20.0)
@@ -195,7 +195,8 @@ fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
 }
 
 pub struct ListForm {
-    pub(crate) id: ListId,
+    /// None for a list that is not saved yet.
+    pub(crate) id: Option<ListId>,
     /// The name and the items when the form opened.
     was: (String, Vec<Item>),
     pub name: TextEdit,
@@ -204,9 +205,9 @@ pub struct ListForm {
 }
 
 impl ListForm {
-    pub fn new(data: &Data, id: ListId) -> Self {
-        let was = data
-            .list(id)
+    pub fn new(data: &Data, id: Option<ListId>) -> Self {
+        let was = id
+            .and_then(|id| data.list(id))
             .map(|list| (list.name.clone(), list.items.clone()))
             .unwrap_or_default();
         Self {
@@ -219,7 +220,7 @@ impl ListForm {
     }
 
     pub(crate) fn is_new(&self) -> bool {
-        self.id == ListId::NEW
+        self.id.is_none()
     }
 
     pub fn changed(&self) -> bool {
@@ -249,7 +250,10 @@ impl ListForm {
         }
         let (old_name, old_items) = &self.was;
         let edits = Edits::between(&self::choice(old_name, old_items), &choice);
-        let list = data.list(self.id).map_or(old_name, |list| &list.name);
+        let list = self
+            .id
+            .and_then(|id| data.list(id))
+            .map_or(old_name, |list| &list.name);
         Ok(Request::ChangeList {
             list: list.clone(),
             name: edits.name,
@@ -304,8 +308,12 @@ pub(crate) fn edit(window: &mut Window, change: impl FnOnce(&mut ListForm)) {
 
 pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
     let data = &window.data;
-    let old = data.list(form.id);
-    let holders: Vec<_> = data.holders(form.id).collect();
+    let old = form.id.and_then(|id| data.list(id));
+    let holders: Vec<_> = form
+        .id
+        .into_iter()
+        .flat_map(|id| data.holders(id))
+        .collect();
     let note = holders.first().map(|first| {
         let names: Vec<_> = holders.iter().map(|run| run.name.as_str()).collect();
         let last = holders.iter().fold(
@@ -465,7 +473,7 @@ pub(crate) mod tests {
             state.answer(social, NOW, &TestMac).unwrap();
             let mut data = Data::default();
             data.show(state.view(NOW, &TestMac));
-            let mut form = ListForm::new(&data, data.lists[0].id);
+            let mut form = ListForm::new(&data, Some(data.lists[0].id));
             form.items.retain(|item| matches!(item, Item::App(_)));
             let mut requests = [change("x.com"), form.request(&data).unwrap()];
             if !command_is_first {

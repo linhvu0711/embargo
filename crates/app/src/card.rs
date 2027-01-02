@@ -1,5 +1,6 @@
 //! The card of a block that runs: a large one, or a row when there are more.
 
+use embargo_core::Level;
 use rune::{Align, Color, El, Tx, col, el, icon, row, text};
 
 use crate::acts::Acts;
@@ -7,7 +8,7 @@ use crate::choices::{About, Choices, Pass, about_time, about_time_alone, choices
 use crate::icons;
 use crate::look::{self, Look, Tone, font, title};
 use crate::marks::{self, named_icon};
-use crate::model::{Act, Data, Item, Level, Running};
+use crate::model::{Act, Data, Item, Looks, Running};
 use crate::parts::{self, Kind};
 use crate::ring::{lit, ring};
 use crate::time::left;

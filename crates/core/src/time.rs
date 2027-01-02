@@ -126,16 +126,28 @@ impl TryFrom<Vec<Day>> for Days {
     }
 }
 
+/// Whether each day is in it, from Monday on.
+impl TryFrom<[bool; 7]> for Days {
+    type Error = Refusal;
+
+    fn try_from(days: [bool; 7]) -> Result<Self, Refusal> {
+        let days = DAYS.into_iter().zip(days);
+        let days: Vec<_> = days.filter(|(_, on)| *on).map(|(day, _)| day).collect();
+        days.try_into()
+    }
+}
+
 impl FromStr for Days {
     type Err = Refusal;
 
-    /// Takes `weekdays`, `weekends`, `every-day`, or days such as `mon,wed`.
+    /// Takes `weekdays`, `weekends`, `every-day`, or days such as `mon,wed`, and
+    /// what `Display` gives.
     fn from_str(text: &str) -> Result<Self, Refusal> {
         let small = text.to_ascii_lowercase();
         let days: Vec<Day> = match small.trim() {
             "weekdays" => DAYS[..5].into(),
             "weekends" => DAYS[5..].into(),
-            "every-day" => DAYS.into(),
+            "every-day" | "every day" => DAYS.into(),
             days => days
                 .split([',', ' '])
                 .filter(|word| !word.is_empty())

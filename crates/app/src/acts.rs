@@ -3,10 +3,10 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use embargo_core::{Press, Reply, Request, View};
+use embargo_core::{BlockId, Level, ListId, Press, Reply, Request, View};
 use rune::{Tx, WakeKey};
 
-use crate::model::{Act, BlockId, Data, Level, ListId};
+use crate::model::{Act, Data};
 use crate::view::Rules;
 
 /// The next second.
@@ -34,7 +34,6 @@ impl Ticks {
 /// Does this to the block. Gives what Embargo knows after it, or the words
 /// for the person.
 pub fn press(rules: &dyn Rules, block: BlockId, press: Press) -> Result<View, String> {
-    let block = embargo_core::BlockId(block.0);
     rules
         .ask(Request::Press { block, press })
         .map(|_| rules.view())
@@ -111,7 +110,7 @@ pub trait Acts: 'static {
         let request = Request::Start {
             list: list.name.clone(),
             length: format!("{minutes}m"),
-            level: level.name().into(),
+            level: level.to_string(),
         };
         self.ask(request).is_some()
     }

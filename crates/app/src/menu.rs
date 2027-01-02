@@ -1,7 +1,7 @@
 //! The menu under the menu bar icon: the same blocks and the same form as in
 //! the window.
 
-use embargo_core::View;
+use embargo_core::{BlockId, Level, ListId, View};
 use rune::{
     ContentSizing, Cx, El, KeyEvent, KeyPolicy, OverlayInput, OverlayOptions, OverlaySpec,
     ScrollSpec, SystemMaterial, Tx, col, el, row, text,
@@ -11,7 +11,7 @@ use crate::acts::{self, Acts, Ticks};
 use crate::blocks::{Starts, form_in_place};
 use crate::dialogs::pass_words;
 use crate::look::{Look, font, title};
-use crate::model::{BlockId, Data, Level, ListId};
+use crate::model::{Data, Looks};
 use crate::parts::{self, Kind, button, menu_row};
 use crate::time::short;
 use crate::view::Rules;

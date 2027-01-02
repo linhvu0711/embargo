@@ -32,6 +32,8 @@ pub enum Level {
 }
 
 impl Level {
+    pub const ALL: [Self; 3] = [Self::Easy, Self::Hard, Self::Locked];
+
     /// Whether a running block on this level takes only stricter changes.
     pub fn holds(self) -> bool {
         self > Self::Easy

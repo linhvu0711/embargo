@@ -1,9 +1,9 @@
 //! What the block page and the block screen say about the one app or site that
 //! a person wanted to open.
 
-use embargo_core::{Access, Holding};
+use embargo_core::{Access, Holding, Level};
 
-use crate::model::{BlockId, Data, Level, Running};
+use crate::model::{Data, Running};
 
 pub(crate) struct Solo<'a> {
     pub title: String,
@@ -16,8 +16,10 @@ pub(crate) struct Solo<'a> {
 impl<'a> Solo<'a> {
     /// `name` is the app's or the site's.
     pub fn new(data: &'a Data, holding: &Holding, name: &str) -> Self {
-        let ids: Vec<_> = holding.blocks.iter().map(|id| BlockId(id.0)).collect();
-        let blocks = data.running.iter().filter(|run| ids.contains(&run.id));
+        let blocks = data
+            .running
+            .iter()
+            .filter(|run| holding.blocks.contains(&run.id));
         let blocks: Vec<_> = blocks.collect();
         let access = holding.access;
         let ends = blocks.iter().map(|block| block.end).max();

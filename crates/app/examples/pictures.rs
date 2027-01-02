@@ -21,10 +21,7 @@ use embargo_app::command::Command;
 use embargo_app::dialogs::Dialog;
 use embargo_app::guide::AiApp;
 use embargo_app::menu::{self, Menu};
-use embargo_app::model::{
-    self, Asked, BlockId, Data, Item, Level, List, ListId, Running, Scheduled, ScheduledId, Span,
-    Step,
-};
+use embargo_app::model::{self, Asked, Data, Item, List, Running, Scheduled, Span, Step};
 use embargo_app::page;
 use embargo_app::permits::{Browser, Sight};
 use embargo_app::screen::{self, Screen, Shown};
@@ -32,7 +29,8 @@ use embargo_app::search::Search;
 use embargo_app::time::{Moment, TimeOfDay};
 use embargo_app::window::{self, Page, Sheet, Updates, Window};
 use embargo_core::{
-    Day, Failed, FirstRun, FirstStep, Holding, PASS_AGAIN, Refusal, Timestamp, Update, When, Why,
+    BlockId, Day, Failed, FirstRun, FirstStep, Holding, Level, ListId, PASS_AGAIN, Refusal,
+    ScheduledId, Timestamp, Update, When, Why,
 };
 use rune::{App, AppSpec, TextEdit};
 
@@ -224,15 +222,17 @@ static SCENES: &[Scene<Window>] = &[
         window.open_start();
         window.list_menu = true;
     }),
-    ("block-new", |window| window.open_block(ScheduledId::NEW)),
+    ("block-new", |window| window.open_block(None)),
     ("block-new-no-lists", |window| {
         nothing(window);
-        window.open_block(ScheduledId::NEW);
+        window.open_block(None);
     }),
-    ("block-edit", |window| window.open_block(ScheduledId(1))),
+    ("block-edit", |window| {
+        window.open_block(Some(ScheduledId(1)))
+    }),
     ("block-edit-held", |window| {
         focus(window);
-        window.open_block(ScheduledId(2));
+        window.open_block(Some(ScheduledId(2)));
     }),
     ("block-bad-time", |window| {
         times(window, ScheduledId(1), "25:00", "12:00");
@@ -251,20 +251,20 @@ static SCENES: &[Scene<Window>] = &[
         }
     }),
     ("block-no-day", |window| {
-        window.open_block(ScheduledId(1));
+        window.open_block(Some(ScheduledId(1)));
         if let Some(Sheet::Block(form)) = window.sheets.last_mut() {
             form.days = [false; 7];
         }
     }),
-    ("list-new", |window| window.open_list(ListId::NEW)),
-    ("list-edit", |window| window.open_list(ListId(1))),
+    ("list-new", |window| window.open_list(None)),
+    ("list-edit", |window| window.open_list(Some(ListId(1)))),
     ("list-one", |window| {
         items(window, &["youtube.com"]);
     }),
     ("list-many", |window| items(window, &MANY)),
     ("list-edit-held", |window| {
         focus(window);
-        window.open_list(ListId(1));
+        window.open_list(Some(ListId(1)));
     }),
     ("search", |window| search(window, "ne")),
     ("search-site", |window| {
@@ -285,26 +285,26 @@ static SCENES: &[Scene<Window>] = &[
         window.dialog = Some(Dialog::Pass(BlockId(1)));
     }),
     ("discard", |window| {
-        window.open_list(ListId(2));
+        window.open_list(Some(ListId(2)));
         if let Some(Sheet::List(form)) = window.sheets.last_mut() {
             form.name = TextEdit::new("News sites");
         }
         window.dialog = Some(Dialog::Discard);
     }),
     ("delete-block", |window| {
-        window.open_block(ScheduledId(1));
+        window.open_block(Some(ScheduledId(1)));
         window.ask_to_delete();
     }),
     ("delete-list", |window| {
-        window.open_list(ListId(2));
+        window.open_list(Some(ListId(2)));
         window.ask_to_delete();
     }),
     ("list-in-use", |window| {
-        window.open_list(ListId(1));
+        window.open_list(Some(ListId(1)));
         window.ask_to_delete();
     }),
     ("list-in-use-once", |window| {
-        window.open_list(ListId(3));
+        window.open_list(Some(ListId(3)));
         window.ask_to_delete();
     }),
 ];
@@ -382,7 +382,7 @@ fn state(data: &Data) -> String {
 /// Each running block has the app or the site.
 fn holding(data: &Data) -> Holding {
     let blocks = data.running.iter();
-    Holding::new(blocks.map(|run| (embargo_core::BlockId(run.id.0), run.on_break.is_some())))
+    Holding::new(blocks.map(|run| (run.id, run.on_break.is_some())))
 }
 
 /// Says if the name is one of these scenes.
@@ -599,12 +599,12 @@ const MANY: [&str; 30] = [
 fn items(window: &mut Window, sites: &[&str]) {
     let items = sites.iter().map(|site| Item::Site((*site).into()));
     window.data.lists[0].items = items.collect();
-    window.open_list(ListId(1));
+    window.open_list(Some(ListId(1)));
 }
 
 /// These words in the form of the list `Social`.
 fn search(window: &mut Window, words: &str) {
-    window.open_list(ListId(1));
+    window.open_list(Some(ListId(1)));
     if let Some(Sheet::List(form)) = window.sheets.last_mut() {
         type_in(&mut form.search, words);
     }
@@ -618,7 +618,7 @@ fn type_in(search: &mut Search, words: &str) {
 
 /// These times in the form of a scheduled block.
 fn times(window: &mut Window, block: ScheduledId, start: &str, end: &str) {
-    window.open_block(block);
+    window.open_block(Some(block));
     if let Some(Sheet::Block(form)) = window.sheets.last_mut() {
         form.start = TextEdit::new(start);
         form.end = TextEdit::new(end);

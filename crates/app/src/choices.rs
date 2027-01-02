@@ -1,11 +1,11 @@
 //! What a person can do with a running block, in words. The cards and the block
 //! page each draw it in their own way.
 
-use embargo_core::Press;
+use embargo_core::{Level, Press};
 use rune::Icon;
 
 use crate::icons;
-use crate::model::{Act, Asked, Data, Level, Running, Step};
+use crate::model::{Act, Asked, Data, Running, Step};
 use crate::time::a_wait;
 
 pub(crate) struct Choices {

@@ -3,32 +3,13 @@
 
 use std::collections::HashMap;
 
-use embargo_core::{Appearance, FirstRun, Press, View};
+use embargo_core::{Appearance, BlockId, FirstRun, Level, ListId, Press, ScheduledId, View};
 use rune::{Icon, Pixels};
 
 use crate::icons;
 use crate::look::Tone;
 use crate::time::{Moment, TimeOfDay, weekday};
 use crate::view::Seen;
-
-#[derive(Clone, Copy, PartialEq)]
-pub struct ListId(pub u64);
-
-impl ListId {
-    /// Of a list that is not saved yet.
-    pub const NEW: Self = Self(0);
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub struct ScheduledId(pub u64);
-
-impl ScheduledId {
-    /// Of a block that is not saved yet.
-    pub const NEW: Self = Self(0);
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub struct BlockId(pub u64);
 
 #[derive(Clone, PartialEq)]
 pub enum Item {
@@ -73,18 +54,16 @@ pub struct App {
     pub here: bool,
 }
 
-/// From loose to strict.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Level {
-    Easy,
-    Hard,
-    Locked,
+/// How a level looks, and the words for it on the screen.
+pub trait Looks {
+    fn name(self) -> &'static str;
+    fn words(self) -> &'static str;
+    fn icon(self) -> &'static Icon;
+    fn tone(self) -> Tone;
 }
 
-impl Level {
-    pub const ALL: [Self; 3] = [Self::Easy, Self::Hard, Self::Locked];
-
-    pub fn name(self) -> &'static str {
+impl Looks for Level {
+    fn name(self) -> &'static str {
         match self {
             Self::Easy => "Easy",
             Self::Hard => "Hard",
@@ -92,7 +71,7 @@ impl Level {
         }
     }
 
-    pub fn words(self) -> &'static str {
+    fn words(self) -> &'static str {
         match self {
             Self::Easy => "Take a break or stop whenever you like.",
             Self::Hard => "Wait 30 seconds first. The wait doubles after each break.",
@@ -100,7 +79,7 @@ impl Level {
         }
     }
 
-    pub fn icon(self) -> &'static Icon {
+    fn icon(self) -> &'static Icon {
         match self {
             Self::Easy => &icons::EASY,
             Self::Hard => &icons::HARD,
@@ -108,7 +87,7 @@ impl Level {
         }
     }
 
-    pub fn tone(self) -> Tone {
+    fn tone(self) -> Tone {
         match self {
             Self::Easy => Tone::easy(),
             Self::Hard => Tone::hard(),
@@ -348,8 +327,6 @@ impl Data {
     }
 
     fn strict(&self) -> impl Iterator<Item = &Running> {
-        self.running
-            .iter()
-            .filter(|block| embargo_core::Level::from(block.level).holds())
+        self.running.iter().filter(|block| block.level.holds())
     }
 }

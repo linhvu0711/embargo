@@ -13,7 +13,6 @@ use block_screen::BlockScreen;
 use embargo_app::appearance;
 use embargo_app::command::{Change, LINK, PROGRAM};
 use embargo_app::menu::Go;
-use embargo_app::model::ListId;
 use embargo_app::notices;
 use embargo_app::page;
 use embargo_app::permits::{self, Permits, Sight};
@@ -254,7 +253,7 @@ fn go(what: Go) {
             show_window();
         }
         Go::NewList => {
-            window.update(|window, _| window.open_list(ListId::NEW));
+            window.update(|window, _| window.open_list(None));
             show_window();
         }
         Go::Quit => window.request_quit(),

@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use embargo_core::{FirstStep, Reply, Request, Update};
+use embargo_core::{BlockId, FirstStep, Level, ListId, Reply, Request, ScheduledId, Update};
 use rune::{
     Align, AppSpec, Current, Cx, El, Icon, Key, KeyEvent, ScrollSpec, TextEdit, Tx, WakeKey, col,
     el, icon, row, text,
@@ -15,7 +15,7 @@ use crate::dialogs::{Dialog, dialog};
 use crate::guide::{self, AiApp};
 use crate::lists::ListForm;
 use crate::look::{self, Look};
-use crate::model::{BlockId, Data, Level, ListId, ScheduledId};
+use crate::model::Data;
 use crate::parts::{self, Kind};
 use crate::permits::{self, Permits};
 use crate::schedule::BlockForm;
@@ -261,14 +261,14 @@ impl Window {
         self.sheets.push(Sheet::Start(form));
     }
 
-    /// With `ScheduledId::NEW`, a form for a new one.
-    pub fn open_block(&mut self, id: ScheduledId) {
+    /// With no id, a form for a new one.
+    pub fn open_block(&mut self, id: Option<ScheduledId>) {
         let form = BlockForm::new(&self.data, id);
         self.sheets.push(Sheet::Block(Box::new(form)));
     }
 
-    /// With `ListId::NEW`, a form for a new one.
-    pub fn open_list(&mut self, id: ListId) {
+    /// With no id, a form for a new one.
+    pub fn open_list(&mut self, id: Option<ListId>) {
         if self.sheets.is_empty() {
             self.page = Page::Lists;
         }
@@ -319,11 +319,11 @@ impl Window {
     /// What the open form is about.
     pub fn ask_to_delete(&mut self) {
         self.dialog = match self.sheets.last() {
-            Some(Sheet::Block(form)) => Some(Dialog::DeleteBlock(form.id)),
-            Some(Sheet::List(form)) if self.data.users(form.id).next().is_some() => {
-                Some(Dialog::ListInUse(form.id))
-            }
-            Some(Sheet::List(form)) => Some(Dialog::DeleteList(form.id)),
+            Some(Sheet::Block(form)) => form.id.map(Dialog::DeleteBlock),
+            Some(Sheet::List(form)) => form.id.map(|id| match self.data.users(id).next() {
+                Some(_) => Dialog::ListInUse(id),
+                None => Dialog::DeleteList(id),
+            }),
             _ => None,
         };
     }
@@ -352,8 +352,8 @@ impl Window {
     pub(crate) fn show_scheduled(&mut self, only: Option<ScheduledId>) {
         self.close_sheet();
         self.page = Page::Blocks;
-        if let Some(id) = only {
-            self.open_block(id);
+        if only.is_some() {
+            self.open_block(only);
         }
     }
 
@@ -364,7 +364,7 @@ impl Window {
         {
             self.close_sheet();
             if !self.sheets.is_empty() {
-                self.pick_list(ListId(list.id.0));
+                self.pick_list(list.id);
             }
         }
     }

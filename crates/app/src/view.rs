@@ -1,14 +1,9 @@
 //! What the window asks of Embargo, and how the answer becomes what the
 //! screens draw.
 
-use embargo_core::{
-    BreakLength, Level as CoreLevel, PASS_AGAIN, Refusal, Reply, Request, Stage, View, When, Wish,
-};
+use embargo_core::{BreakLength, PASS_AGAIN, Refusal, Reply, Request, Stage, View, When, Wish};
 
-use crate::model::{
-    App, Asked, BlockId, Data, Item, Level, List, ListId, Running, Scheduled, ScheduledId, Span,
-    Step,
-};
+use crate::model::{App, Asked, Data, Item, List, Running, Scheduled, Span, Step};
 use crate::time::Moment;
 
 /// The engine, for a window on a computer where it runs.
@@ -51,7 +46,7 @@ impl Data {
             until: moment(until),
         };
         self.now = moment(view.now);
-        self.next = view.next.map(|(id, at)| (ScheduledId(id.0), moment(at)));
+        self.next = view.next.map(|(id, at)| (id, moment(at)));
         for app in view.lists.iter().flat_map(|list| &list.apps) {
             if self.apps.iter().all(|known| known.id != app.id) {
                 self.apps.push(App {
@@ -63,13 +58,13 @@ impl Data {
         }
         self.lists = view.lists.into_iter().map(list).collect();
         let scheduled = view.scheduled.into_iter().map(|block| Scheduled {
-            id: ScheduledId(block.id.0),
+            id: block.id,
             name: block.name,
-            list: ListId(block.list_id.0),
+            list: block.list_id,
             days: block.days.from_monday(),
             start: block.hours.start,
             end: block.hours.end,
-            level: block.level.into(),
+            level: block.level,
             on: block.on,
             next: block.next.map(moment),
         });
@@ -77,7 +72,7 @@ impl Data {
         let picks: Vec<_> = self.running.iter().map(|run| (run.id, run.pick)).collect();
         // The newest is the first.
         let running = view.running.into_iter().rev().map(|block| {
-            let id = BlockId(block.id.0);
+            let id = block.id;
             let pick = picks.iter().find(|(known, _)| *known == id);
             let pick = pick.map_or(BreakLength::SHORTEST, |(_, pick)| *pick);
             let (pick, step) = match block.stage {
@@ -94,9 +89,9 @@ impl Data {
             Running {
                 id,
                 name: block.name,
-                list: ListId(block.list.0),
-                scheduled: block.scheduled.map(|id| ScheduledId(id.0)),
-                level: block.level.into(),
+                list: block.list,
+                scheduled: block.scheduled,
+                level: block.level,
                 start: moment(block.started),
                 end: moment(block.until),
                 pick,
@@ -131,29 +126,9 @@ fn list(list: embargo_core::List) -> List {
     let apps = list.apps.into_iter().map(|app| Item::App(app.id));
     let sites = list.sites.iter().map(|site| Item::Site(site.to_string()));
     List {
-        id: ListId(list.id.0),
+        id: list.id,
         name: list.name,
         items: apps.chain(sites).collect(),
-    }
-}
-
-impl From<CoreLevel> for Level {
-    fn from(level: CoreLevel) -> Self {
-        match level {
-            CoreLevel::Easy => Self::Easy,
-            CoreLevel::Hard => Self::Hard,
-            CoreLevel::Locked => Self::Locked,
-        }
-    }
-}
-
-impl From<Level> for CoreLevel {
-    fn from(level: Level) -> Self {
-        match level {
-            Level::Easy => Self::Easy,
-            Level::Hard => Self::Hard,
-            Level::Locked => Self::Locked,
-        }
     }
 }
 

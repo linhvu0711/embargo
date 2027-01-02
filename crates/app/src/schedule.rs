@@ -1,12 +1,12 @@
 //! The scheduled blocks on the Blocks page: today as a strip, and each block
 //! as a row. And the form for one of them.
 
-use embargo_core::{Hours, Request};
+use embargo_core::{Days, Hours, Level, ListId, Request, ScheduledId};
 use rune::{Color, El, TextEdit, Tx, col, el, icon, row, text};
 
 use crate::icons;
 use crate::look::{self, Look, Ramp, Tone, font};
-use crate::model::{Data, Level, ListId, Running, Scheduled, ScheduledId, Span};
+use crate::model::{Data, Looks, Running, Scheduled, Span};
 use crate::parts::{self, Kind};
 use crate::time::{Moment, TimeOfDay, WEEKDAYS, days_word, read_time};
 use crate::window::{self, Foot, Line, Sheet, Window};
@@ -23,7 +23,7 @@ pub fn section(window: &Window, look: &Look, width: f32) -> El {
         let words = "Pick the days and times, and Embargo starts the block for you.";
         let new = parts::button(look, Kind::Main, Some(&icons::CALENDAR), "Schedule one")
             .key("new-block")
-            .on_press(|window: &mut Window| window.open_block(ScheduledId::NEW));
+            .on_press(|window: &mut Window| window.open_block(None));
         let tile = parts::large_tile(&icons::CALENDAR, Ramp::blue());
         return col().child(heading).child(parts::empty(
             look,
@@ -35,7 +35,7 @@ pub fn section(window: &Window, look: &Look, width: f32) -> El {
     }
     let new = parts::icon_button(look, Kind::Plain, &icons::PLUS, "Schedule a block")
         .key("new-block")
-        .on_press(|window: &mut Window| window.open_block(ScheduledId::NEW))
+        .on_press(|window: &mut Window| window.open_block(None))
         .h(30.0)
         .my(-5.0);
 
@@ -114,7 +114,7 @@ fn line_of(
         .items_center()
         .radius(16.0)
         .hover_fill(look.hover)
-        .on_press(move |window: &mut Window| window.open_block(id))
+        .on_press(move |window: &mut Window| window.open_block(Some(id)))
         .child(tile.opacity(dim))
         .child(
             col()
@@ -302,7 +302,8 @@ struct Draft {
 }
 
 pub struct BlockForm {
-    pub(crate) id: ScheduledId,
+    /// None for a block that is not saved yet.
+    pub(crate) id: Option<ScheduledId>,
     /// When the form opened.
     was: Draft,
     pub name: TextEdit,
@@ -314,8 +315,8 @@ pub struct BlockForm {
 }
 
 impl BlockForm {
-    pub fn new(data: &Data, id: ScheduledId) -> Self {
-        let was = match data.scheduled(id) {
+    pub fn new(data: &Data, id: Option<ScheduledId>) -> Self {
+        let was = match id.and_then(|id| data.scheduled(id)) {
             Some(block) => Draft {
                 name: block.name.clone(),
                 list: Some(block.list),
@@ -346,7 +347,7 @@ impl BlockForm {
     }
 
     fn is_new(&self) -> bool {
-        self.id == ScheduledId::NEW
+        self.id.is_none()
     }
 
     fn draft(&self) -> Draft {
@@ -376,7 +377,9 @@ impl BlockForm {
         };
         let hours = Hours::new(start, end);
         let hours = hours.map_err(|_| "Start and end are the same time.")?;
-        let held = data.holder(self.id).and(data.scheduled(self.id));
+        let held = self
+            .id
+            .and_then(|id| data.holder(id).and(data.scheduled(id)));
         match held.map(|block| (block.start, block.end)) {
             Some((start, end)) if !hours.cover(Hours { start, end }) => Err(format!(
                 "While it runs, the end can only move later than {end}."
@@ -397,15 +400,12 @@ impl BlockForm {
             .ok_or_else(|| Line::missing("Pick a list."))?
             .name
             .clone();
-        if self.days == [false; 7] {
-            return Err(Line::missing("Pick at least one day."));
-        }
+        let days = Days::try_from(self.days);
+        let days = days.map_err(|_| Line::missing("Pick at least one day."))?;
         let Hours { start, end } = self.hours(data).map_err(Line::wrong)?;
-        let days = WEEKDAYS.iter().zip(self.days);
-        let days: Vec<_> = days.filter(|(_, on)| *on).map(|(day, _)| *day).collect();
-        let days = Some(days.join(","));
+        let days = Some(days.to_string());
         let (start, end) = (start.to_string(), end.to_string());
-        let level = self.level.name().to_string();
+        let level = self.level.to_string();
         if self.is_new() {
             return Ok(Request::NewScheduled {
                 name: name.into(),
@@ -417,8 +417,9 @@ impl BlockForm {
             });
         }
         let was = &self.was;
-        let block = data
-            .scheduled(self.id)
+        let block = self
+            .id
+            .and_then(|id| data.scheduled(id))
             .map_or(&was.name, |block| &block.name);
         Ok(Request::ChangeScheduled {
             block: block.clone(),
@@ -450,8 +451,8 @@ fn edit(window: &mut Window, change: impl FnOnce(&mut BlockForm)) {
 
 pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
     let data = &window.data;
-    let old = data.scheduled(form.id);
-    let holder = data.holder(form.id);
+    let old = form.id.and_then(|id| data.scheduled(id));
+    let holder = form.id.and_then(|id| data.holder(id));
     let held = holder.is_some();
     let note = holder.map(|run| {
         let (level, end) = (run.level.name(), run.end.clock());

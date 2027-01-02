@@ -3,14 +3,14 @@
 //! `state` says and sends back what the person pressed. Between two answers it
 //! counts down by itself.
 
-use embargo_core::{Access, BreakLength, Holding, Press, Target, View};
+use embargo_core::{Access, BlockId, BreakLength, Holding, Level, Press, Target, View};
 use serde_json::{Value, json};
 
 use crate::acts::press;
 use crate::choices::{About, Choice, Pass, about_time, about_time_alone, choices, end_break};
 use crate::look::Tone;
 use crate::marks::site_mark;
-use crate::model::{Act, BlockId, Data, Level, Running};
+use crate::model::{Act, Data, Looks, Running};
 use crate::solo::Solo;
 use crate::view::Rules;
 
