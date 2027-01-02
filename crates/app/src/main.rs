@@ -19,15 +19,12 @@ use embargo_app::window::{self, Ask, Window};
 use embargo_core::{Refusal, Reply, Request, Update, View};
 use embargo_engine::{Engine, Handle};
 use embargo_mac::{
-    BROWSERS, Blocker, Event, Page, PageFiles, Swapped, System, Updates, app_icon, come_to_front,
-    command_link, installed_apps, is_in_front, open_page, start_is_quiet,
+    BROWSERS, Blocker, Event, NO_WINDOW, Page, PageFiles, Swapped, System, Updates, app_icon,
+    boot_id, come_to_front, command_link, installed_apps, is_in_front, open_page, start_is_quiet,
 };
 use menu_bar::MenuBar;
 use rune::{App, AppHandle, Chrome, Pixels, QuitReason, QuitResponse, Tx};
 use rune_notify::Notification;
-
-/// Starts Embargo with no window, as the `embargo` command does.
-const NO_WINDOW: &str = "--no-window";
 
 /// The notice after an update.
 const UPDATED: &str = "updated";
@@ -117,7 +114,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let look = Mutex::new(None);
     let until = Mutex::new(None);
-    let engine = Engine::start(&folder, System, move |news| {
+    let engine = Engine::start(&folder, System, &boot_id(), move |news| {
         // First, so that the screen knows why an app is free again.
         if let Some(screen) = SCREEN.get() {
             screen.show(&news.view);

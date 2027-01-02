@@ -85,6 +85,8 @@ pub enum Request {
         press: Press,
     },
     Appearance(Appearance),
+    /// Whether Embargo opens again after a force-quit.
+    ComeBack(bool),
 }
 
 /// What a person can do to a running block.
@@ -158,6 +160,8 @@ pub struct View {
     /// When Embargo can quit, while a block on Hard or Locked runs.
     pub quit_after: Option<When>,
     pub appearance: Appearance,
+    /// Whether Embargo opens again after a force-quit.
+    pub come_back: bool,
 }
 
 /// What a person can't get to.

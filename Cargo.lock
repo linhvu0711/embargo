@@ -214,6 +214,7 @@ dependencies = [
  "clap",
  "embargo-core",
  "embargo-engine",
+ "embargo-mac",
  "rmcp",
  "serde",
  "terminal_size",

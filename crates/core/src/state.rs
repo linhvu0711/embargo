@@ -31,13 +31,31 @@ struct Setup {
 }
 
 /// What is true on this Mac alone.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Here {
     blocks: Vec<Block>,
     stopped: Vec<Stopped>,
     /// When the emergency pass was last used.
     pass_used: Option<Timestamp>,
     appearance: Appearance,
+    #[serde(default = "yes")]
+    come_back: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for Here {
+    fn default() -> Self {
+        Self {
+            blocks: Vec::new(),
+            stopped: Vec::new(),
+            pass_used: None,
+            appearance: Appearance::default(),
+            come_back: yes(),
+        }
+    }
 }
 
 /// How long after the emergency pass the next one comes, in seconds.
@@ -130,6 +148,11 @@ impl State {
         }
     }
 
+    /// Whether Embargo opens again after a force-quit.
+    pub fn comes_back(&self) -> bool {
+        self.here.come_back
+    }
+
     /// What the running blocks together hold. One on a break holds nothing.
     pub fn held(&self) -> Held {
         let mut held = Held::default();
@@ -160,6 +183,7 @@ impl State {
             next_pass: self.next_pass(now).map(when),
             quit_after: self.strict(|_| true).map(|block| when(block.ends)),
             appearance: self.here.appearance,
+            come_back: self.here.come_back,
         }
     }
 
@@ -313,6 +337,13 @@ impl State {
             }
             Request::Appearance(appearance) => {
                 self.here.appearance = appearance;
+                Ok(Reply::Done)
+            }
+            Request::ComeBack(on) => {
+                if !on {
+                    self.refuse_looser(|_| true, now, mac)?;
+                }
+                self.here.come_back = on;
                 Ok(Reply::Done)
             }
             Request::ScheduledBlocks => {
@@ -1354,6 +1385,7 @@ mod tests {
             change_work(&[("list", "Video")]),
             switch("Work", false),
             delete_work,
+            Request::ComeBack(false),
         ];
         let stricter = [
             change_social(&["x.com"], &[]),
