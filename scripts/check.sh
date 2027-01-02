@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Every check a pull request runs. Stops at the first that fails.
+# The checks a pull request runs, without the speed limits and the browsers.
+# Stops at the first that fails.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export CARGO_BUILD_WARNINGS=deny
