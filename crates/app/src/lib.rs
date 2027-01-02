@@ -12,6 +12,7 @@ pub mod guide;
 pub mod icons;
 pub mod lists;
 pub mod look;
+pub mod macos;
 mod marks;
 pub mod menu;
 pub mod model;

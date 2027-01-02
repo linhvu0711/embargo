@@ -472,6 +472,7 @@ mod tests {
     use rune::{Env, Key};
 
     use super::*;
+    use crate::macos::tests::TestMacOs;
     use crate::view::Rules;
     use crate::view::tests::TestRules;
     use crate::window;
@@ -481,7 +482,7 @@ mod tests {
         // Given
         let rules = TestRules::default();
         let run = || {
-            let mut window = Window::open(rules.clone());
+            let mut window = Window::open(rules.clone(), TestMacOs);
             window.data.found(vec![]);
             let env = Env::new(false, 1.0);
             let app = window::spec().with_init(|| window);

@@ -10,11 +10,12 @@ use rune::{
 
 use crate::acts::{Acts, Asks, Starts, Ticks};
 use crate::blocks::StartForm;
-use crate::command::{self, Change, Command};
+use crate::command::{Change, Command};
 use crate::dialogs::{Dialog, dialog};
 use crate::guide::{self, AiApp};
 use crate::lists::ListForm;
 use crate::look::{self, Look};
+use crate::macos::MacOs;
 use crate::model::Data;
 use crate::parts::{self, Kind};
 use crate::permits::{self, Permits};
@@ -174,16 +175,13 @@ pub struct Window {
     /// The menu of the button that picks a list is open.
     pub list_menu: bool,
     pub updates: Updates,
-    /// The answer comes in `updates`.
-    pub on_updates: Option<Box<dyn Fn(Ask)>>,
     /// The list card under the pointer.
     pub(crate) pointed_list: Option<ListId>,
     /// None for a window that only draws.
     rules: Option<Box<dyn Rules>>,
+    /// None for a window that only draws.
+    mac: Option<Box<dyn MacOs>>,
     pub command: Command,
-    /// Starts the change, which ends with `command_changed`. None where there
-    /// is no macOS.
-    pub change_command: Option<fn(Change)>,
     /// macOS may be asking for a password.
     pub(crate) command_changes: bool,
     /// Of the first list, on the first run.
@@ -192,8 +190,6 @@ pub struct Window {
     /// The window has the size of the first run.
     first_size: bool,
     pub permits: Permits,
-    /// Asks macOS or opens System Settings. None where there is no macOS.
-    pub on_permits: Option<fn(permits::Ask)>,
     /// macOS may be asking the person about a browser.
     pub(crate) asks_person: bool,
     /// The one the guide is about.
@@ -212,9 +208,10 @@ impl Window {
     }
 
     /// The window of the app.
-    pub fn open(rules: impl Rules + 'static) -> Self {
+    pub fn open(rules: impl Rules + 'static, mac: impl MacOs + 'static) -> Self {
         let mut window = Self {
             rules: Some(Box::new(rules)),
+            mac: Some(Box::new(mac)),
             ..Self::default()
         };
         window.data.looking = true;
@@ -436,9 +433,13 @@ impl Window {
         }
     }
 
+    fn has_command(&self) -> bool {
+        self.mac.as_ref().is_some_and(|mac| mac.has_command())
+    }
+
     /// A person can add and remove it in Terminal too.
     fn look_for_command(&mut self) {
-        if command::is_installed() {
+        if self.has_command() {
             self.command = Command::Installed;
         } else if matches!(self.command, Command::Installed) {
             self.command = Command::Missing;
@@ -446,11 +447,12 @@ impl Window {
     }
 
     pub(crate) fn ask_command_change(&mut self, change: Change) {
-        if change == Change::Install && !command::is_in_applications() {
+        let Some(mac) = &self.mac else { return };
+        if change == Change::Install && !mac.is_in_applications() {
             self.command = Command::NotInApplications;
-        } else if let Some(start) = self.change_command {
+        } else {
             self.command_changes = true;
-            start(change);
+            mac.change_command(change);
         }
     }
 
@@ -462,8 +464,8 @@ impl Window {
     }
 
     pub(crate) fn ask_macos(&self, ask: permits::Ask) {
-        if let Some(on_permits) = self.on_permits {
-            on_permits(ask);
+        if let Some(mac) = &self.mac {
+            mac.ask_permits(ask);
         }
     }
 
@@ -483,7 +485,7 @@ impl Window {
     }
 
     pub(crate) fn ask_to_allow(&mut self, browser: &str) {
-        self.asks_person = self.on_permits.is_some();
+        self.asks_person = self.mac.is_some();
         self.ask_macos(permits::Ask::Allow(browser.into()));
     }
 
@@ -515,8 +517,8 @@ impl Window {
     }
 
     pub(crate) fn ask_updates(&self, ask: Ask) {
-        if let Some(on_updates) = &self.on_updates {
-            on_updates(ask);
+        if let Some(mac) = &self.mac {
+            mac.ask_updates(ask);
         }
     }
 
@@ -630,7 +632,7 @@ fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     // The person may have run the line that fixes it.
     if window.page == Page::Settings
         && matches!(window.command, Command::Failed(_))
-        && command::is_installed()
+        && window.has_command()
     {
         window.command = Command::Installed;
         changed = true;
@@ -896,6 +898,7 @@ mod tests {
     use rune::Env;
 
     use super::*;
+    use crate::macos::tests::TestMacOs;
     use crate::model::List;
     use crate::view::tests::TestRules;
 
@@ -962,7 +965,7 @@ mod tests {
         }
         let env = Env::new(false, 1.0);
         let mut app = spec()
-            .with_init(|| Window::open(rules))
+            .with_init(|| Window::open(rules, TestMacOs))
             .headless_runtime((920.0, 760.0), env);
         app.frame(0.1);
         let words = "You can quit Embargo after 02:00.";
