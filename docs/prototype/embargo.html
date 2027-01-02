@@ -744,7 +744,6 @@ function menu(){const soon=S.sched.filter(s=>!s.off&&!S.blocks.find(b=>b.sched==
  ${soon&&!S.menuPass?`<hr><div class="mi" style="pointer-events:none;color:var(--text2)">${i('cal')}Next: ${esc(soon.s.name)}, ${when(soon.n)}</div>`:''}<hr>
  <button class="mi" data-a="open" data-v="blocks">${i('wind')}Open Embargo</button><button class="mi" data-a="open" data-v="settings">${i('gear')}Settings<span class="mut">⌘,</span></button><button class="mi" data-a="quit" ${st?'disabled':''}>${i('power')}Quit Embargo<span class="mut">${st?`after ${clock(strictEnd())}`:'⌘Q'}</span></button></div>`}
 function notice(){const N={'block soon':['Afternoon focus starts in 5 minutes','Social, until 17:00. Hard.'],'break ends soon':['Your break ends in 1 minute','Social is blocked again after that.'],updated:['Updated to 1.2','See what is new']}[S.notice];return N?`<div id="notice" data-k="nt">${logo(40)}<div class="g"><b>${N[0]}</b><span class="${S.notice==='updated'?'link':''}">${N[1]}</span></div><button class="ib" data-a="nt-x" aria-label="Close">${i('x')}</button></div>`:''}
-/* ---------- draw ---------- */
 const desk=document.getElementById('desk')
 function morph(a,b){ // keeps nodes, so focus and switch motion survive a redraw
  if(a.nodeType!==b.nodeType||a.nodeName!==b.nodeName||(a.dataset&&b.dataset&&a.dataset.k!==b.dataset.k)){a.replaceWith(b);return}
