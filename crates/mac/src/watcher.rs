@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::UNIX_EPOCH;
-use std::{env, fs, io};
+use std::{env, fs};
 
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Retained, autoreleasepool};
@@ -15,6 +15,11 @@ use objc2_foundation::{
 
 #[link(name = "ServiceManagement", kind = "framework")]
 unsafe extern "C" {}
+
+// SAFETY: as in unistd.h. It can't fail.
+unsafe extern "C" {
+    safe fn getuid() -> u32;
+}
 
 extern_class!(
     // SAFETY: as in SMAppService.h.
@@ -131,19 +136,11 @@ fn keep(build: &NSString) {
 
 /// The watcher ended after the last quit. Does nothing when it runs.
 fn run_again() -> bool {
-    let started = own_id().and_then(|id| {
-        Command::new("/bin/launchctl")
-            .args(["kickstart", &format!("gui/{id}/{LABEL}")])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-    });
+    let id = getuid();
+    let started = Command::new("/bin/launchctl")
+        .args(["kickstart", &format!("gui/{id}/{LABEL}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
     started.is_ok_and(|status| status.success())
-}
-
-/// The number macOS has for this person.
-fn own_id() -> io::Result<u32> {
-    use std::os::unix::fs::MetadataExt;
-    let home = env::home_dir().ok_or(io::ErrorKind::NotFound)?;
-    Ok(fs::metadata(home)?.uid())
 }

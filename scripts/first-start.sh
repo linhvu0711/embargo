@@ -14,6 +14,8 @@ done
 
 for app in "$@"; do
   [ -d "/Applications/$app.app" ] || { echo "$app isn't installed." >&2; exit 1; }
+  # Else macOS asks before the first open of a download, and nobody is there to
+  # answer.
   sudo xattr -dr com.apple.quarantine "/Applications/$app.app" || true
   # By path: macOS can miss an app that was just installed until it opens.
   # In the background: on a new Mac, open sometimes never returns. With

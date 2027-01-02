@@ -194,7 +194,7 @@ pub fn over(picture: El) -> El {
         .child(middle(picture))
 }
 
-/// One of two or three blocks that run at the same time.
+/// One of two or more blocks that run at the same time.
 pub fn small<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> El {
     let roomy = width >= ROOM_FOR_CHIP;
     let controls = controls::<S>(data, block, look, IN_ROW, Pass::Here).w(300.0);

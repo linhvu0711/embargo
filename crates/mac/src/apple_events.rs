@@ -102,10 +102,6 @@ impl Descriptor {
         Self(NSAppleEventDescriptor::descriptorWithInt32(number))
     }
 
-    pub fn yes() -> Self {
-        Self(NSAppleEventDescriptor::descriptorWithBoolean(1))
-    }
-
     pub fn class(code: Code) -> Self {
         Self(NSAppleEventDescriptor::descriptorWithTypeCode(number(code)))
     }
@@ -205,10 +201,6 @@ impl Descriptor {
             .filter_map(|n| self.0.descriptorAtIndex(n))
             .map(Self)
             .collect()
-    }
-
-    pub fn is_true(&self) -> bool {
-        self.0.booleanValue() != 0
     }
 
     /// Each text in this value, however deep its lists go. A browser answers

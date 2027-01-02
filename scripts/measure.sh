@@ -21,7 +21,7 @@ Idle memory|30|MB
 Busy CPU|2|%"
 
 TRIES=5
-# Of the idle and the busy measurement, which take half a minute each.
+# Of the idle and the busy measurement. Each is long, so one round.
 ROUNDS=1
 IDLE_SECONDS=30
 BUSY_SECONDS=20

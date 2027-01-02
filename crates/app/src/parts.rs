@@ -169,6 +169,31 @@ pub fn row_line(look: &Look, left: f32) -> El {
 /// Where the line starts between two rows: under their words.
 pub const BESIDE_TILE: f32 = 65.0;
 
+/// A row of a card: a tile, a name, and below it what there is to say. The
+/// caller adds what stands at its end.
+pub fn tile_row(look: &Look, tile: El, name: &str, words: Option<El>) -> El {
+    let words = words.map(|words| {
+        words
+            .font(look::font(12.0, 400.0, 17.0))
+            .color(look.text2)
+            .wrap()
+    });
+    row()
+        .min_h(60.0)
+        .px(16.0)
+        .py(10.0)
+        .gap(13.0)
+        .items_center()
+        .child(tile)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(text(name).font(look::font(14.0, 600.0, 20.0).tracking(-0.07)))
+                .children(words),
+        )
+}
+
 /// A white card on the page.
 pub fn card(look: &Look) -> El {
     look.raise(col().radius(18.0).fill(look.card))
@@ -465,7 +490,6 @@ pub fn red_when(wrong: bool, look: &Look, field: El) -> El {
             inset: true,
             ..look::edge(2.0, look.red)
         };
-        // The line that shows where the person types is red too.
         field
             .box_shadow(line)
             .focus_within_ring(2.0, -2.0, look.red)

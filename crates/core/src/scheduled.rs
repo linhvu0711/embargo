@@ -27,7 +27,7 @@ impl ScheduledBlock {
         self.hours.now(&self.days, now, mac).filter(|_| self.on)
     }
 
-    /// Whether it blocks less in any way than it did.
+    /// Whether it may block less than it did. Any other list counts as less.
     pub(crate) fn is_looser_than(&self, old: &Self) -> bool {
         self.level < old.level
             || self.list != old.list

@@ -83,7 +83,8 @@ pub(crate) struct Running {
 impl Running {
     pub(crate) fn start(folder: &Path, boot: &str) -> io::Result<Self> {
         let file = RunningFile::open(folder)?;
-        // The watcher holds it only while it writes one word.
+        // The watcher holds it while it writes one word, and for up to 10
+        // seconds after a crash.
         file.0.lock()?;
         Ok(Self {
             file,

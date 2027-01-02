@@ -263,6 +263,8 @@ fn today(data: &Data, look: &Look, width: f32) -> El {
 /// `width` is the strip's. The name shows only when all of it fits.
 fn draw(bar: &Bar, look: &Look, width: f32) -> El {
     let color = if bar.past { look.text2 } else { Color::WHITE };
+    // Rune can't measure text here, so each letter counts as 6.6, as in the
+    // prototype.
     let fits = bar.name.chars().count() as f32 * 6.6 + 42.0 < bar.width * width;
     let name = fits.then(|| {
         text(bar.name)
