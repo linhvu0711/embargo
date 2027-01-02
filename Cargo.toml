@@ -18,5 +18,20 @@ rune-notify = { git = "https://github.com/anomalyco/rune", rev = "08f34d9e878948
 serde = { version = "1.0.230", default-features = false, features = ["alloc", "derive"] }
 serde_json = "1.0.158"
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package.rune-cpu-boot]
+opt-level = 2
+
+[profile.dev.package.rune-deflate]
+opt-level = 2
+
+[profile.dev.package.rune-codecs]
+opt-level = 2
+
+[profile.dev.package.rune-text-raster]
+opt-level = 2
+
 [profile.release]
 strip = "debuginfo"
