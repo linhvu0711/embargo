@@ -609,7 +609,6 @@ const levelRows=(val,min,act)=>`<div class="lvs" role="radiogroup" aria-label="L
 const T=(ts)=>`<span class="num ${ts-now()>=36e6?'lg':''}" data-left="${ts}">${left(ts-now())}</span>`
 const noteBox=(txt,o={})=>`<div class="note ${o.w?'w':''}">${i(o.i||(o.w?'warn':'info'))}<div class="g">${txt}</div>${o.b||''}</div>`
 const range=b=>{const m=b.pick||5;return `<div class="rul" style="--p:${((m-5)/25).toFixed(3)}"><span class="e">5</span><div class="tr"><i></i>${[5,10,15,20,25,30].map((x,n)=>`<b class="${x<m?'dn':''}" style="--q:${n/5}"></b>`).join('')}<input class="rg" type="range" min="5" max="30" step="5" value="${m}" data-br="${b.id}" aria-label="Break length" aria-valuetext="${m} minutes"></div><span class="e">30</span></div>`}
-/* ---------- the ring ---------- */
 const RN=48,WALL={easy:[4.5,18],hard:[10.5,23],locked:[14.6,29],break:[10.5,18]}
 const lit=(a,z)=>Math.max(0,Math.min(RN,Math.ceil((z-now())/(z-a)*RN)))
 function ring(o){const [w,h]=WALL[o.w||'hard'],k=o.k!=null?o.k:lit(o.a,o.z)
