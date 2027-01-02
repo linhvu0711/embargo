@@ -243,6 +243,20 @@ pub fn icon_button(look: &Look, kind: Kind, picture: &'static Icon, name: &str) 
         .child(icon(picture, 16.0).color(color))
 }
 
+/// Goes back one step.
+pub fn back_button(look: &Look) -> El {
+    let (button, _) = face(look, Kind::Plain);
+    icon_tip(button, "Back")
+        .key("back")
+        .w(34.0)
+        .hover_group()
+        .child(
+            icon(&icons::BACK, 14.0)
+                .color(look.text2)
+                .group_color(look.text),
+        )
+}
+
 /// Turns into a check once the words are copied.
 pub fn copy_button(look: &Look, name: &str, copied: bool) -> El {
     if !copied {
@@ -675,6 +689,20 @@ fn tag_words(words: &str, color: Color) -> El {
         .font(look::font(11.5, 600.0, 20.0))
         .color(color)
         .nowrap()
+}
+
+/// macOS lets Embargo look.
+pub fn allowed(look: &Look) -> El {
+    row()
+        .gap(5.0)
+        .items_center()
+        .child(icon(&icons::CHECK, 14.0).color(look.allowed))
+        .child(
+            text("Allowed")
+                .font(look::font(12.0, 600.0, 20.0))
+                .color(look.allowed)
+                .nowrap(),
+        )
 }
 
 /// A button that does nothing now, and looks it.

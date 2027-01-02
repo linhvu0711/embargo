@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use embargo_core::{Reply, Request, Update};
+use embargo_core::{FirstStep, Reply, Request, Update};
 use rune::{
     Align, AppSpec, Current, Cx, El, Icon, Key, KeyEvent, ScrollSpec, TextEdit, Tx, WakeKey, col,
     el, icon, row, text,
@@ -400,6 +400,13 @@ impl Window {
         }
     }
 
+    fn shows_permits(&self) -> bool {
+        match &self.data.first_run {
+            Some(first) => first.step == FirstStep::Browsers,
+            None => self.page == Page::Settings,
+        }
+    }
+
     pub(crate) fn ask_to_allow(&mut self, browser: &str) {
         self.asks_person = self.on_permits.is_some();
         self.ask_macos(permits::Ask::Allow(browser.into()));
@@ -511,7 +518,7 @@ fn on_key(_: &mut Window, event: &KeyEvent, tx: &mut Tx) -> bool {
 fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     let mut changed = acts::each_second(window, tx);
     // The person may have changed it in System Settings.
-    if changed && window.page == Page::Settings {
+    if changed && window.shows_permits() {
         window.ask_macos(permits::Ask::Look);
     }
     let first = window.data.first_run.is_some();

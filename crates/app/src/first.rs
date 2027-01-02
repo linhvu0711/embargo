@@ -1,7 +1,8 @@
-//! The first run: the first list, in place of the side bar and the page.
+//! The first run: the first list, and then the browsers. It stands in place of
+//! the side bar and the page.
 
-use embargo_core::{FirstRun, FirstStep, Reply, Request};
-use rune::{Align, Color, El, TextEdit, TextWrap, Tx, col, el, icon, row, text};
+use embargo_core::{FirstRun, FirstStep, Request};
+use rune::{Align, Color, El, ScrollSpec, TextEdit, TextWrap, Tx, col, el, icon, row, text};
 
 use crate::acts::Acts;
 use crate::card;
@@ -9,10 +10,11 @@ use crate::icons;
 use crate::lists;
 use crate::look::{Look, Tone, font, title};
 use crate::marks::{self, item_icon};
-use crate::model::{Data, Item, ListId};
+use crate::model::{App, Data, Item, ListId, ScheduledId};
 use crate::parts::{self, Kind};
+use crate::permits::{self, Browser, Sight};
 use crate::ring::BLOCKS;
-use crate::window::{self, Window};
+use crate::window::{self, Page, Window};
 
 /// The window of the first run, and the one after it.
 pub(crate) const SMALL: (f32, f32) = (860.0, 620.0);
@@ -111,34 +113,81 @@ impl Window {
         self.ask(Request::KeepFirstRun { name, left_out });
     }
 
+    /// Opens the form for the first block, with the first list in it.
+    fn end_first_run(&mut self, open: impl FnOnce(&mut Self)) {
+        let made = self
+            .data
+            .first_run
+            .as_ref()
+            .and_then(|first| first.made.as_ref());
+        let list = made.map(|made| ListId(made.list.0));
+        if self.ask(Request::FirstStep(FirstStep::Done)).is_none() {
+            return;
+        }
+        self.page = Page::Blocks;
+        open(self);
+        // Terminal may have made a list before this one.
+        if let Some(list) = list.filter(|list| self.data.list(*list).is_some())
+            && self.chosen_list() != Some(list)
+        {
+            self.pick_list(list);
+        }
+    }
+
     fn make_first_list(&mut self) {
         if let Some(first) = &self.data.first_run {
             let choice = lists::choice(self.first_name.text.trim(), &ticked(&self.data, first));
-            if let Some(Reply::List(list)) = self.ask(Request::FirstList(choice)) {
-                self.quick.list = Some(ListId(list.id.0));
+            if self.ask(Request::FirstList(choice)).is_some() {
+                self.ask_macos(permits::Ask::Look);
             }
         }
     }
 }
 
 pub(crate) fn view(window: &Window, first: &FirstRun, look: &Look) -> El {
-    let (items, lit, caption, side) = (
-        ticked(&window.data, first),
-        BLOCKS,
-        "Embargo keeps these out while you work.",
-        first_list(window, first, look),
-    );
-    row()
-        .w_full()
-        .h_full()
-        .child(pane(&window.data, &items, lit, caption))
-        .child(side)
+    let (pane, side) = if first.step == FirstStep::List {
+        let items = ticked(&window.data, first);
+        let caption = "Embargo keeps these out while you work.";
+        (
+            pane(&window.data.apps, &items, BLOCKS, caption),
+            first_list(window, first, look),
+        )
+    } else {
+        (browsers_pane(window), browsers(window, look))
+    };
+    row().w_full().h_full().child(pane).child(side)
+}
+
+/// The ring is lit as far as macOS lets Embargo look.
+fn browsers_pane(window: &Window) -> El {
+    let browsers = &window.permits.browsers;
+    let (apps, items): (Vec<_>, Vec<_>) = browsers
+        .iter()
+        .map(|browser| (picture(window, browser), Item::App(browser.id.clone())))
+        .unzip();
+    let allowed = browsers.iter().filter(|one| one.sight == Sight::Allowed);
+    let part = allowed.count() as f32 / browsers.len().max(1) as f32;
+    let lit = (part * f32::from(BLOCKS)).round() as u8;
+    pane(&apps, &items, lit, "It works in every browser you use.")
+}
+
+/// The browser as an app, also before Embargo found the apps on this Mac.
+fn picture(window: &Window, browser: &Browser) -> App {
+    let mut apps = window.data.apps.iter();
+    App {
+        id: browser.id.clone(),
+        name: browser.name.clone(),
+        icon: apps
+            .find(|app| app.id == browser.id)
+            .and_then(|app| app.icon.clone()),
+        here: true,
+    }
 }
 
 /// The left side, with the ring and what it is about.
-fn pane(data: &Data, items: &[Item], lit: u8, caption: &str) -> El {
+fn pane(apps: &[App], items: &[Item], lit: u8, caption: &str) -> El {
     let ring = card::wall_of(&Tone::hard(), 170.0, lit, false, card::EDGE);
-    let scene = card::scene(SCENE, items, &PLACES, &data.apps)
+    let scene = card::scene(SCENE, items, &PLACES, apps)
         .child(card::middle(ring))
         .child(card::middle(parts::logo(66.0)));
     let caption = text(caption)
@@ -210,6 +259,93 @@ fn first_list(window: &Window, first: &FirstRun, look: &Look) -> El {
             .child(steps(look, FirstStep::List))
             .child(parts::off_when(!ready, next).default_button()),
     ))
+}
+
+fn browsers(window: &Window, look: &Look) -> El {
+    let rows = window.permits.browsers.iter().enumerate().map(|(n, one)| {
+        let line = browser(window, one, look);
+        if n == 0 {
+            line
+        } else {
+            line.child(parts::row_line(look, parts::BESIDE_TILE))
+        }
+    });
+    let rows = parts::card(look)
+        .key("browsers")
+        .min_h(0.0)
+        .shrink()
+        .scroll(ScrollSpec::default())
+        .children(rows);
+    let back = parts::back_button(look).on_press(|window: &mut Window| {
+        window.ask(Request::FirstStep(FirstStep::List));
+    });
+    let schedule = parts::large_button(look, Kind::Plain, Some(&icons::CALENDAR), "Schedule one")
+        .key("schedule")
+        .on_press(|window: &mut Window| {
+            window.end_first_run(|window| window.open_block(ScheduledId::NEW))
+        });
+    let start = parts::large_button(look, Kind::Main, Some(&icons::PLAY), "Start a block")
+        .key("start")
+        .on_press(|window: &mut Window| window.end_first_run(Window::open_start));
+    side(
+        look,
+        "Let Embargo see which site is open",
+        "macOS asks once for each browser. Embargo only looks at the address, and never saves it.",
+    )
+    .child(rows)
+    .child(foot(
+        window,
+        look,
+        row()
+            .child(back)
+            .child(steps(look, FirstStep::Browsers))
+            .child(schedule)
+            .child(start.default_button()),
+    ))
+}
+
+fn browser(window: &Window, browser: &Browser, look: &Look) -> El {
+    let about = match browser.sight {
+        Sight::NotAsked | Sight::Allowed => None,
+        Sight::Refused => Some("Not allowed, so all of it is blocked when a block has sites."),
+        Sight::CantSay => {
+            Some("Can’t show its page, so all of it is blocked when a block has sites.")
+        }
+    };
+    let about = about.map(|about| {
+        text(about)
+            .font(font(12.0, 400.0, 17.0))
+            .color(look.text2)
+            .wrap()
+    });
+    let kind = if browser.sight == Sight::NotAsked {
+        Kind::Main
+    } else {
+        Kind::Plain
+    };
+    let end = if browser.sight == Sight::Allowed {
+        Some(parts::allowed(look))
+    } else {
+        permits::button(window, browser, |words| {
+            parts::button(look, kind, None, words)
+        })
+    };
+    let item = Item::App(browser.id.clone());
+    row()
+        .min_h(60.0)
+        .px(16.0)
+        .py(10.0)
+        .gap(13.0)
+        .items_center()
+        .child(item_icon(&item, &[picture(window, browser)], marks::MIDDLE))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(text(&browser.name).font(font(14.0, 600.0, 20.0).tracking(-0.07)))
+                .children(about),
+        )
+        .children(end)
 }
 
 /// The right side, without what the person does there.

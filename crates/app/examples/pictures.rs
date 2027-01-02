@@ -17,7 +17,9 @@ use embargo_app::permits::{Browser, Sight};
 use embargo_app::screen::{self, Screen, Shown};
 use embargo_app::time::{Moment, TimeOfDay};
 use embargo_app::window::{self, Page, Sheet, Updates, Window};
-use embargo_core::{Day, Failed, FirstRun, PASS_AGAIN, Refusal, Timestamp, Update, When, Why};
+use embargo_core::{
+    Day, Failed, FirstRun, FirstStep, PASS_AGAIN, Refusal, Timestamp, Update, When, Why,
+};
 use rune::{App, AppSpec, TextEdit};
 
 /// A name, which `docs/prototype/states.js` has too, and how to get there.
@@ -140,6 +142,15 @@ static SCENES: &[Scene<Window>] = &[
     ("first-no-name", |window| {
         first_run(window);
         window.first_name = TextEdit::new("");
+    }),
+    ("first-browsers", |window| {
+        first_browsers(window, Sight::NotAsked, Sight::NotAsked)
+    }),
+    ("first-browsers-allowed", |window| {
+        first_browsers(window, Sight::Allowed, Sight::Allowed);
+    }),
+    ("first-browsers-refused", |window| {
+        first_browsers(window, Sight::Refused, Sight::NotAsked);
     }),
     ("guide", |window| guide(window, AiApp::ClaudeCode)),
     ("guide-codex", |window| guide(window, AiApp::Codex)),
@@ -404,6 +415,17 @@ fn first_run(window: &mut Window) {
         .into();
     window.data.first_run = Some(FirstRun::default());
     window.first_name = TextEdit::new("Distractions");
+}
+
+/// The prototype starts with Safari allowed.
+fn first_browsers(window: &mut Window, brave: Sight, helium: Sight) {
+    first_run(window);
+    window.data.first_run.as_mut().unwrap().step = FirstStep::Browsers;
+    window.permits.browsers = vec![
+        permit("Safari", Sight::Allowed),
+        permit("Brave", brave),
+        permit("Helium", helium),
+    ];
 }
 
 fn permit(name: &str, sight: Sight) -> Browser {

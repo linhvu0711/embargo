@@ -62,6 +62,15 @@ addEventListener('load', () => {
     set('update', state)
   }
   const first = () => set('screen', 'first run')
+  // Safari is allowed from the start.
+  const browsers = (answers) => {
+    first()
+    document.querySelector('[data-a=f-next]').click()
+    for (const [browser, answer] of Object.entries(answers)) {
+      document.querySelector(`[data-a=f-allow][data-v=${browser}]`).click()
+      document.querySelector(`[data-a=mac-${answer}]`).click()
+    }
+  }
   const guide = (app) => {
     settings('not installed')
     open('connect an AI app')
@@ -188,6 +197,9 @@ addEventListener('load', () => {
       first()
       type(document.querySelector('[data-i=first]'), '')
     },
+    'first-browsers': () => browsers({}),
+    'first-browsers-allowed': () => browsers({ brave: 'yes', helium: 'yes' }),
+    'first-browsers-refused': () => browsers({ brave: 'no' }),
     guide: () => guide('Claude Code'),
     'guide-codex': () => guide('Codex'),
     'guide-other': () => guide('Other'),
