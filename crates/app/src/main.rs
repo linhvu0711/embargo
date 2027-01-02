@@ -22,9 +22,9 @@ use embargo_app::view::{Rules, Seen};
 use embargo_app::window::{self, Ask, Window};
 use embargo_core::{Refusal, Reply, Request, Update, View};
 use embargo_engine::{Engine, Handle, Leaving};
-use embargo_mac::apple_events::Permission;
+use embargo_mac::permission::Permission;
 use embargo_mac::{
-    BROWSERS, Blocker, Event, NO_WINDOW, Page, PageFiles, Swapped, System, Tabs, Updates, allow,
+    BROWSERS, Blocker, Event, NO_WINDOW, Page, PageFiles, Swapped, System, Updates, allow,
     app_icon, boot_id, browsers_here, come_to_front, command_link, installed_apps, is_in_front,
     is_kept_closed, open_browser, open_login_items, open_page, start_is_quiet, start_watcher,
 };
@@ -427,11 +427,11 @@ static LOOK: Mutex<()> = Mutex::new(());
 
 fn look_at_permits(window: &AppHandle<Window>, _one: MutexGuard<'_, ()>) {
     let browsers = browsers_here().into_iter().map(|(browser, answer)| {
-        let sight = match (&browser.tabs, answer) {
-            (Tabs::Cannot, _) => Sight::CantSay,
-            (_, Permission::Allowed) => Sight::Allowed,
-            (_, Permission::Refused) => Sight::Refused,
-            (_, Permission::NotAsked | Permission::Gone) => Sight::NotAsked,
+        let sight = match answer {
+            None => Sight::CantSay,
+            Some(Permission::Allowed) => Sight::Allowed,
+            Some(Permission::Refused) => Sight::Refused,
+            Some(Permission::NotAsked) => Sight::NotAsked,
         };
         permits::Browser {
             id: browser.bundle_id.into(),

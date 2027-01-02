@@ -11,6 +11,7 @@ mod displays;
 mod front;
 mod icon;
 mod open;
+pub mod permission;
 mod permits;
 mod system;
 mod updates;

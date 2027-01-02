@@ -16,9 +16,9 @@ use objc2::rc::autoreleasepool;
 use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
 
 use crate::Shared;
-use crate::apple_events::{Code, Descriptor, Failure, Permission, Target};
+use crate::apple_events::{Code, Descriptor, Failure, Target};
 use crate::block_page::{BlockPage, Swapped};
-use crate::permits;
+use crate::permission::{self, Now, Permission};
 use crate::system::by_id;
 use crate::wake::Wake;
 
@@ -115,9 +115,6 @@ pub static BROWSERS: &[Browser] = &[
         tabs: Tabs::Cannot,
     },
 ];
-
-/// macOS asks the person about one browser at a time.
-pub(crate) static ASKING: Mutex<()> = Mutex::new(());
 
 /// What the app watcher must do with a browser.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -240,10 +237,15 @@ impl Watcher {
             return Some(Answer::CantSay);
         };
         if !self.allowed {
-            match self.permission(watched) {
-                Permission::Allowed => self.allowed = true,
-                Permission::Refused => return Some(Answer::Refused),
-                Permission::NotAsked | Permission::Gone => return None,
+            let mut now = permission::now(self.browser);
+            if now == Now::Says(Permission::NotAsked) {
+                watched.set_hold(Hold::WhileAsking);
+                now = permission::ask(self.browser);
+            }
+            match now {
+                Now::Says(Permission::Allowed) => self.allowed = true,
+                Now::Says(Permission::Refused) => return Some(Answer::Refused),
+                Now::Says(Permission::NotAsked) | Now::Silent { .. } => return None,
             }
         }
         match self.swap_blocked(tab, address) {
@@ -255,18 +257,6 @@ impl Watcher {
             }
             Err(Failure::Gone) => None,
             Err(Failure::Other(_)) => Some(Answer::Broken),
-        }
-    }
-
-    fn permission(&self, watched: &Watched) -> Permission {
-        match self.target.permission(false) {
-            Permission::NotAsked => {
-                watched.set_hold(Hold::WhileAsking);
-                let _one_question = ASKING.lock().unwrap();
-                self.target.permission(true);
-                permits::read(self.browser)
-            }
-            known => known,
         }
     }
 
