@@ -1,12 +1,12 @@
 //! The Settings page.
 
 use embargo_core::{Appearance, Failed, Request, Update};
-use rune::{El, LoopSpec, Span, Tx, col, rich, row, text};
+use rune::{El, LoopSpec, Span, Tx, col, rich, text};
 
 use crate::acts::Acts;
 use crate::command::{Change, Command};
 use crate::icons;
-use crate::look::{Look, Ramp, font};
+use crate::look::{Look, Ramp};
 use crate::parts::{self, Kind};
 use crate::permits;
 use crate::window::{self, Ask, Updates, Window};
@@ -49,11 +49,11 @@ fn appearance(window: &Window, look: &Look) -> El {
             })
     });
     let choices = parts::segmented(look, "Appearance").children(choices);
-    line(
+    parts::tile_row(
         look,
         parts::tile(&icons::HALF, Ramp::violet()),
         "Appearance",
-        text(words),
+        Some(text(words)),
     )
     .child(choices)
 }
@@ -81,14 +81,20 @@ fn come_back(window: &Window, look: &Look) -> El {
             switch,
         ),
     };
-    line(look, tile, NAME, words).child(switch)
+    parts::tile_row(look, tile, NAME, Some(words)).child(switch)
 }
 
 fn automatic(updates: &Updates, look: &Look) -> El {
     const NAME: &str = "Install updates automatically";
     let on = updates.automatic;
     let tile = parts::tile(&icons::UPDATE, Ramp::blue());
-    line(look, tile, NAME, text("Never while a block is running.")).child(
+    parts::tile_row(
+        look,
+        tile,
+        NAME,
+        Some(text("Never while a block is running.")),
+    )
+    .child(
         parts::switch(look, NAME, on)
             .key("automatic")
             .on_press(move |window: &mut Window| window.ask_updates(Ask::Automatic(!on))),
@@ -97,7 +103,7 @@ fn automatic(updates: &Updates, look: &Look) -> El {
 
 fn version(updates: &Updates, look: &Look) -> El {
     let name = format!("Embargo {}", updates.version);
-    let line = line(look, parts::logo(36.0), &name, text(about(updates)));
+    let line = parts::tile_row(look, parts::logo(36.0), &name, Some(text(about(updates))));
     if matches!(updates.state, Update::Ready { until: Some(_), .. }) {
         return line;
     }
@@ -173,11 +179,11 @@ fn command(window: &Window, look: &Look) -> El {
             (text(words), install())
         }
     };
-    line(
+    parts::tile_row(
         look,
         parts::tile(&icons::TERMINAL, Ramp::ink()),
         "Command line",
-        words,
+        Some(words),
     )
     .child(button)
 }
@@ -190,28 +196,11 @@ fn ai_apps(window: &Window, look: &Look) -> El {
     let guide = parts::button(look, Kind::Plain, None, "Guide")
         .key("guide")
         .on_press(Window::open_guide);
-    line(
+    parts::tile_row(
         look,
         parts::tile(&icons::SPARK, Ramp::amber()),
         "Connect an AI app",
-        text(words),
+        Some(text(words)),
     )
     .child(guide)
-}
-
-fn line(look: &Look, tile: El, name: &str, words: El) -> El {
-    row()
-        .min_h(60.0)
-        .px(16.0)
-        .py(10.0)
-        .gap(13.0)
-        .items_center()
-        .child(tile)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .child(text(name).font(font(14.0, 600.0, 20.0).tracking(-0.07)))
-                .child(words.font(font(12.0, 400.0, 17.0)).color(look.text2).wrap()),
-        )
 }

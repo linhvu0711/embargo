@@ -360,12 +360,6 @@ fn browser(window: &Window, browser: &Browser, look: &Look) -> El {
             Some("Can’t show its page, so all of it is blocked when a block has sites.")
         }
     };
-    let about = about.map(|about| {
-        text(about)
-            .font(font(12.0, 400.0, 17.0))
-            .color(look.text2)
-            .wrap()
-    });
     let kind = if browser.sight == Sight::NotAsked {
         Kind::Main
     } else {
@@ -379,21 +373,8 @@ fn browser(window: &Window, browser: &Browser, look: &Look) -> El {
         })
     };
     let item = Item::App(browser.id.clone());
-    row()
-        .min_h(60.0)
-        .px(16.0)
-        .py(10.0)
-        .gap(13.0)
-        .items_center()
-        .child(item_icon(&item, &[picture(window, browser)], marks::MIDDLE))
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .child(text(&browser.name).font(font(14.0, 600.0, 20.0).tracking(-0.07)))
-                .children(about),
-        )
-        .children(end)
+    let tile = item_icon(&item, &[picture(window, browser)], marks::MIDDLE);
+    parts::tile_row(look, tile, &browser.name, about.map(text)).children(end)
 }
 
 /// The right side, without what the person does there.
