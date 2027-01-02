@@ -292,7 +292,19 @@ fn fill(browser: &Browser) -> Result<(), String> {
     stop_waiting(opening);
     let app = running(browser.bundle_id).ok_or_else(|| format!("{name} quit."))?;
     let target = Target::process(app.processIdentifier());
-    if permission::ask(browser) != Now::Says(Permission::Allowed) {
+    let mut is_allowed = false;
+    must(
+        READY_LIMIT,
+        &format!("macOS to answer about {name}"),
+        || match permission::ask(browser) {
+            Now::Says(permission) => {
+                is_allowed = permission == Permission::Allowed;
+                true
+            }
+            Now::Silent { .. } => false,
+        },
+    )?;
+    if !is_allowed {
         return Err(format!("Embargo isn't allowed to see the tabs of {name}."));
     }
     let count = || {
