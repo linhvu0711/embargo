@@ -668,16 +668,19 @@ function shStart(){const d=S.sheet,m=lenOf(d),ok=m>=5&&m<=1440,end=now()+m*MIN,n
  ${d.len==='other'?`<div style="display:flex;align-items:center;gap:8px;width:100%;justify-content:flex-end">${ok?'':'<span class="err" style="flex:1">From 5 minutes to 24 hours.</span>'}<input class="in tm ${ok?'':'bad'}" data-i="h" value="${esc(d.h)}" inputmode="numeric" aria-label="Hours"><span class="mut">h</span><input class="in tm ${ok?'':'bad'}" data-i="m" value="${esc(d.m)}" inputmode="numeric" aria-label="Minutes"><span class="mut">min</span></div>`:''}</div></div>
  ${levelRows(d.level,0,'sh-level')}</div>
  <div class="foot"><span class="g"></span>${btn('close','Cancel')}${btn('do-start',d.level==='locked'&&ok?`Lock until ${clock(end)}`:'Start block',{c:'lvb L-'+d.level,i:d.level==='locked'?'locked':'play',off:!ok})}</div></div>`}
+const mins=([h,m])=>h*60+m
+// The same as in the app: the new hours cover the old ones, past midnight too.
+function wrongTime(s,e,was,end){const to=(a,b)=>b<=a?b+1440:b,covers=(a,b)=>a<=was&&a!==b&&to(a,b)>=to(was,end);return covers(s,e)?null:covers(s,end)?'end':'start'}
 function schedErr(d){const s=hm(d.start),e=hm(d.end);if(!d.name.trim())return'Give it a name.';if(!L(d.list))return'Pick a list.';if(!d.days.length)return'Pick at least one day.';if(!s||!e)return'Type a time like 09:30.';if(s+''===e+'')return'Start and end are the same time.'
- if(d.hold){const o=hm(d.orig.end);if(e[0]*60+e[1]<o[0]*60+o[1])return`While it runs, the end can only move later than ${d.orig.end}.`}return''}
+ if(d.hold){const bad=wrongTime(mins(s),mins(e),mins(hm(d.orig.start)),mins(hm(d.orig.end)));if(bad==='start')return`While it runs, the start can only move earlier than ${d.orig.start}${mins(hm(d.orig.end))<=mins(hm(d.orig.start))?`, and not past ${d.orig.end}`:''}.`;if(bad)return`While it runs, the end can only move later than ${d.orig.end}.`}return''}
 function shSched(){const d=S.sheet,er=schedErr(d),s=hm(d.start),e=hm(d.end),over=s&&e&&(e[0]*60+e[1]<s[0]*60+s[1]),h=d.hold
  return `<div class="sheet" data-k="sc"><h2>${d.id?'Edit scheduled block':'Schedule a block'}</h2><div class="c">${h?noteBox(`This block is running on ${LV[h.level].n}. Until ${clock(h.end)} you can make it stricter, not looser.`,{i:h.level}):''}
  <div class="card"><div class="fr">${i('pen')}<span class="k">Name</span><input class="in nm" data-i="name" value="${esc(d.name)}" placeholder="Morning work" aria-label="Name"></div>
  <div class="fr">${i('lists')}<span class="k">List</span>${S.lists.length?select('sc-list',listOpts(),d.list,{off:!!h}):btn('new-list','New list')}</div></div>
  <div class="card"><div class="fr">${i('cal')}<span class="k">Days<small>${d.days.length?daysWord(d.days):'None'}</small></span><div class="days">${DAY.map((n,x)=>`<button aria-pressed="${d.days.includes(x)}" aria-label="${n}" class="${d.days.includes(x)?'on':''}" data-a="day" data-v="${x}" ${h&&d.orig.days.includes(x)?'disabled':''}>${n[0]}</button>`).join('')}</div></div>
- <div class="fr">${i('clock')}<span class="k">Time<small>${over?(d.days.length===1?`Ends on ${DAY[(d.days[0]+1)%7]}`:'Ends the next day'):''}</small></span><input class="in tm num ${!s?'bad':''}" data-i="start" value="${esc(d.start)}" aria-label="Start" ${h?'disabled':''}><span class="mut">to</span><input class="in tm num ${!e||/later|same/.test(er)?'bad':''}" data-i="end" value="${esc(d.end)}" aria-label="End"></div></div>
+ <div class="fr">${i('clock')}<span class="k">Time<small>${over?(d.days.length===1?`Ends on ${DAY[(d.days[0]+1)%7]}`:'Ends the next day'):''}</small></span><input class="in tm num ${!s||/earlier/.test(er)?'bad':''}" data-i="start" value="${esc(d.start)}" aria-label="Start"><span class="mut">to</span><input class="in tm num ${!e||/later|same/.test(er)?'bad':''}" data-i="end" value="${esc(d.end)}" aria-label="End"></div></div>
  ${levelRows(d.level,h?RANK.indexOf(h.level):0,'sh-level')}</div>
- <div class="foot">${d.id?ib('del-sched','Delete','trash',{c:'d up',off:!!h}):''}<span class="g ${d.tried||/later|same|time/.test(er)?'err':'mut'}" style="font-size:12px;line-height:16px;text-align:right">${er}</span>${btn('close','Cancel')}${btn('save-sched','Save',{c:'p',off:!!er})}</div></div>`}
+ <div class="foot">${d.id?ib('del-sched','Delete','trash',{c:'d up',off:!!h}):''}<span class="g ${d.tried||/earlier|later|same|time/.test(er)?'err':'mut'}" style="font-size:12px;line-height:16px;text-align:right">${er}</span>${btn('close','Cancel')}${btn('save-sched','Save',{c:'p',off:!!er})}</div></div>`}
 const asSite=q=>{const s=q.trim().toLowerCase().replace(/^[a-z]+:\/\//,'').replace(/^www\./,'').split(/[/?#:]/)[0];return /^([a-z0-9-]+\.)+[a-z]{2,}$/.test(s)?s:null}
 function finds(d){const q=d.q.trim().toLowerCase(),has=x=>d.items.includes(x);
  const out=[],site=asSite(q);if(site)out.push(site)
@@ -796,7 +799,7 @@ const A={
  'do-start'(){const d=S.sheet;startBlock(d.list,lenOf(d),d.level);S.sheet=null;S.page='blocks'},
  day(v){const d=S.sheet;v=+v;d.days=d.days.includes(v)?d.days.filter(x=>x!==v):[...d.days,v]},
  'save-sched'(){const d=S.sheet,s={id:d.id||'s'+(++uid),name:d.name.trim(),list:d.list,days:d.days,start:nice(d.start),end:nice(d.end),level:d.level,off:!!(d.orig&&d.orig.off)};S.sched=d.id?S.sched.map(x=>x.id===d.id?s:x):[...S.sched,s]
-  const run=S.blocks.find(b=>b.sched===d.id);if(run){const[h,m]=hm(s.end);run.level=s.level;run.name=s.name;run.end=at(h,m)}else if(!d.id||d.orig.start!==s.start||d.orig.end!==s.end||d.orig.days+''!==s.days+'')startDue(s);S.sheet=null},
+  const run=S.blocks.find(b=>b.sched===d.id);if(run){const t=due(s);run.level=s.level;run.name=s.name;if(t)run.end=t.end}else if(!d.id||d.orig.start!==s.start||d.orig.end!==s.end||d.orig.days+''!==s.days+'')startDue(s);S.sheet=null},
  'sw-sched'(v){const s=S.sched.find(x=>x.id===v);s.off=!s.off;if(s.off)S.blocks=S.blocks.filter(b=>b.sched!==v);else startDue(s)},
  'del-sched'(){S.dlg={k:'del-sched',id:S.sheet.id,name:S.sheet.name}},'del-sched-go'(){S.sched=S.sched.filter(s=>s.id!==S.dlg.id);S.blocks=S.blocks.filter(b=>b.sched!==S.dlg.id);S.dlg=S.sheet=null},
  add(v){const d=finder();if(d===S.first){d.off=d.off.filter(x=>x!==v);if(!firstAll(d).includes(v))d.added.unshift(v)}else if(!d.items.includes(v))d.items.unshift(v);d.q='';d.hi=0;d.open=false;S.focus='q'},rm(v){S.sheet.items=S.sheet.items.filter(x=>x!==v)},

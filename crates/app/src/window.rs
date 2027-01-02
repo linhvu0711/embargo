@@ -846,6 +846,7 @@ mod tests {
             id: ListId(1),
             name: "Social".into(),
             items: vec![],
+            hold: None,
         };
         let data = Data {
             lists: vec![social],

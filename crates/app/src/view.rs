@@ -1,7 +1,9 @@
 //! What the window asks of Embargo, and how the answer becomes what the
 //! screens draw.
 
-use embargo_core::{BreakLength, PASS_AGAIN, Refusal, Reply, Request, Stage, View, When, Wish};
+use embargo_core::{
+    BreakLength, ListHold, PASS_AGAIN, Refusal, Reply, Request, Stage, View, When, Wish,
+};
 
 use crate::model::{App, Asked, Data, Item, List, Running, Scheduled, Span, Step};
 use crate::time::Moment;
@@ -56,8 +58,16 @@ impl Data {
                 });
             }
         }
-        self.lists = view.lists.into_iter().map(list).collect();
+        self.lists = view
+            .lists
+            .into_iter()
+            .map(|one| {
+                let hold = hold_on(&view.held_lists, one.id);
+                list(one, hold)
+            })
+            .collect();
         let scheduled = view.scheduled.into_iter().map(|block| Scheduled {
+            hold: hold_on(&view.held_scheduled, block.id),
             id: block.id,
             name: block.name,
             list: block.list_id,
@@ -121,13 +131,19 @@ fn asked(wish: Wish, pick: u32) -> (u32, Asked) {
     }
 }
 
-fn list(list: embargo_core::List) -> List {
+fn hold_on<Id: PartialEq, Hold: Clone>(holds: &[(Id, Hold)], id: Id) -> Option<Hold> {
+    let (_, hold) = holds.iter().find(|(held, _)| *held == id)?;
+    Some(hold.clone())
+}
+
+fn list(list: embargo_core::List, hold: Option<ListHold>) -> List {
     let apps = list.apps.into_iter().map(|app| Item::App(app.id));
     let sites = list.sites.iter().map(|site| Item::Site(site.to_string()));
     List {
         id: list.id,
         name: list.name,
         items: apps.chain(sites).collect(),
+        hold,
     }
 }
 

@@ -7,7 +7,7 @@ use crate::acts::Acts;
 use crate::icons;
 use crate::look::{Look, Ramp, cast, edge, font, shade, title};
 use crate::marks::{self, item_icon};
-use crate::model::{Data, Item, List, Looks};
+use crate::model::{Data, Item, List, Looks, Running};
 use crate::parts::{self, Kind};
 use crate::search::{self, Search};
 use crate::window::{self, Foot, Line, Sheet, Window};
@@ -114,6 +114,13 @@ pub fn pictures<S: Acts>(list: &List, data: &Data, count: usize, size: marks::Si
     marks::stack(pictures, 7.0)
 }
 
+/// The running blocks that hold this list.
+fn holders<'a>(list: &List, data: &'a Data) -> Vec<&'a Running> {
+    let by = list.hold.as_ref().map_or(&[][..], |hold| &hold.by);
+    let running = data.running.iter();
+    running.filter(|run| by.contains(&run.id)).collect()
+}
+
 fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
     let id = list.id;
     let counts = list.counts();
@@ -131,9 +138,8 @@ fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
     };
     let small = |words: &str| text(words).font(font(12.5, 400.0, 18.0)).color(look.text2);
 
-    let in_use = data
-        .holders(id)
-        .next()
+    let in_use = holders(list, data)
+        .first()
         .map(|block| parts::running_tag(&block.tone(), "In use"));
     let mut top = row()
         .gap(8.0)
@@ -309,23 +315,17 @@ pub(crate) fn edit(window: &mut Window, change: impl FnOnce(&mut ListForm)) {
 pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
     let data = &window.data;
     let old = form.id.and_then(|id| data.list(id));
-    let holders: Vec<_> = form
-        .id
-        .into_iter()
-        .flat_map(|id| data.holders(id))
-        .collect();
-    let note = holders.first().map(|first| {
+    let hold = old.and_then(|list| list.hold.as_ref());
+    let note = old.zip(hold).and_then(|(list, hold)| {
+        let holders = holders(list, data);
+        let first = holders.first()?;
         let names: Vec<_> = holders.iter().map(|run| run.name.as_str()).collect();
-        let last = holders.iter().fold(
-            first.end,
-            |last, run| if run.end > last { run.end } else { last },
-        );
         let words = format!(
             "{} is using this list. Until {} you can add to it, not take away.",
             names.join(" and "),
-            last.clock()
+            hold.until.time
         );
-        parts::note(look, first.level.icon(), &words).key("note")
+        Some(parts::note(look, first.level.icon(), &words).key("note"))
     });
     let weight = if form.name.text.is_empty() {
         400.0
@@ -343,10 +343,11 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
         name
     };
 
-    // An item it had can't go while a block holds it.
-    let fixed = old.filter(|_| !holders.is_empty());
     let items = form.items.iter().map(|item| {
-        let stays = fixed.is_some_and(|list| list.items.contains(item));
+        let stays = hold.is_some_and(|hold| match item {
+            Item::App(id) => hold.keeps.apps.contains(id),
+            Item::Site(address) => hold.keeps.sites.contains(address),
+        });
         item_row(item, stays, data, look)
     });
     let items = if form.items.is_empty() {
@@ -374,9 +375,8 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
 
     let missing = form.request(data).err();
     let delete = (!form.is_new()).then(|| {
-        let held = !holders.is_empty();
         let delete = parts::delete_button(look).on_press(Window::ask_to_delete);
-        parts::off_when(held, delete)
+        parts::off_when(hold.is_some(), delete)
     });
     let save = parts::button(look, Kind::Main, None, "Save")
         .key("save")

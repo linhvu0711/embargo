@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 
 use embargo_core::{
-    Appearance, BlockId, Days, FirstRun, Hours, Level, ListId, Press, ScheduledId, View,
+    Appearance, BlockId, Days, FirstRun, Hours, Level, ListHold, ListId, Press, ScheduledHold,
+    ScheduledId, View,
 };
 use rune::{Icon, Pixels};
 
@@ -25,6 +26,8 @@ pub struct List {
     pub id: ListId,
     pub name: String,
     pub items: Vec<Item>,
+    /// What a block on Hard or Locked lets a person change.
+    pub hold: Option<ListHold>,
 }
 
 impl List {
@@ -109,6 +112,8 @@ pub struct Scheduled {
     pub on: bool,
     /// When its hours start next, also when it is off.
     pub next: Option<Moment>,
+    /// What it still takes while it runs on Hard or Locked.
+    pub hold: Option<ScheduledHold>,
 }
 
 /// A block that runs now.
@@ -294,22 +299,5 @@ impl Data {
             }
             Item::Site(address) => address,
         }
-    }
-
-    /// The blocks on Hard or Locked that hold this list: nothing may go
-    /// out of it.
-    pub fn holders(&self, list: ListId) -> impl Iterator<Item = &Running> {
-        self.strict().filter(move |block| block.list == list)
-    }
-
-    /// The block on Hard or Locked that this scheduled block started: it may
-    /// only get stricter.
-    pub fn holder(&self, scheduled: ScheduledId) -> Option<&Running> {
-        self.strict()
-            .find(|block| block.scheduled == Some(scheduled))
-    }
-
-    fn strict(&self) -> impl Iterator<Item = &Running> {
-        self.running.iter().filter(|block| block.level.holds())
     }
 }

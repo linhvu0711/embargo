@@ -26,15 +26,6 @@ impl ScheduledBlock {
     pub(crate) fn run(&self, now: Timestamp, mac: &dyn Mac) -> Option<(Timestamp, Timestamp)> {
         self.hours.now(&self.days, now, mac).filter(|_| self.on)
     }
-
-    /// Whether it may block less than it did. Any other list counts as less.
-    pub(crate) fn is_looser_than(&self, old: &Self) -> bool {
-        self.level < old.level
-            || self.list != old.list
-            || !self.days.cover(&old.days)
-            || !self.hours.cover(old.hours)
-            || (old.on && !self.on)
-    }
 }
 
 /// A scheduled block as the person sees it.

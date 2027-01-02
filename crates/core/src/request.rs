@@ -10,8 +10,8 @@ use core::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BlockId, FirstRun, FirstStep, Level, List, Running, Scheduled, ScheduledId, TimeOfDay,
-    Timestamp, When,
+    BlockId, FirstRun, FirstStep, Level, List, ListHold, ListId, Running, Scheduled, ScheduledHold,
+    ScheduledId, TimeOfDay, Timestamp, When,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -207,6 +207,10 @@ pub struct View {
     pub next_pass: Option<When>,
     /// When Embargo can quit, while a block on Hard or Locked runs.
     pub quit_after: Option<When>,
+    /// The lists that a block on Hard or Locked holds.
+    pub held_lists: Vec<(ListId, ListHold)>,
+    /// The scheduled blocks that run on Hard or Locked.
+    pub held_scheduled: Vec<(ScheduledId, ScheduledHold)>,
     pub appearance: Appearance,
     /// Whether Embargo opens again after a force-quit.
     pub come_back: bool,

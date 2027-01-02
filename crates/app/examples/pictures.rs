@@ -29,8 +29,8 @@ use embargo_app::search::Search;
 use embargo_app::time::{Moment, TimeOfDay};
 use embargo_app::window::{self, Page, Sheet, Updates, Window};
 use embargo_core::{
-    BlockId, Day, Failed, FirstRun, FirstStep, Holding, Hours, Level, ListId, PASS_AGAIN, Refusal,
-    ScheduledId, Timestamp, Update, When, Why,
+    BlockId, Day, Failed, FirstRun, FirstStep, Held, Holding, Hours, Level, ListHold, ListId,
+    PASS_AGAIN, Refusal, ScheduledHold, ScheduledId, Timestamp, Update, When, Why,
 };
 use rune::{App, AppSpec, TextEdit};
 
@@ -243,6 +243,10 @@ static SCENES: &[Scene<Window>] = &[
     ("block-sooner", |window| {
         focus(window);
         times(window, ScheduledId(2), "13:00", "16:30");
+    }),
+    ("block-later", |window| {
+        focus(window);
+        times(window, ScheduledId(2), "13:30", "17:00");
     }),
     ("block-night", |window| {
         times(window, ScheduledId(1), "22:00", "07:00");
@@ -630,6 +634,9 @@ fn social<S: Acts>(screen: &mut S, level: Level) {
     screen.data_mut().now = at(12, 20) + 14;
     screen.data_mut().quit_after = (level != Level::Easy).then(|| at(14, 0));
     screen.data_mut().running = vec![running(1, "Social", 1, level, at(12, 0), at(14, 0))];
+    if level != Level::Easy {
+        hold_list(&mut screen.data_mut().lists[0], 1, 14);
+    }
 }
 
 /// The block `Afternoon focus`, at 14:36:12.
@@ -645,6 +652,8 @@ fn focus<S: Acts>(screen: &mut S) {
         at(17, 0),
     )];
     screen.data_mut().running[0].scheduled = Some(ScheduledId(2));
+    hold_list(&mut screen.data_mut().lists[0], 2, 17);
+    hold_scheduled(&mut screen.data_mut().scheduled[1], 17);
     screen.data_mut().scheduled[1].next = Some(on(2, 13, 0));
     screen.data_mut().next = Some((ScheduledId(3), at(22, 0)));
 }
@@ -659,6 +668,7 @@ fn three<S: Acts>(screen: &mut S) {
     two(screen);
     let evenings = running(4, "Evenings", 3, Level::Locked, at(14, 0), at(16, 0));
     screen.data_mut().running.insert(1, evenings);
+    hold_list(&mut screen.data_mut().lists[2], 4, 16);
 }
 
 fn three_on_break<S: Acts>(screen: &mut S) {
@@ -708,6 +718,41 @@ fn ready<S: Acts>(block: fn(&mut S), screen: &mut S, asked: Asked) {
         until: now + 2 * 60,
     };
     screen.data_mut().running[0].step = Step::Ready(asked, span);
+}
+
+/// Today, when a block that holds ends.
+fn until(hour: u16) -> When {
+    When {
+        at: Timestamp(at(hour, 0).seconds()),
+        days_ahead: 0,
+        day: Day::Wednesday,
+        time: TimeOfDay::at_minute(hour * 60),
+    }
+}
+
+fn hold_list(list: &mut List, by: u64, end: u16) {
+    let mut keeps = Held::default();
+    for item in &list.items {
+        match item {
+            Item::App(id) => keeps.apps.push(id.clone()),
+            Item::Site(address) => keeps.sites.push(address.clone()),
+        }
+    }
+    list.hold = Some(ListHold {
+        by: vec![BlockId(by)],
+        until: until(end),
+        keeps,
+    });
+}
+
+fn hold_scheduled(block: &mut Scheduled, end: u16) {
+    block.hold = Some(ScheduledHold {
+        until: until(end),
+        list: block.list,
+        days: block.days.clone(),
+        hours: block.hours,
+        least: block.level,
+    });
 }
 
 /// On Wednesday 30 December 2026.
@@ -812,6 +857,7 @@ fn list(id: u64, name: &str, items: &str) -> List {
         id: ListId(id),
         name: name.into(),
         items: items.split(' ').map(item).collect(),
+        hold: None,
     }
 }
 
@@ -839,5 +885,6 @@ fn scheduled(
         level,
         on: true,
         next: Some(next),
+        hold: None,
     }
 }

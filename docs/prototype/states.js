@@ -259,6 +259,10 @@ addEventListener('load', () => {
       open('edit block', 'hard')
       times('13:00', '16:30')
     },
+    'block-later'() {
+      open('edit block', 'hard')
+      times('13:30', '17:00')
+    },
     'block-night'() {
       open('edit block')
       times('22:00', '07:00')
