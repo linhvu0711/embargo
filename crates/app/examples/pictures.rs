@@ -100,7 +100,7 @@ static SCENES: &[Scene<Window>] = &[
     ("refused", |window| {
         focus(window);
         let words = Refusal::NotSaved.to_string();
-        window.data.refused = Some((Some(BlockId(2)), words));
+        window.data.running[0].refused = Some(words);
     }),
     ("idle", |_| ()),
     ("idle-locked", |window| {
@@ -210,7 +210,7 @@ static SCENES: &[Scene<Window>] = &[
     ("start-other", Window::open_own_length),
     ("start-bad-length", |window| {
         window.open_own_length();
-        if let Some(Sheet::Start(form)) = window.sheets.last_mut() {
+        if let Some(Sheet::Start(form)) = window.sheet_mut() {
             form.hours = TextEdit::new("25");
         }
     }),
@@ -250,13 +250,13 @@ static SCENES: &[Scene<Window>] = &[
     }),
     ("block-night", |window| {
         times(window, ScheduledId(1), "22:00", "07:00");
-        if let Some(Sheet::Block(form)) = window.sheets.last_mut() {
+        if let Some(Sheet::Block(form)) = window.sheet_mut() {
             form.days = [true, false, false, false, false, false, false];
         }
     }),
     ("block-no-day", |window| {
         window.open_block(Some(ScheduledId(1)));
-        if let Some(Sheet::Block(form)) = window.sheets.last_mut() {
+        if let Some(Sheet::Block(form)) = window.sheet_mut() {
             form.days = [false; 7];
         }
     }),
@@ -290,7 +290,7 @@ static SCENES: &[Scene<Window>] = &[
     }),
     ("discard", |window| {
         window.open_list(Some(ListId(2)));
-        if let Some(Sheet::List(form)) = window.sheets.last_mut() {
+        if let Some(Sheet::List(form)) = window.sheet_mut() {
             form.name = TextEdit::new("News sites");
         }
         window.dialog = Some(Dialog::Discard);
@@ -609,7 +609,7 @@ fn items(window: &mut Window, sites: &[&str]) {
 /// These words in the form of the list `Social`.
 fn search(window: &mut Window, words: &str) {
     window.open_list(Some(ListId(1)));
-    if let Some(Sheet::List(form)) = window.sheets.last_mut() {
+    if let Some(Sheet::List(form)) = window.sheet_mut() {
         type_in(&mut form.search, words);
     }
 }
@@ -623,7 +623,7 @@ fn type_in(search: &mut Search, words: &str) {
 /// These times in the form of a scheduled block.
 fn times(window: &mut Window, block: ScheduledId, start: &str, end: &str) {
     window.open_block(Some(block));
-    if let Some(Sheet::Block(form)) = window.sheets.last_mut() {
+    if let Some(Sheet::Block(form)) = window.sheet_mut() {
         form.start = TextEdit::new(start);
         form.end = TextEdit::new(end);
     }
@@ -778,6 +778,7 @@ fn running(id: u64, name: &str, list: u64, level: Level, start: Moment, end: Mom
         wait: 30,
         step: Step::Running,
         on_break: None,
+        refused: None,
     }
 }
 

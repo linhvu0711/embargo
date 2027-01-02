@@ -102,7 +102,7 @@ impl Screen {
             name: shown.app.clone(),
         }]);
         self.shown = shown;
-        self.data.refused = None;
+        self.data.forget_refusals();
         if let Some(view) = self.rules.as_ref().map(|rules| rules.view()) {
             self.learn(view);
         }

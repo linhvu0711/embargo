@@ -40,7 +40,7 @@ pub fn act(rules: &dyn Rules, site: &str, address: &str, body: &str) -> Option<S
         _ => return None,
     };
     let refused = press(rules, BlockId(block), pressed).err();
-    let refused = refused.map(|words| (block, words));
+    let refused = refused.map(|words| (BlockId(block), words));
     let mut state = of_view(rules.view(), site, address, refused);
     if matches!(pressed, Press::Break(_)) && state["access"] == ON_BREAK {
         // The page goes to the site.
@@ -52,11 +52,13 @@ pub fn act(rules: &dyn Rules, site: &str, address: &str, body: &str) -> Option<S
 /// As `access` in the state.
 const ON_BREAK: &str = "break";
 
-fn of_view(view: View, site: &str, address: &str, refused: Option<(u64, String)>) -> Value {
+fn of_view(view: View, site: &str, address: &str, refused: Option<(BlockId, String)>) -> Value {
     let holding = view.holding(&Target::Page(address.into()));
     let mut data = Data::default();
     data.show(view);
-    data.refused = refused.map(|(block, words)| (Some(BlockId(block)), words));
+    if let Some((block, words)) = refused {
+        data.take(block, Err(words));
+    }
     of_holding(&data, &holding, site)
 }
 
@@ -106,10 +108,6 @@ fn block(data: &Data, block: &Running, solo: &Solo) -> Value {
         About::Ask(words) => json!({ "ask": words }),
         About::BreakLength => json!({ "pick": block.pick }),
     });
-    let refused = match &data.refused {
-        Some((Some(id), words)) if *id == block.id => Some(words),
-        _ => None,
-    };
     let Tone { wall, .. } = block.tone();
     json!({
         "id": block.id.0,
@@ -124,7 +122,7 @@ fn block(data: &Data, block: &Running, solo: &Solo) -> Value {
         "about": about,
         "small": choices.small,
         "buttons": buttons.iter().filter_map(button).collect::<Vec<_>>(),
-        "refused": refused,
+        "refused": block.refused,
     })
 }
 

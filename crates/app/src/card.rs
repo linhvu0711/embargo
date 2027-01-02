@@ -426,12 +426,8 @@ fn controls<S: Acts>(data: &Data, block: &Running, look: &Look, stand: Stand, pa
         About::Ask(about) => lines(words(about).font(font(15.0, 600.0, 20.0)), small, align),
         About::BreakLength => break_length::<S>(block, small),
     });
-    let refused = match &data.refused {
-        Some((Some(id), words)) if *id == block.id => {
-            Some(small_line(words).align(align).role("alert"))
-        }
-        _ => None,
-    };
+    let refused = block.refused.as_ref();
+    let refused = refused.map(|words| small_line(words).align(align).role("alert"));
     let has_buttons = buttons.len() > 0;
     let buttons = has_buttons.then(|| row().gap(8.0).children(buttons));
     let controls = match stand {

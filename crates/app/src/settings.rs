@@ -3,7 +3,7 @@
 use embargo_core::{Appearance, Failed, Request, Update};
 use rune::{El, LoopSpec, Span, Tx, col, rich, text};
 
-use crate::acts::Acts;
+use crate::acts::Asks;
 use crate::command::{Change, Command};
 use crate::icons;
 use crate::look::{Look, Ramp};

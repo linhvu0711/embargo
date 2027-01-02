@@ -4,7 +4,7 @@
 use embargo_core::{FirstRun, FirstStep, Request};
 use rune::{Align, Color, El, ScrollSpec, TextEdit, TextWrap, Tx, col, el, icon, row, text};
 
-use crate::acts::Acts;
+use crate::acts::Asks;
 use crate::card;
 use crate::icons;
 use crate::lists;
@@ -15,7 +15,7 @@ use crate::parts::{self, Kind};
 use crate::permits::{self, Browser, Sight};
 use crate::ring::BLOCKS;
 use crate::search::{self, SITES};
-use crate::window::{self, Line, Page, Window};
+use crate::window::{Line, Page, Window};
 
 /// The window of the first run, and the one after it.
 pub(crate) const SMALL: (f32, f32) = (860.0, 620.0);
@@ -156,7 +156,7 @@ impl Window {
         if self.ask(Request::FirstStep(FirstStep::Done)).is_none() {
             return;
         }
-        self.page = Page::Blocks;
+        self.turn_to(Page::Blocks);
         open(self);
         // Terminal may have made a list before this one.
         if let Some(list) = list.filter(|list| self.data.list(*list).is_some())
@@ -299,7 +299,7 @@ fn first_list(window: &Window, first: &FirstRun, look: &Look) -> El {
     )
     .child(name)
     .child(foot(
-        window::refusal(window).or(missing),
+        window.refused_on_page().or(missing),
         look,
         row()
             .child(steps(look, FirstStep::List))
@@ -338,7 +338,7 @@ fn browsers(window: &Window, look: &Look) -> El {
     )
     .child(rows)
     .child(foot(
-        window::refusal(window),
+        window.refused_on_page(),
         look,
         row()
             .child(back)
@@ -402,10 +402,7 @@ fn side(look: &Look, heading: &str, about: &str) -> El {
 
 /// At the bottom, with why the person can't go on above it.
 fn foot(line: Option<Line>, look: &Look, foot: El) -> El {
-    let line = line.map(|line| {
-        let role = if line.red { "alert" } else { "status" };
-        line.draw(look).role(role)
-    });
+    let line = line.map(|line| line.draw(look));
     col()
         .grow(1.0)
         .gap(10.0)
@@ -477,6 +474,7 @@ mod tests {
     use super::*;
     use crate::view::Rules;
     use crate::view::tests::TestRules;
+    use crate::window;
 
     #[test]
     fn puts_what_the_person_added_in_the_first_list() {

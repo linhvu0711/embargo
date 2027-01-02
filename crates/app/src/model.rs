@@ -133,6 +133,8 @@ pub struct Running {
     pub step: Step,
     /// A wait can come during a break, so a break is not a step.
     pub on_break: Option<Span>,
+    /// Why the last press on it did nothing.
+    pub refused: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -213,23 +215,29 @@ pub struct Data {
     pub come_back: bool,
     /// None once the person is through it.
     pub first_run: Option<FirstRun>,
-    /// Why the last thing a person asked for was not done, and the running
-    /// block it was about.
-    pub refused: Option<(Option<BlockId>, String)>,
     pub seen: Seen,
 }
 
 impl Data {
-    /// Takes over the answer to what a person asked, about this running block
-    /// or about something else.
-    pub(crate) fn take(&mut self, about: Option<BlockId>, answer: Result<View, String>) {
-        self.refused = match answer {
+    /// Takes over the answer to a press on this running block.
+    pub(crate) fn take(&mut self, block: BlockId, answer: Result<View, String>) {
+        let refused = match answer {
             Ok(view) => {
                 self.news(view);
                 None
             }
-            Err(words) => Some((about, words)),
+            Err(words) => Some(words),
         };
+        if let Some(run) = self.running.iter_mut().find(|run| run.id == block) {
+            run.refused = refused;
+        }
+    }
+
+    /// The person went elsewhere, so the cards say them no more.
+    pub(crate) fn forget_refusals(&mut self) {
+        for run in &mut self.running {
+            run.refused = None;
+        }
     }
 
     pub fn list(&self, id: ListId) -> Option<&List> {

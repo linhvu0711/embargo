@@ -9,7 +9,7 @@ use crate::look::{self, Look, Ramp, Tone, font};
 use crate::model::{Data, Looks, Running, Scheduled};
 use crate::parts::{self, Kind};
 use crate::time::{Moment, TimeOfDay, WEEKDAYS, days_word, read_time};
-use crate::window::{self, Foot, Line, Sheet, Window};
+use crate::window::{self, Foot, Form, Line, Sheet, Window};
 use crate::{lists, marks};
 
 /// Between two lanes of the strip.
@@ -453,19 +453,12 @@ impl BlockForm {
     }
 }
 
-/// The open form for a scheduled block.
-fn form(window: &mut Window) -> Option<&mut BlockForm> {
-    match window.sheets.last_mut() {
-        Some(Sheet::Block(form)) => Some(form.as_mut()),
-        _ => None,
-    }
-}
-
-/// Changes what the form holds.
-fn edit(window: &mut Window, change: impl FnOnce(&mut BlockForm)) {
-    window.edited();
-    if let Some(form) = form(window) {
-        change(form);
+impl Form for BlockForm {
+    fn of(sheet: &mut Sheet) -> Option<&mut Self> {
+        match sheet {
+            Sheet::Block(form) => Some(form.as_mut()),
+            _ => None,
+        }
     }
 }
 
@@ -484,7 +477,7 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
     let name = parts::field(look, &form.name, "Name", "Morning work")
         .key("name")
         .w(270.0)
-        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.name))
+        .on_edit_opt(|window: &mut Window| Some(&mut window::form::<BlockForm>(window)?.name))
         .on_input_change(|window: &mut Window, _: &mut Tx| window.edited());
     let name = if form.is_new() {
         name.autofocus()
@@ -508,7 +501,7 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
         parts::day(look, day, form.days[n], fixed)
             .key(*day)
             .on_press(move |window: &mut Window| {
-                edit(window, |form| form.days[n] = !form.days[n]);
+                window::edit(window, |form: &mut BlockForm| form.days[n] = !form.days[n]);
             })
     });
     let about = match days_word(form.days) {
@@ -538,12 +531,12 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
     };
     let start = parts::short_field(look, &form.start, "Start")
         .key("start-time")
-        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.start))
+        .on_edit_opt(|window: &mut Window| Some(&mut window::form::<BlockForm>(window)?.start))
         .on_input_change(|window: &mut Window, _: &mut Tx| window.edited());
     let start = parts::red_when(start_is_wrong, look, start);
     let end = parts::short_field(look, &form.end, "End")
         .key("end-time")
-        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.end))
+        .on_edit_opt(|window: &mut Window| Some(&mut window::form::<BlockForm>(window)?.end))
         .on_input_change(|window: &mut Window, _: &mut Tx| window.edited());
     let end = parts::red_when(end_is_wrong, look, end);
     let to = text("to").font(font(13.0, 400.0, 20.0)).color(look.text2);
@@ -555,7 +548,7 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
 
     let least = hold.map_or(Level::Easy, |hold| hold.least);
     let levels = parts::levels(look, form.level, least, |window: &mut Window, level| {
-        edit(window, |form| form.level = level);
+        window::edit(window, |form: &mut BlockForm| form.level = level);
     });
     let body = col().children(note).child(what).child(when).child(levels);
 

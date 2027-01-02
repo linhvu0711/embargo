@@ -78,12 +78,12 @@ impl Data {
             next: block.next.map(moment),
         });
         self.scheduled = scheduled.collect();
-        let picks: Vec<_> = self.running.iter().map(|run| (run.id, run.pick)).collect();
+        let old = std::mem::take(&mut self.running);
         // The newest is the first.
         let running = view.running.into_iter().rev().map(|block| {
             let id = block.id;
-            let pick = picks.iter().find(|(known, _)| *known == id);
-            let pick = pick.map_or(BreakLength::SHORTEST, |(_, pick)| *pick);
+            let old = old.iter().find(|run| run.id == id);
+            let pick = old.map_or(BreakLength::SHORTEST, |run| run.pick);
             let (pick, step) = match block.stage {
                 Stage::Running => (pick, Step::Running),
                 Stage::Waiting { wish, from, until } => {
@@ -110,6 +110,7 @@ impl Data {
                     .break_from
                     .zip(block.break_until)
                     .map(|(from, until)| span(from, until)),
+                refused: old.and_then(|run| run.refused.clone()),
             }
         });
         self.running = running.collect();

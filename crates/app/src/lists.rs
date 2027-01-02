@@ -10,7 +10,7 @@ use crate::marks::{self, item_icon};
 use crate::model::{Data, Item, List, Looks, Running};
 use crate::parts::{self, Kind};
 use crate::search::{self, Search};
-use crate::window::{self, Foot, Line, Sheet, Window};
+use crate::window::{self, Foot, Form, Line, Sheet, Window};
 
 /// More items than this show as a number.
 const PICTURES: usize = 6;
@@ -296,19 +296,12 @@ pub(crate) fn apart<'a>(items: impl IntoIterator<Item = &'a Item>) -> (Vec<Strin
     (apps, sites)
 }
 
-/// The open form for a list.
-fn form(window: &mut Window) -> Option<&mut ListForm> {
-    match window.sheets.last_mut() {
-        Some(Sheet::List(form)) => Some(form),
-        _ => None,
-    }
-}
-
-/// Changes what the form holds.
-pub(crate) fn edit(window: &mut Window, change: impl FnOnce(&mut ListForm)) {
-    window.edited();
-    if let Some(form) = form(window) {
-        change(form);
+impl Form for ListForm {
+    fn of(sheet: &mut Sheet) -> Option<&mut Self> {
+        match sheet {
+            Sheet::List(form) => Some(form),
+            _ => None,
+        }
     }
 }
 
@@ -335,7 +328,7 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
     let name = parts::large_field(look, &form.name, "List name", "List name")
         .key("name")
         .font(font(15.0, weight, 20.0))
-        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.name))
+        .on_edit_opt(|window: &mut Window| Some(&mut window::form::<ListForm>(window)?.name))
         .on_input_change(|window: &mut Window, _: &mut Tx| window.edited());
     let name = if form.is_new() {
         name.autofocus()
@@ -404,7 +397,9 @@ fn item_row(item: &Item, stays: bool, data: &Data, look: &Look) -> El {
         parts::remove_button(look, &format!("Remove {name}"))
             .key("remove")
             .on_press(move |window: &mut Window| {
-                edit(window, |form| form.items.retain(|kept| *kept != item));
+                window::edit(window, |form: &mut ListForm| {
+                    form.items.retain(|kept| *kept != item);
+                });
             })
     });
     row()

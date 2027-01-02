@@ -8,12 +8,12 @@ use rune::{
 
 use crate::first;
 use crate::icons;
-use crate::lists;
+use crate::lists::ListForm;
 use crate::look::{Look, font};
 use crate::marks::{self, item_icon};
 use crate::model::{Data, Item};
 use crate::parts;
-use crate::window::{FORM_WIDTH, Sheet, Window};
+use crate::window::{self, FORM_WIDTH, Sheet, Window};
 
 /// Sites to suggest, the best known first. The first run offers the first few.
 pub(crate) const SITES: [&str; 14] = [
@@ -103,7 +103,7 @@ impl Search {
 
 /// The one on the screen, and what its list has.
 fn shown(window: &Window) -> Option<(&Search, Vec<Item>)> {
-    match window.sheets.last() {
+    match window.sheet() {
         Some(Sheet::List(form)) => Some((&form.search, form.items.clone())),
         Some(_) => None,
         None => Some((&window.first_search, first::on_list(&window.data)?)),
@@ -111,7 +111,7 @@ fn shown(window: &Window) -> Option<(&Search, Vec<Item>)> {
 }
 
 pub(crate) fn shown_mut(window: &mut Window) -> &mut Search {
-    match window.sheets.last_mut() {
+    match window.sheets.last_mut().map(|open| &mut open.sheet) {
         Some(Sheet::List(form)) => &mut form.search,
         _ => &mut window.first_search,
     }
@@ -125,10 +125,10 @@ fn add(window: &mut Window, item: Item) {
     let search = shown_mut(window);
     search.typed.replace_text("");
     search.found = None;
-    if window.sheets.is_empty() {
+    if window.sheet().is_none() {
         window.add_to_first(item);
     } else {
-        lists::edit(window, |form| form.items.insert(0, item));
+        window::edit(window, |form: &mut ListForm| form.items.insert(0, item));
     }
 }
 
@@ -213,7 +213,7 @@ pub(crate) fn field(search: &Search, look: &Look) -> El {
 pub(crate) fn found(window: &Window, look: &Look) -> Option<[El; 2]> {
     let (search, had) = shown(window)?;
     let lit = search.found?;
-    let width = if window.sheets.is_empty() {
+    let width = if window.sheet().is_none() {
         first::SIDE_WIDTH
     } else {
         FORM_WIDTH

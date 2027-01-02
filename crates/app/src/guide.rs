@@ -123,7 +123,11 @@ pub fn sheet(window: &Window, look: &Look) -> El {
         "Connect an AI app",
         WIDTH,
         form,
-        row().justify_end().child(done),
+        row()
+            .gap(8.0)
+            .items_center()
+            .child(window::foot_line(window.refused_on_sheet(), look))
+            .child(done),
     )
 }
 
