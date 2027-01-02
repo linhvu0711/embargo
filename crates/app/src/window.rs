@@ -1,24 +1,25 @@
 //! Embargo's window: the side bar and the open page.
 
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use embargo_core::{Reply, Request, Update};
 use rune::{
-    Align, AppSpec, Current, Cx, El, Icon, ScrollSpec, Tx, WakeKey, col, el, icon, row, text,
+    Align, AppSpec, Current, Cx, El, Icon, Key, KeyEvent, ScrollSpec, Tx, WakeKey, col, el, icon,
+    row, text,
 };
 
-use crate::appearance::{Appearance, Saved};
-use crate::blocks::StartForm;
+use crate::acts::Acts;
+use crate::blocks::{StartForm, Starts};
 use crate::command::{self, Change, Command};
 use crate::dialogs::{Dialog, dialog};
 use crate::guide::{self, AiApp};
 use crate::lists::ListForm;
 use crate::look::{self, Look};
-use crate::model::{Act, Asked, BlockId, Data, Level, ListId, ScheduledId};
+use crate::model::{BlockId, Data, Level, ListId, ScheduledId};
 use crate::parts::{self, Kind};
 use crate::schedule::BlockForm;
 use crate::view::Rules;
-use crate::{blocks, icons, lists, schedule, settings};
+use crate::{acts, appearance, blocks, icons, lists, schedule, settings};
 
 /// Wix Madefor Display. Its licence goes into the app beside it.
 static FONTS: &[&[u8]] = &[include_bytes!("../assets/WixMadeforDisplay.ttf")];
@@ -28,9 +29,7 @@ const DRAG_HEIGHT: f32 = 52.0;
 const SIDE_WIDTH: f32 = 208.0;
 /// Beside what a page shows.
 const MARGIN: f32 = 24.0;
-/// The next second.
-const SECOND: WakeKey = WakeKey::new(1);
-/// The check on a Copy button goes away.
+/// The check on a Copy button goes away. `acts` has the first key.
 const COPIED: WakeKey = WakeKey::new(2);
 const COPIED_FOR: Duration = Duration::from_millis(1500);
 
@@ -81,12 +80,20 @@ impl Sheet {
     }
 }
 
-/// What the start card on the Blocks page would start.
+/// What a form in place would start.
 pub struct Quick {
     /// None for the first list.
-    list: Option<ListId>,
+    pub(crate) list: Option<ListId>,
     pub minutes: u16,
     pub level: Level,
+}
+
+impl Quick {
+    /// The first list, until the person picks one.
+    pub(crate) fn list(&self, data: &Data) -> Option<ListId> {
+        let chosen = self.list.and_then(|id| data.list(id));
+        chosen.or(data.lists.first()).map(|list| list.id)
+    }
 }
 
 impl Default for Quick {
@@ -140,12 +147,8 @@ pub struct Window {
     pub updates: Updates,
     /// The answer comes in `updates`.
     pub on_updates: Option<Box<dyn Fn(Ask)>>,
-    pub(crate) appearance: Appearance,
     /// The list card under the pointer.
     pub(crate) pointed_list: Option<ListId>,
-    /// Why the last thing a person asked for was not done.
-    refused: Option<String>,
-    saved: Option<Saved>,
     /// None for a window that only draws.
     rules: Option<Box<dyn Rules>>,
     pub command: Command,
@@ -169,12 +172,9 @@ impl Window {
         }
     }
 
-    /// The window of the app. With `saved`, the appearance stays the same
-    /// between two runs.
-    pub fn open(rules: impl Rules + 'static, saved: Saved) -> Self {
+    /// The window of the app.
+    pub fn open(rules: impl Rules + 'static) -> Self {
         let mut window = Self {
-            appearance: saved.read(),
-            saved: Some(saved),
             rules: Some(Box::new(rules)),
             ..Self::default()
         };
@@ -183,69 +183,15 @@ impl Window {
         window
     }
 
-    /// Shows what Embargo knows now. Says if anything can look different.
-    fn refresh(&mut self) -> bool {
-        let Some(rules) = &self.rules else {
-            return false;
-        };
-        let before = self.data.now;
-        self.data.show(rules.view());
-        self.data.now != before
-    }
-
-    /// None when Embargo refused, and then the window says why.
-    fn ask(&mut self, request: Request) -> Option<Reply> {
-        let answer = self.rules.as_ref()?.ask(request);
-        self.refresh();
-        match answer {
-            Ok(reply) => {
-                self.refused = None;
-                Some(reply)
-            }
-            Err(refusal) => {
-                self.refused = Some(refusal.to_string());
-                None
-            }
-        }
-    }
-
     /// The person changed something, so an old refusal says nothing any more.
     pub(crate) fn edited(&mut self) {
-        self.refused = None;
+        self.data.refused = None;
     }
 
-    pub(crate) fn act(&mut self, block: BlockId, act: Act) {
-        match act {
-            Act::AskPass => self.dialog = Some(Dialog::Pass(block)),
-            Act::Pick(minutes) => {
-                let mut running = self.data.running.iter_mut();
-                if let Some(run) = running.find(|run| run.id == block) {
-                    run.pick = minutes;
-                }
-            }
-            Act::Ask(Asked::Break) | Act::TakeBreak => {
-                let running = self.data.running.iter().find(|run| run.id == block);
-                if let Some(minutes) = running.map(|run| run.pick.into()) {
-                    let block = Some(block.0.to_string());
-                    self.ask(Request::Break { minutes, block });
-                }
-            }
-            Act::EndBreak => {
-                let block = Some(block.0.to_string());
-                self.ask(Request::EndBreak { block });
-            }
-            Act::Ask(Asked::Stop) | Act::Stop => {
-                let block = Some(block.0.to_string());
-                self.ask(Request::Stop { block });
-            }
-            // No card shows a wait until #6.
-            Act::Keep => (),
-        }
-    }
-
-    /// Ends nothing until #6.
-    pub(crate) fn use_pass(&mut self) {
+    /// After the question about the emergency pass.
+    pub(crate) fn end_locked(&mut self, block: BlockId) {
         self.dialog = None;
+        self.use_pass(block);
     }
 
     pub(crate) fn switch(&mut self, scheduled: ScheduledId) {
@@ -260,13 +206,13 @@ impl Window {
         match self.sheets.last() {
             Some(Sheet::Start(form)) => form.list,
             Some(Sheet::Block(form)) => form.list,
-            _ => self.quick_list(),
+            _ => self.quick.list(&self.data),
         }
     }
 
-    pub(crate) fn quick_list(&self) -> Option<ListId> {
-        let chosen = self.quick.list.and_then(|id| self.data.list(id));
-        chosen.or(self.data.lists.first()).map(|list| list.id)
+    pub(crate) fn list_select(&self, look: &Look, key: &str, chosen: Option<ListId>) -> El {
+        let open: fn(&mut Self) = |window| window.list_menu = true;
+        lists::select(&self.data, look, key, chosen, self.list_menu, open)
     }
 
     pub(crate) fn pick_list(&mut self, list: ListId) {
@@ -281,13 +227,13 @@ impl Window {
     }
 
     pub fn open_start(&mut self) {
-        let form = StartForm::new(self.quick_list());
+        let form = StartForm::new(self.quick.list(&self.data));
         self.sheets.push(Sheet::Start(form));
     }
 
     /// From the start card, for a length it does not have.
     pub fn open_own_length(&mut self) {
-        let mut form = StartForm::new(self.quick_list());
+        let mut form = StartForm::new(self.quick.list(&self.data));
         form.minutes = None;
         form.level = self.quick.level;
         self.sheets.push(Sheet::Start(form));
@@ -334,16 +280,8 @@ impl Window {
         self.sheets.pop();
     }
 
-    pub(crate) fn start(&mut self, list: ListId, minutes: u16, level: Level) {
-        let Some(list) = self.data.list(list) else {
-            return;
-        };
-        let request = Request::Start {
-            list: list.name.clone(),
-            length: format!("{minutes}m"),
-            level: level.name().into(),
-        };
-        if self.ask(request).is_some() {
+    pub(crate) fn start_block(&mut self, list: ListId, minutes: u16, level: Level) {
+        if self.start(list, minutes, level) {
             self.sheets.clear();
             self.page = Page::Blocks;
         }
@@ -472,14 +410,53 @@ impl Window {
         }
     }
 
-    pub(crate) fn set_appearance(&mut self, choice: Appearance, tx: &mut Tx) {
-        self.appearance = choice;
-        tx.set_color_scheme(choice.scheme());
-        if let Some(saved) = &self.saved
-            && let Err(error) = saved.write(choice)
-        {
-            eprintln!("The appearance was not saved: {error}");
+    /// From the menu. An open form stays, so that no change is lost.
+    pub fn go_to(&mut self, page: Page) {
+        if self.sheets.is_empty() {
+            self.open_page(page);
         }
+    }
+
+    /// Says why not on the page.
+    pub fn may_quit(&mut self) -> bool {
+        self.refresh();
+        let Some(end) = self.data.quit_after else {
+            return true;
+        };
+        let words = format!("You can quit Embargo after {}.", end.clock());
+        self.data.refused = Some((None, words));
+        false
+    }
+}
+
+impl Starts for Window {
+    fn quick_mut(&mut self) -> &mut Quick {
+        &mut self.quick
+    }
+
+    fn start_quick(&mut self) {
+        let Quick { minutes, level, .. } = self.quick;
+        if let Some(list) = self.quick.list(&self.data) {
+            self.start_block(list, minutes, level);
+        }
+    }
+}
+
+impl Acts for Window {
+    fn data(&self) -> &Data {
+        &self.data
+    }
+
+    fn data_mut(&mut self) -> &mut Data {
+        &mut self.data
+    }
+
+    fn rules(&self) -> Option<&dyn Rules> {
+        self.rules.as_deref()
+    }
+
+    fn ask_pass(&mut self, block: BlockId) {
+        self.dialog = Some(Dialog::Pass(block));
     }
 }
 
@@ -487,19 +464,24 @@ pub fn spec() -> AppSpec<Window> {
     AppSpec {
         min_size: Some((840.0, 560.0)),
         poll: Some(poll),
+        on_key: Some(on_key),
         fonts: FONTS,
         families: ("Wix Madefor Display", "ui-monospace"),
         ..AppSpec::without_init("Embargo", (920.0, 760.0), view)
     }
 }
 
-/// Draws each second, and only while someone can see it.
-fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
-    if !tx.window_visible() {
-        return false;
+/// An app with no Dock icon has no menu of its own, where ⌘Q would be.
+fn on_key(_: &mut Window, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let quits = event.key == Key::Command('q');
+    if quits {
+        tx.request_quit();
     }
-    tx.wake_after_key(SECOND, rest_of_second());
-    let mut changed = window.refresh();
+    quits
+}
+
+fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
+    let mut changed = acts::each_second(window, tx);
     if window.copied.is_some_and(|at| at.elapsed() >= COPIED_FOR) {
         window.copied = None;
         changed = true;
@@ -520,24 +502,8 @@ fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// How long the second that runs now still takes.
-fn rest_of_second() -> Duration {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH);
-    let part = now.unwrap_or_default().subsec_nanos();
-    Duration::from_secs(1) - Duration::from_nanos(part.into())
-}
-
 pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
-    let mut look = Look::new(window.appearance.is_dark(cx.system_dark()));
-    if cx.system_reduced_transparency() {
-        // With "Reduce transparency" on, Rune leaves out the blur behind a menu.
-        look.glass = look.glass.alpha(1.0);
-    }
-    let look = &look;
-    cx.foreground(look.text);
-    cx.web_focus();
-    cx.focus_ring(3.0, 2.0, look.focus.alpha(0.6));
-    parts::tips(look, cx);
+    let look = &appearance::look(window.data.appearance, cx);
     let width = cx.window_width() - SIDE_WIDTH - 2.0 * MARGIN;
     row()
         .w_full()
@@ -567,7 +533,22 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
         }))
         .children(lists::found(window, look).into_iter().flatten())
         .children(dialog(window, look).map(|dialog| above(look, dialog).key("dialog")))
-        .children(window.list_menu.then(|| lists::menu(window, look, cx)))
+        .children(window.list_menu.then(|| {
+            let button = if window.sheets.is_empty() {
+                lists::IN_PLACE
+            } else {
+                lists::IN_SHEET
+            };
+            lists::menu(
+                &window.data,
+                look,
+                cx,
+                button,
+                window.chosen_list(),
+                Window::pick_list,
+                Window::dismiss,
+            )
+        }))
 }
 
 /// Puts a sheet or a dialog in the middle and dims what is behind it.
@@ -632,9 +613,12 @@ impl Line {
     }
 }
 
-/// Why Embargo refused, when it did.
+/// Why Embargo refused, when it did. A card says it itself.
 fn refusal(window: &Window) -> Option<Line> {
-    window.refused.clone().map(Line::wrong)
+    match &window.data.refused {
+        Some((None, words)) => Some(Line::wrong(words)),
+        _ => None,
+    }
 }
 
 pub(crate) fn sheet(window: &Window, look: &Look, name: &str, form: El, foot: Foot) -> El {
@@ -772,7 +756,7 @@ fn nav(look: &Look, page: Page, open: bool) -> El {
 
 #[cfg(test)]
 mod tests {
-    use rune::{Env, Key};
+    use rune::Env;
 
     use super::*;
     use crate::model::List;

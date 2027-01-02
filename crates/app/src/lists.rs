@@ -74,13 +74,20 @@ pub(crate) fn new_button(look: &Look, kind: Kind) -> El {
         .on_press(|window: &mut Window| window.open_list(ListId::NEW))
 }
 
-/// The button that picks a list. It opens the menu below.
-pub(crate) fn select(window: &Window, look: &Look, key: &str, chosen: Option<ListId>) -> El {
-    let chosen = match chosen.and_then(|id| window.data.list(id)) {
+/// The button that picks a list. `press` opens the menu below.
+pub(crate) fn select<S: 'static>(
+    data: &Data,
+    look: &Look,
+    key: &str,
+    chosen: Option<ListId>,
+    open: bool,
+    press: fn(&mut S),
+) -> El {
+    let chosen = match chosen.and_then(|id| data.list(id)) {
         Some(list) => row()
             .gap(9.0)
             .items_center()
-            .child(pictures(list, &window.data, 3, marks::SMALL))
+            .child(pictures(list, data, 3, marks::SMALL))
             .child(
                 text(list.name.as_str())
                     .font(font(13.0, 600.0, 20.0))
@@ -91,30 +98,30 @@ pub(crate) fn select(window: &Window, look: &Look, key: &str, chosen: Option<Lis
             .font(font(13.0, 600.0, 20.0))
             .color(look.text2),
     };
-    parts::select(look, chosen, window.list_menu)
-        .key(key)
-        .on_press(|window: &mut Window| window.list_menu = true)
+    parts::select(look, chosen, open).key(key).on_press(press)
 }
 
-/// Every list, under that button.
-pub(crate) fn menu(window: &Window, look: &Look, cx: &Cx<Window>) -> El {
-    let key = if window.sheets.is_empty() {
-        IN_PLACE
-    } else {
-        IN_SHEET
-    };
-    let chosen = window.chosen_list();
-    let [width, _] = cx.layout_size(key).unwrap_or_default();
-    let options = window.data.lists.iter().map(|list| {
+/// Every list, under the button with this key.
+pub(crate) fn menu<S: 'static>(
+    data: &Data,
+    look: &Look,
+    cx: &Cx<S>,
+    button: &str,
+    chosen: Option<ListId>,
+    pick: fn(&mut S, ListId),
+    dismiss: fn(&mut S),
+) -> El {
+    let [width, _] = cx.layout_size(button).unwrap_or_default();
+    let options = data.lists.iter().map(|list| {
         let id = list.id;
-        let pictures = pictures(list, &window.data, 3, marks::SMALL);
+        let pictures = pictures(list, data, 3, marks::SMALL);
         parts::option(look, pictures, &list.name, chosen == Some(id))
             .key(format!("option-{}", id.0))
-            .on_press(move |window: &mut Window| window.pick_list(id))
+            .on_press(move |screen: &mut S| pick(screen, id))
     });
-    parts::menu(look, key, width)
+    parts::menu(look, button, width)
         .label("Lists")
-        .modal(true, Window::dismiss)
+        .modal(true, dismiss)
         .children(options)
 }
 

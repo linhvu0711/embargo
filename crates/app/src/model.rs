@@ -1,6 +1,7 @@
 //! What the screens draw. No rule about blocking is here: that is
 //! `embargo-core`'s.
 
+use embargo_core::{Appearance, Press, View};
 use rune::{Icon, Pixels};
 
 use crate::icons;
@@ -71,7 +72,7 @@ pub struct App {
 }
 
 /// From loose to strict.
-#[derive(Clone, Copy, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
     Easy,
     Hard,
@@ -157,7 +158,7 @@ pub struct Running {
     pub start: Moment,
     pub end: Moment,
     /// The length of the next break, in minutes.
-    pub pick: u8,
+    pub pick: u32,
     /// How long the next wait is, in seconds.
     pub wait: i64,
     pub step: Step,
@@ -206,22 +207,17 @@ impl Running {
     }
 }
 
-/// What the buttons on a block card ask for.
+/// What the slider and the buttons on a block card do.
 #[derive(Clone, Copy)]
 pub enum Act {
     /// A length for the next break, in minutes.
-    Pick(u8),
-    Ask(Asked),
-    /// Back to the block, or to the break.
-    Keep,
-    TakeBreak,
-    EndBreak,
-    Stop,
+    Pick(u32),
+    Press(Press),
     /// To stop a Locked block with the emergency pass.
     AskPass,
 }
 
-/// Everything the window shows.
+/// Everything a screen shows.
 #[derive(Default)]
 pub struct Data {
     pub lists: Vec<List>,
@@ -235,11 +231,29 @@ pub struct Data {
     pub next: Option<(ScheduledId, Moment)>,
     /// The emergency pass is not used yet.
     pub pass: bool,
-    /// When a used pass comes back.
+    /// When a used pass comes back, or would if the person used it now.
     pub next_pass: Moment,
+    /// When Embargo can quit, while a block on Hard or Locked runs.
+    pub quit_after: Option<Moment>,
+    pub appearance: Appearance,
+    /// Why the last thing a person asked for was not done, and the running
+    /// block it was about.
+    pub refused: Option<(Option<BlockId>, String)>,
 }
 
 impl Data {
+    /// Takes over the answer to what a person asked, about this running block
+    /// or about something else.
+    pub(crate) fn take(&mut self, about: Option<BlockId>, answer: Result<View, String>) {
+        self.refused = match answer {
+            Ok(view) => {
+                self.show(view);
+                None
+            }
+            Err(words) => Some((about, words)),
+        };
+    }
+
     pub fn list(&self, id: ListId) -> Option<&List> {
         self.lists.iter().find(|list| list.id == id)
     }
@@ -274,6 +288,20 @@ impl Data {
         self.apps
             .extend(old.into_iter().map(|app| App { here: false, ..app }));
         self.looking = false;
+    }
+
+    /// The bundle IDs of the apps whose icon is still to come.
+    pub fn without_icons(&self) -> Vec<String> {
+        let bare = self.apps.iter().filter(|app| app.icon.is_none());
+        bare.map(|app| app.id.clone()).collect()
+    }
+
+    pub fn add_icons(&mut self, icons: Vec<(String, Pixels)>) {
+        for (id, icon) in icons {
+            if let Some(app) = self.apps.iter_mut().find(|app| app.id == id) {
+                app.icon = Some(icon);
+            }
+        }
     }
 
     /// The name of an app, or the address of a site.

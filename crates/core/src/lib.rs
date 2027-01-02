@@ -17,13 +17,16 @@ mod time;
 mod update;
 
 pub use app::{Step, next_step};
-pub use block::{BlockId, Length, Level, Running};
+pub use block::{BlockId, BreakLength, Length, Level, Running, Stage, Wish};
 pub use browser::{Answer, Watch, Why};
 pub use list::{App, Held, List, ListId, NEVER_BLOCKED};
-pub use request::{Damaged, Next, Refusal, Reply, Request, Status, View};
+pub use request::{
+    Access, Appearance, Damaged, Holding, Next, Notice, Press, Refusal, Reply, Request, Status,
+    Target, View,
+};
 pub use scheduled::{Scheduled, ScheduledId};
 pub use site::Site;
-pub use state::{Now, State};
+pub use state::{PASS_AGAIN, State};
 pub use time::{Day, Days, Hours, TimeOfDay, Timestamp, When};
 pub use update::{Failed, Update};
 

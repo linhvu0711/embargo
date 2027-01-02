@@ -12,7 +12,6 @@ use crate::time::{Moment, TimeOfDay, WEEKDAYS, days_word, read_time};
 use crate::window::{self, Foot, Line, Sheet, Window};
 use crate::{lists, marks};
 
-const DAY: f32 = (24 * 60 * 60) as f32;
 /// Between two lanes of the strip.
 const LANE_GAP: f32 = 3.0;
 
@@ -50,7 +49,7 @@ pub fn section(window: &Window, look: &Look, width: f32) -> El {
         .map(|block| (block, run(block)))
         .collect();
     rows.sort_by_key(|(block, run)| {
-        let next = block.next.map_or(i64::MAX, |next| next.0);
+        let next = block.next.map_or(i64::MAX, |next| next - data.now);
         (run.is_none(), !block.on, next)
     });
     let rows = rows.iter().enumerate().map(|(n, (block, run))| {
@@ -171,8 +170,7 @@ struct Bar<'a> {
 /// The day from midnight to midnight. Blocks at the same time are in lanes
 /// under each other.
 fn today(data: &Data, look: &Look, width: f32) -> El {
-    let midnight = Moment::new(data.now.day(), TimeOfDay::at_minute(0));
-    let part = |moment: Moment| (moment - midnight) as f32 / DAY;
+    let part = |moment: Moment| moment.part_of(data.now.day());
     let bar = |span: Span, level, name| {
         let (left, right) = (part(span.from).max(0.0), part(span.until).min(1.0));
         (right > left).then_some(Bar {
@@ -180,7 +178,7 @@ fn today(data: &Data, look: &Look, width: f32) -> El {
             width: right - left,
             level,
             name,
-            past: span.until <= data.now,
+            past: part(span.until) <= part(data.now),
         })
     };
     let scheduled = data.scheduled.iter().filter(|block| block.on);
@@ -474,7 +472,7 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
     let list = if data.lists.is_empty() {
         lists::new_button(look, Kind::Plain)
     } else {
-        let select = lists::select(window, look, lists::IN_SHEET, form.list);
+        let select = Window::list_select(window, look, lists::IN_SHEET, form.list);
         parts::off_when(held, select)
     };
     let what = parts::card(look)

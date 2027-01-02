@@ -4,9 +4,8 @@ use objc2_core_foundation::{
     CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect,
 };
 use objc2_core_graphics::{
-    CGDisplayBounds, CGMainDisplayID, CGRectMakeWithDictionaryRepresentation,
-    CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowBounds,
-    kCGWindowLayer, kCGWindowOwnerPID,
+    CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption,
+    kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerPID,
 };
 
 use crate::Rect;
@@ -35,10 +34,6 @@ impl Windows {
             .filter(move |(owner, _)| *owner == pid)
             .map(|(_, rect)| *rect)
     }
-}
-
-pub(crate) fn main_screen() -> Rect {
-    CGDisplayBounds(CGMainDisplayID()).into()
 }
 
 /// The owner and place of a window on layer 0, where an app's own windows

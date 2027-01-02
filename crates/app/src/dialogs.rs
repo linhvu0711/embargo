@@ -5,7 +5,7 @@ use rune::{Align, El, col, row, text};
 
 use crate::icons;
 use crate::look::{Look, Ramp, font, title};
-use crate::model::{BlockId, Level, ListId, ScheduledId};
+use crate::model::{BlockId, Data, Level, ListId, ScheduledId};
 use crate::parts::{self, Kind, button};
 use crate::window::Window;
 
@@ -30,6 +30,28 @@ struct Question {
     yes: El,
 }
 
+/// Asks about the emergency pass, to end this block. None when the block is
+/// over.
+pub(crate) fn pass_words(data: &Data, id: BlockId) -> Option<(String, String)> {
+    let block = data.running.iter().find(|block| block.id == id)?;
+    let locked = data.running.iter().filter(|run| run.level == Level::Locked);
+    let what = if locked.count() > 1 {
+        "every Locked block"
+    } else {
+        "it"
+    };
+    let next = data.next_pass;
+    Some((
+        format!("This block is locked until {}", block.end.clock()),
+        format!(
+            "Your emergency pass can end {what} now. You get one a week, \
+             so the next one comes on {} {}.",
+            next.weekday(),
+            next.date()
+        ),
+    ))
+}
+
 /// The open question. None also when the thing it asks about is gone.
 pub(crate) fn dialog(window: &Window, look: &Look) -> Option<El> {
     let data = &window.data;
@@ -38,27 +60,15 @@ pub(crate) fn dialog(window: &Window, look: &Look) -> Option<El> {
     let trash = || parts::large_tile(&icons::TRASH, Ramp::red());
     let question = match window.dialog? {
         Dialog::Pass(id) => {
-            let block = data.running.iter().find(|block| block.id == id)?;
-            let locked = data.running.iter().filter(|run| run.level == Level::Locked);
-            let what = if locked.count() > 1 {
-                "every Locked block"
-            } else {
-                "it"
-            };
-            let next = data.next_pass;
+            let (heading, words) = pass_words(data, id)?;
             Question {
                 tile: parts::large_tile(&icons::LOCKED, Level::Locked.tone().ramp),
-                heading: format!("{} is locked until {}", block.name, block.end.clock()),
-                words: format!(
-                    "Your emergency pass can end {what} now. You get one a week, \
-                     so the next one comes on {} {}.",
-                    next.weekday(),
-                    next.date()
-                ),
+                heading,
+                words,
                 no: button(look, Kind::Main, None, "Keep the block"),
                 yes: button(look, Kind::Danger, None, "Use emergency pass")
                     .key("yes")
-                    .on_press(Window::use_pass),
+                    .on_press(move |window: &mut Window| window.end_locked(id)),
             }
         }
         Dialog::Discard => Question {
@@ -131,7 +141,7 @@ fn draw(look: &Look, question: Question) -> El {
     look.float(col())
         .role("dialog")
         .label(question.heading)
-        .w(350.0)
+        .w(380.0)
         .pt(24.0)
         .px(22.0)
         .pb(20.0)

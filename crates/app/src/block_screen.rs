@@ -1,111 +1,92 @@
-//! The plain screen that shows in place of a blocked app, until #6.
+//! The panel with the block screen, which stands over all other windows.
 
-use embargo_core::Why;
-use embargo_mac::{Cover, Place};
-use rune::tok::{self, TextStyle, radius, space, type_};
-use rune::{Align, App, Cx, El, OverlayHandle, OverlayPlacement, OverlaySpec, col, row, text};
+use std::sync::atomic::{AtomicBool, Ordering};
 
-const HEADING: TextStyle = TextStyle::new(22.0, 600.0);
+use embargo_app::screen::{self, Leave, Screen, Shown};
+use embargo_app::view::Rules;
+use embargo_app::window::Window;
+use embargo_core::View;
+use embargo_mac::{Cover, Place, display_of};
+use rune::{App, OverlayHandle, OverlayPlacement};
 
-/// A handle that any thread can use.
-#[derive(Clone)]
-pub struct BlockScreen(OverlayHandle<State>);
+use crate::{in_background, read_icons};
 
-#[derive(Default)]
-pub struct State {
-    pub cover: Option<Cover>,
-    screen: Option<BlockScreen>,
+/// Twice the largest icon on the screen, for a display with two pixels a point.
+const ICON_SIDE: u32 = 184;
+
+/// Any thread can use it.
+pub struct BlockScreen {
+    panel: OverlayHandle<Screen>,
+    /// A screen that no one sees needs no news. Only the thread of the screens
+    /// changes this.
+    up: AtomicBool,
 }
 
 impl BlockScreen {
-    pub fn add_to<S: 'static>(app: &mut App<S>) -> Self {
-        let spec = OverlaySpec::new("block-screen", (480.0, 220.0), view).interactive(true);
-        let screen = Self(app.overlay(spec, State::default()));
-        let own = screen.clone();
-        screen.0.update(|state, _| state.screen = Some(own));
-        screen
+    /// `go` does what only the app around the screen can do.
+    pub fn add_to(app: &mut App<Window>, rules: impl Rules + 'static, go: fn(Leave)) -> Self {
+        Self {
+            panel: app.overlay(screen::spec(), Screen::of(rules, go)),
+            up: AtomicBool::new(false),
+        }
     }
 
-    pub fn cover(&self, cover: Cover) {
-        let (Place::Middle(place) | Place::Over(place)) = cover.place;
-        self.0.set_placement(Some(OverlayPlacement::Rect {
-            x: place.x as f32,
-            y: place.y as f32,
-            width: place.width as f32,
-            height: place.height as f32,
-        }));
-        self.0.update(|state, _| state.cover = Some(cover));
-        self.0.show();
+    /// The thread that hides the apps calls this. The first picture of an icon
+    /// can take seconds, so another thread draws it.
+    pub fn cover(&'static self, cover: Cover) {
+        let (covers, place) = match cover.place {
+            Place::Middle(display) => (false, display),
+            Place::Over(window) => (true, window),
+        };
+        let shown = Shown {
+            app: cover.app,
+            id: cover.id,
+            why: cover.why,
+            covers,
+        };
+        self.panel.update(move |screen, _| {
+            let size = (place.width as f32, place.height as f32);
+            let (width, height) = screen.show(shown, size);
+            // A small window gets a larger panel, and all of it stays in sight.
+            let display = display_of(place);
+            let right = display.x + display.width - f64::from(width);
+            let bottom = display.y + display.height - f64::from(height);
+            let x = place.x - (f64::from(width) - place.width) / 2.0;
+            let y = place.y - (f64::from(height) - place.height) / 2.0;
+            self.panel.set_placement(Some(OverlayPlacement::Rect {
+                x: x.min(right).max(display.x) as f32,
+                y: y.min(bottom).max(display.y) as f32,
+                width,
+                height,
+            }));
+            self.up.store(true, Ordering::Relaxed);
+            self.panel.show();
+            if !covers {
+                self.panel.request_keys();
+            }
+            if let Some(id) = screen.without_icon() {
+                in_background("screen-icon", move || {
+                    let icons = read_icons(vec![id], ICON_SIDE);
+                    self.panel.update(move |screen, _| screen.add_icons(icons));
+                });
+            }
+        });
     }
 
+    /// The app is not hidden and not covered any more.
     pub fn uncover(&self) {
-        self.0.hide();
+        self.panel.update(|screen, _| screen.uncovered());
     }
-}
 
-fn line(cover: &Cover) -> String {
-    match cover.why {
-        Why::App => "Embargo is blocking this app.".into(),
-        Why::CantSay => format!("{} can't tell Embargo which site is open.", cover.app),
-        Why::NotAllowed => "Embargo isn't allowed to see its pages. Allow it in System Settings, \
-                            Privacy & Security, Automation."
-            .into(),
-        Why::SwapFailed => "Embargo couldn't swap a blocked page.".into(),
+    pub fn show(&self, view: &View) {
+        if self.up.load(Ordering::Relaxed) {
+            let view = view.clone();
+            self.panel.update(move |screen, _| screen.news(view));
+        }
     }
-}
 
-pub fn view(state: &State, cx: &mut Cx<State>) -> El {
-    let theme = tok::theme(cx.system_dark());
-    let card = col()
-        .key("card")
-        .w_full()
-        .h_full()
-        .center()
-        .gap(space::S3)
-        .px(space::S6)
-        .radius(radius::LG)
-        .fill(theme.bg)
-        .border(1.0, theme.card_border);
-    let Some(cover) = &state.cover else {
-        return card;
-    };
-    let card = card
-        .child(
-            text(format!("{} is blocked", cover.app))
-                .key("title")
-                .font(HEADING)
-                .color(theme.text)
-                .wrap()
-                .align(Align::Center),
-        )
-        .child(
-            text(line(cover))
-                .key("line")
-                .font(type_::BODY)
-                .color(theme.text_secondary)
-                .wrap()
-                .align(Align::Center),
-        );
-    // Nobody can put the screen away while the app is still behind it.
-    if matches!(cover.place, Place::Over(_)) {
-        return card;
+    pub fn close(&self) {
+        self.up.store(false, Ordering::Relaxed);
+        self.panel.hide();
     }
-    card.child(
-        row()
-            .key("close")
-            .role("button")
-            .label("Close")
-            .h(28.0)
-            .px(space::S3)
-            .center()
-            .radius(radius::MD)
-            .fill(theme.card)
-            .border(1.0, theme.card_border)
-            .on_press(|state: &mut State| {
-                if let Some(screen) = &state.screen {
-                    screen.uncover();
-                }
-            })
-            .child(text("Close").font(type_::LABEL).color(theme.text)),
-    )
 }

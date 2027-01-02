@@ -108,6 +108,7 @@ pub fn text(request: &Request, reply: &Reply, reader: Reader) -> String {
                 if block.on { "" } else { "  off" }
             ),
         },
+        Reply::Done => "Done.".into(),
     }
 }
 

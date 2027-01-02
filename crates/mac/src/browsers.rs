@@ -15,7 +15,7 @@ use objc2::rc::autoreleasepool;
 
 use crate::Shared;
 use crate::apple_events::{Code, Descriptor, Failure, Permission, Target};
-use crate::block_page::BlockPage;
+use crate::block_page::{BlockPage, Swapped};
 
 const ROUND_IN_FRONT: Duration = Duration::from_millis(150);
 const ROUND_BEHIND: Duration = Duration::from_secs(1);
@@ -247,7 +247,11 @@ impl Watcher {
             // a tab that moved on since the question is left alone. The next
             // round sees a swap that failed.
             let tabs = Descriptor::windows().every_whose(tab, address, page);
-            let block_page = Descriptor::text(&self.page.address_for(site));
+            let block_page = self.page.address_for(Swapped {
+                site: site.into(),
+                address: page.clone(),
+            });
+            let block_page = Descriptor::text(&block_page);
             let swap = self
                 .target
                 .set(&tabs.property(address), &block_page, EVENT_LIMIT);

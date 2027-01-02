@@ -70,6 +70,22 @@ addEventListener('load', () => {
     open('connect an AI app')
     document.querySelector(`[data-a=ai][data-v="${app}"]`).click()
   }
+  const menu = (level) => {
+    block(level)
+    set('menu', 'open')
+  }
+  const page = (level, step) => {
+    block(level, step)
+    set('screen', 'block page')
+  }
+  const screen = (level, step) => {
+    block(level, step)
+    set('screen', 'block screen')
+  }
+  const browserScreen = (level) => {
+    screen(level)
+    set('hide', 'browser we can’t read')
+  }
   const waitIsOver = () => {
     passed += 30000
   }
@@ -124,6 +140,7 @@ addEventListener('load', () => {
       block('three')
       set('pass', 'used')
     },
+    refused: () => block('hard'), // the prototype never refuses
     idle() {},
     'idle-locked'() {
       document.querySelector('[data-a=q-len][data-v="120"]').click()
@@ -159,6 +176,10 @@ addEventListener('load', () => {
     'updates-unknown': () => settings('not installed'),
     start: () => open('start'),
     'start-other': () => document.querySelector('[data-a=q-other]').click(),
+    'start-bad-length'() {
+      document.querySelector('[data-a=q-other]').click()
+      type(document.querySelector('[data-i=h]'), '25')
+    },
     'start-no-lists'() {
       set('data', 'empty')
       open('start')
@@ -219,14 +240,70 @@ addEventListener('load', () => {
       document.querySelector('[data-a=edit-list][data-v=evenings]').click()
       document.querySelector('[data-a=del-list]').click()
     },
+    'menu-idle': () => menu('none'),
+    'menu-one': () => menu('hard'),
+    'menu-many': () => menu('three'),
+    'menu-form'() {
+      menu('hard')
+      document.querySelector('[data-a=menu-form]').click()
+    },
+    'menu-pass'() {
+      menu('locked')
+      document.querySelector('#menu [data-a=pass]').click()
+    },
+    'menu-empty'() {
+      set('data', 'empty')
+      menu('none')
+    },
+    'menu-locked': () => menu('locked'),
+    'page-easy': () => page('easy'),
+    'page-hard': () => page('hard'),
+    'page-locked': () => page('locked'),
+    'page-wait': () => page('hard', 'waiting'),
+    'page-ready'() {
+      page('hard')
+      document.querySelector('[data-a=break]').click()
+      waitIsOver()
+    },
+    'page-two': () => page('two'),
+    'page-break': () => page('hard', 'on a break'),
+    'screen-easy': () => screen('easy'),
+    'screen-hard': () => screen('hard'),
+    'screen-locked': () => screen('locked'),
+    'screen-wait': () => screen('hard', 'waiting'),
+    'screen-ready'() {
+      screen('hard')
+      document.querySelector('.bscreen [data-a=break]').click()
+      waitIsOver()
+    },
+    'screen-two': () => browserScreen('two'),
+    'screen-three': () => browserScreen('three'),
+    'screen-over'() {
+      screen('hard')
+      set('block', 'none')
+    },
+    'screen-cover'() {
+      screen('hard')
+      set('hide', 'would not hide')
+    },
+    'screen-browser': () => browserScreen('hard'),
   }
   set('theme', theme)
   set('block', 'none')
   states[name]()
   document.getElementById('sp-root').remove()
-  // The window alone, at the top left.
+  // The window, the menu, the block page or the block screen alone, at the top left.
   const style = document.createElement('style')
-  style.textContent =
-    'body #desk{inset:0 auto auto 0;width:1280px;height:814px}#bar{display:none}#desk .win{left:0;top:0;transform:none;box-shadow:none}'
+  style.textContent = '#bar{display:none}body #desk{inset:0 auto auto 0;width:1280px;height:814px'
+  style.textContent += name.startsWith('menu')
+    ? ';background:#808080}#front{display:none}#desk #menu{left:60px!important;top:5px}'
+    : '}#desk .win{left:0;top:0;transform:none;box-shadow:none}'
+  if (name.startsWith('page')) style.textContent += '.tabs,.url{display:none!important}#desk .win{border-radius:0}'
+  if (name.startsWith('screen')) {
+    style.textContent += 'body #desk{width:920px;height:760px;background:#808080}.bscreen{top:50%!important}'
+    style.textContent += name === 'screen-cover'
+      ? '#desk .win{border-radius:0;box-shadow:none;width:100%!important;height:100%!important}.cover{border-radius:20px}'
+      : '#desk .win{visibility:hidden}'
+  }
   document.head.append(style)
 })

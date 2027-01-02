@@ -1,0 +1,375 @@
+<!doctype html>
+<!-- The block page, as `solo` in docs/prototype/embargo.html. page.rs says what
+     it shows. SECRET stands for the secret of its own address. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blocked</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23dd4115'%3E%3Ccircle cx='12' cy='12' r='8.6' stroke-width='3.6' stroke-dasharray='5.35 1.405' stroke-dashoffset='2.7'/%3E%3Cpath d='M8.6 12h6.8' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<style nonce="SECRET">
+@font-face { font-family: "Wix Madefor"; src: url("/SECRET/font"); font-weight: 400 800 }
+.easy { --c1: oklch(.53 .108 168); --c2: oklch(.35 .075 195); --h: 165 }
+.hard { --c1: oklch(.575 .172 41); --c2: oklch(.4 .135 27); --h: 46 }
+.locked { --c1: oklch(.4 .155 24); --c2: oklch(.2 .08 18); --h: 24 }
+.break { --c1: oklch(.55 .135 242); --c2: oklch(.37 .13 268); --h: 248 }
+* { box-sizing: border-box }
+html, body { margin: 0; height: 100% }
+body {
+  font: 13px/20px "Wix Madefor", system-ui, sans-serif; font-size-adjust: .53; color: #fff;
+  -webkit-font-smoothing: antialiased; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 28px 40px;
+  background: radial-gradient(60% 80% at 24% 50%, oklch(from var(--c1) calc(l + .035) c h) 0, transparent 100%),
+    linear-gradient(165deg, var(--c1), var(--c2) 92%) fixed;
+}
+button, input { font: inherit; color: inherit }
+button { border: 0; cursor: default }
+h1, p { margin: 0 }
+svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; display: block }
+svg .f { fill: currentColor; stroke: none }
+:focus { outline: none }
+:focus-visible { outline: 3px solid #fff; outline-offset: 2px }
+
+.b {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: 1; height: 42px; padding: 0 8px;
+  border-radius: 21px; font-weight: 600; font-size: 14px; white-space: nowrap; background: #ffffff2b;
+  transition: background .12s, transform .08s;
+}
+.b svg { width: 16px; height: 16px }
+.b:hover { background: #ffffff42 }
+.b:active { transform: scale(.97) }
+.b.main { background: #fff; color: oklch(.27 .05 var(--h)); box-shadow: 0 2px 8px oklch(0 0 0/.16) }
+.b.main:hover { background: oklch(.95 .01 var(--h)) }
+.b.ask { min-width: 128px; font-variant-numeric: tabular-nums }
+
+.mark {
+  display: grid; place-items: center; flex: none; width: 76px; height: 76px; margin: 8px; border-radius: 24%;
+  font-weight: 700; font-size: 36px; line-height: 1;
+  box-shadow: inset 0 0 0 .5px #ffffff30, 0 1px 2px oklch(0 0 0/.2);
+}
+.mark svg { width: 60%; height: 60%; fill: #fff; stroke: none }
+
+.ring { position: relative; flex: none; display: grid; place-items: center; width: 272px; height: 272px }
+.ring .wall { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; stroke: none }
+.wall rect { fill: #ffffff3d; transition: fill .3s }
+.wall rect.on { fill: #fff }
+.ring::before {
+  content: ""; position: absolute; inset: 17%; border-radius: 50%;
+  background: radial-gradient(circle, #0000002e 55%, #0000001c);
+}
+.ring .mid { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center }
+.ring .mid .mark { filter: drop-shadow(0 8px 14px oklch(0 0 0/.3)) }
+.ring > .mark { position: absolute; margin: 0; left: 15%; top: 15%; translate: -50% -50%; rotate: -9deg; filter: drop-shadow(0 8px 14px oklch(0 0 0/.35)) }
+.time {
+  font-variant-numeric: tabular-nums; font-weight: 700; letter-spacing: -.03em; font-size-adjust: cap-height .78;
+  line-height: 1; white-space: nowrap; font-size: 42px;
+}
+.time.long { font-size: 36px }
+.under { font-size: 12px; line-height: 15px; font-weight: 500; opacity: .92; max-width: 120px }
+
+.solo { display: flex; align-items: center; gap: 52px; width: 760px; max-width: 100% }
+.solo .chip { align-self: start }
+.solo .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px }
+h1 { font-size: 34px; line-height: 39px; font-weight: 700; letter-spacing: -.024em; text-wrap: balance; overflow-wrap: anywhere }
+.line { font-size: 15px; line-height: 22px; opacity: .92 }
+.controls { display: flex; flex-direction: column; gap: 12px }
+.solo > .text > .controls { margin-top: 12px }
+.buttons { display: flex; gap: 8px }
+.say { font-weight: 600 }
+.say.big { font-size: 15px }
+small { display: block; font-weight: 500; font-size: 12px; line-height: 16px; opacity: .9 }
+
+.length { display: flex; align-items: center; gap: 12px }
+.length .label { display: flex; align-items: center; gap: 7px; font-weight: 600; line-height: 16px; white-space: nowrap }
+.length .label svg { width: 16px; height: 16px }
+.length small { font-size: 11.5px; line-height: 14px }
+.slider { flex: 1; display: flex; align-items: center; gap: 9px; height: 30px; min-width: 0 }
+.slider .end { font-size: 12px; font-weight: 700; opacity: .9; font-variant-numeric: tabular-nums }
+.track { position: relative; flex: 1; min-width: 0; height: 30px }
+.track::before, .track i { content: ""; position: absolute; left: 0; top: 8px; height: 14px; border-radius: 7px }
+.track::before { right: 0; background: #ffffff42; box-shadow: inset 0 0 0 1px #ffffff2e }
+.track i { width: calc(26px + (100% - 38px)*var(--part)); background: #fff }
+.track b { position: absolute; top: 13px; left: calc(26px + (100% - 38px)*var(--at)); width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #ffffffd9 }
+.track b.under-bar { background: oklch(from var(--c1) l c h/.55) }
+.track input { -webkit-appearance: none; appearance: none; position: absolute; left: 14px; top: 0; width: calc(100% - 14px); height: 30px; margin: 0; background: none; cursor: grab }
+.track input:active { cursor: grabbing }
+.track input:focus-visible { outline: none }
+.track input::-webkit-slider-runnable-track { height: 30px; background: none }
+.track input::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: 3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3.5px var(--c1), 0 0 0 4.5px #ffffff59, 0 3px 8px oklch(0 0 0/.35); transition: scale .12s }
+.track input:hover::-webkit-slider-thumb { scale: 1.1 }
+.track input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3.5px var(--c1), 0 0 0 6.5px #fff }
+
+/* several blocks have the site: one card each */
+.many { display: flex; flex-direction: column; gap: 20px; width: 720px; max-width: 100% }
+.many header { display: flex; align-items: center; gap: 16px }
+.many h1 { font-size: 28px; line-height: 34px }
+.many .mark { width: 56px; height: 56px; margin: 6px; font-size: 26px }
+.cards { display: grid; gap: 10px; grid-auto-rows: 1fr }
+.card {
+  display: grid; grid-template-columns: 88px minmax(0, 1fr) minmax(262px, 300px); align-items: center; column-gap: 18px;
+  padding: 14px 16px; border-radius: 18px; box-shadow: inset 0 0 0 1px #ffffff2e, 0 10px 30px oklch(0 0 0/.22);
+  background: radial-gradient(75% 95% at 50% 42%, oklch(from var(--c1) calc(l + .035) c h) 0, transparent 100%),
+    linear-gradient(165deg, var(--c1), var(--c2) 92%);
+}
+.card .ring { width: 88px; height: 88px }
+.card .ring::before { inset: 15% }
+.card .ring .mid svg { width: 26px; height: 26px }
+.card .name { display: flex; align-items: center; gap: 8px; margin-bottom: 9px }
+.card .name span:first-child { flex: 1; font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px 0 9px; border-radius: 13px; background: #0000002e; font-weight: 600; font-size: 12px }
+.chip svg { width: 14px; height: 14px }
+.card .time { font-size: 34px }
+.card .time.long { font-size: 29px }
+.card .under { font-size: 12.5px; line-height: 20px; font-weight: 400; margin-top: 6px; max-width: none }
+.card .controls { gap: 10px }
+.card .b { height: 42px }
+
+@media (max-width: 720px) {
+  .solo { flex-direction: column; gap: 24px; text-align: center }
+  .solo .text { width: 100% }
+  .solo .chip { align-self: center }
+  .length { text-align: left }
+  .card { grid-template-columns: 88px minmax(0, 1fr); row-gap: 12px }
+  .card .controls { grid-column: 1 / 3 }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style>
+<script nonce="SECRET">
+'use strict'
+const BLOCKS = 48
+const ICONS = {
+  easy: '<rect class="f" x="4.5" y="10.5" width="15" height="10.5" rx="3.2"/><path d="M8 11V7.3a4 4 0 0 1 7.5-1.9" stroke-width="2.3"/>',
+  hard: '<path d="M7 3.6h10M7 20.4h10" stroke-width="2.3"/><path class="f" d="M7.7 4.5v2.7c0 2.5 2.8 3.5 3.4 4.8-.6 1.3-3.4 2.3-3.4 4.8v2.7h8.6v-2.7c0-2.5-2.8-3.5-3.4-4.8.6-1.3 3.4-2.3 3.4-4.8V4.5z"/>',
+  locked: '<rect class="f" x="4.5" y="10.5" width="15" height="10.5" rx="3.2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11" stroke-width="2.3"/>',
+  cup: '<path class="f" d="M4 8.5h12.5v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16.5 10.3h1a2.7 2.7 0 0 1 0 5.4h-1.2M8 3.2v2.3M12.3 3.2v2.3" stroke-width="2"/>',
+  stop: '<rect class="f" x="5.5" y="5.5" width="13" height="13" rx="3.5"/>',
+  end: '<path d="M14.5 6l-6 6 6 6"/>',
+  go: '<path d="M5 12h13.5M13 6l6 6-6 6" stroke-width="2.3"/>',
+}
+ICONS.take = ICONS.cup
+
+const svg = (shapes, name = '') => {
+  const box = document.createElement('div')
+  box.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${shapes}</svg>`
+  box.firstChild.setAttribute('class', name)
+  return box.firstChild
+}
+/** Words go in as text, so no name can bring its own HTML. */
+const make = (tag, name, ...inside) => {
+  const element = document.createElement(tag)
+  element.className = name
+  element.append(...inside.filter((part) => part != null && part !== ''))
+  return element
+}
+
+let state
+/** The lengths a person moved a slider to. */
+const picks = new Map()
+
+const mark = () => {
+  const { ground, path, letter } = state.mark
+  const picture = make('span', 'mark', path ? svg(`<path d="${path}"/>`) : letter)
+  picture.style.background = ground
+  picture.setAttribute('aria-hidden', 'true')
+  return picture
+}
+
+const ring = (lit, [width, height], open, ...inside) => {
+  const bars = Array.from({ length: BLOCKS }, (_, n) =>
+    open && (n < 4 || n > BLOCKS - 5)
+      ? ''
+      : `<rect transform="rotate(${((n + 0.5) * 360) / BLOCKS} 150 150)" x="${150 - width / 2}" y="${22 - height / 2}" width="${width}" height="${height}" rx="${Math.min(3.5, width / 2)}" data-n="${n}"/>`,
+  ).join('')
+  const wall = svg(bars, 'wall')
+  wall.setAttribute('viewBox', '0 0 300 300')
+  light(wall, lit)
+  return make('div', 'ring', wall, ...inside)
+}
+const light = (wall, lit) => {
+  for (const bar of wall.children) bar.classList.toggle('on', bar.dataset.n >= BLOCKS - lit)
+}
+
+const time = (block) => make('div', `time${block.time.length > 7 ? ' long' : ''}`, block.time)
+
+const button = (key, words, main, press) => {
+  const it = make('button', `b ${key}${main ? ' main' : ''}`, ICONS[key] && svg(ICONS[key]), words)
+  it.dataset.key = key
+  it.onclick = press
+  return it
+}
+
+const slider = (block, ask) => {
+  const [least, most, step] = state.lengths
+  const part = (minutes) => (minutes - least) / (most - least)
+  const bar = make('i', '')
+  const input = make('input', '')
+  Object.assign(input, { type: 'range', min: least, max: most, step })
+  input.value = picks.get(block.id) ?? block.about.pick
+  input.setAttribute('aria-label', 'Break length')
+  const dots = []
+  for (let minutes = least; minutes <= most; minutes += step) {
+    const dot = make('b', '')
+    dot.style.setProperty('--at', part(minutes))
+    dots.push([minutes, dot])
+  }
+  const track = make('div', 'track', bar, ...dots.map(([, dot]) => dot), input)
+  const show = () => {
+    const minutes = Number(input.value)
+    picks.set(block.id, minutes)
+    track.style.setProperty('--part', part(minutes))
+    for (const [at, dot] of dots) dot.classList.toggle('under-bar', at < minutes)
+    input.setAttribute('aria-valuetext', `${minutes} minutes`)
+    ask.textContent = `Take ${minutes} min`
+  }
+  input.oninput = show
+  show()
+  return make('div', 'slider', make('span', 'end', least), track, make('span', 'end', most))
+}
+
+const controls = (block) => {
+  const small = block.small && make('small', '', block.small)
+  const buttons = block.buttons.map((it) =>
+    button(it.key, it.words, it.main, () => {
+      const picked = it.key === 'ask' ? { Break: picks.get(block.id) } : it.press
+      send(block.id, picked)
+    }),
+  )
+  if (!block.about) return null
+  const { say, ask } = block.about
+  const about =
+    say || ask
+      ? make('div', ask ? 'say big' : 'say', say || ask, small)
+      : make(
+          'div',
+          'length',
+          make('span', 'label', svg(ICONS.cup), make('span', '', 'Take a break', small)),
+          slider(block, buttons[0]),
+        )
+  const refused = block.refused && make('small', '', block.refused)
+  if (refused) refused.setAttribute('role', 'alert')
+  return make('div', 'controls', about, buttons.length ? make('div', 'buttons', ...buttons) : null, refused)
+}
+
+const chip = (block) => make('span', 'chip', svg(ICONS[block.level]), block.chip)
+
+const card = (block) => {
+  const name = make('div', 'name', make('span', '', block.name), chip(block))
+  const picture = svg(ICONS[block.tone === 'break' ? 'cup' : block.level])
+  const it = make(
+    'article',
+    `card ${block.tone}`,
+    ring(block.lit, block.wall, block.tone === 'break', make('div', 'mid', picture)),
+    make('div', '', name, time(block), make('div', 'under', block.under)),
+    controls(block),
+  )
+  it.dataset.block = block.id
+  return it
+}
+
+const go = () => location.replace(`${location.pathname}/open`)
+
+/** One block has the site, or all that have it are on a break. */
+const solo = () => {
+  const [block] = state.blocks
+  const blocked = state.access === 'blocked'
+  const text = make('div', 'text', make('h1', '', state.title), state.line && make('p', 'line', state.line))
+  if (blocked) {
+    text.prepend(chip(block))
+    text.append(controls(block) ?? '')
+    const middle = make('div', 'mid', time(block), block.under && make('div', 'under', block.under))
+    const it = make('main', 'solo', ring(block.lit, block.wall, false, mark(), middle), text)
+    it.dataset.block = block.id
+    return it
+  }
+  const end = button('', 'End break', false, () => send(block.id, 'EndBreak'))
+  text.append(make('div', 'controls', make('div', 'buttons', button('go', `Go to ${state.site}`, true, go), end)))
+  const it = make('main', 'solo', ring(block.lit, block.wall, true, make('div', 'mid', mark())), text)
+  it.dataset.block = block.id
+  return it
+}
+
+const many = () =>
+  make(
+    'main',
+    'many',
+    make('header', '', mark(), make('div', '', make('h1', '', state.title), make('p', 'line', state.line))),
+    make('div', 'cards', ...state.blocks.map(card)),
+  )
+
+/** All but what changes each second. */
+const shape = (it) => JSON.stringify(it, (key, value) => (key === 'time' || key === 'lit' ? undefined : (value ?? undefined)))
+
+const draw = (next) => {
+  const same = state && shape(state) === shape(next)
+  state = next
+  if (!same) {
+    const at = document.activeElement?.closest('[data-key]')
+    const key = at?.dataset.key
+    const block = at?.closest('[data-block]')?.dataset.block
+    document.title = state.title
+    document.body.className = state.tone
+    document.body.replaceChildren(state.many ? many() : solo())
+    if (key) document.querySelector(`[data-block="${block}"] [data-key="${key}"]`)?.focus()
+    return
+  }
+  for (const block of state.blocks) {
+    const at = document.querySelector(`[data-block="${block.id}"]`)
+    light(at.querySelector('.wall'), block.lit)
+    at.querySelector('.time')?.replaceChildren(block.time)
+  }
+}
+
+let opened = false
+/** Once no block has the site, the page goes to it. A tab behind another one
+    waits until a person sees it, so that no video plays out of sight. */
+const show = (next) => {
+  if (next.access !== 'over') return draw(next)
+  if (document.hidden || opened) return
+  opened = true
+  go()
+}
+
+/** Embargo may have quit. Then the page stays as it is. */
+const ask = async (path, options) => {
+  try {
+    const answer = await fetch(`${location.pathname}/${path}`, options)
+    return answer.ok ? await answer.json() : null
+  } catch {
+    return null
+  }
+}
+
+/** An older answer must not hide what a press changed. */
+let asked = 0
+const look = async () => {
+  const mine = ++asked
+  const next = await ask('state')
+  if (!next || mine !== asked) return
+  // Why the last press did nothing stays there until the next one.
+  for (const block of next.blocks) block.refused = state?.blocks.find((old) => old.id === block.id)?.refused
+  show(next)
+}
+const send = async (block, press) => {
+  const mine = ++asked
+  const next = await ask('act', { method: 'POST', body: JSON.stringify([block, press]) })
+  if (!next || mine !== asked) return
+  show(next)
+  if (press.Break && next.access === 'break') go()
+}
+
+addEventListener('DOMContentLoaded', async () => {
+  await look()
+  // The second frame starts once the first one is painted.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => fetch(`${location.pathname}/shown`, { method: 'POST' }).catch(() => {})),
+  )
+  const eachSecond = () => {
+    setTimeout(() => {
+      if (!document.hidden) look()
+      eachSecond()
+    }, 1000 - (Date.now() % 1000))
+  }
+  eachSecond()
+})
+document.addEventListener('visibilitychange', () => document.hidden || look())
+</script>
+<body></body>
+</html>

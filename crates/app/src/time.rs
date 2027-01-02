@@ -2,8 +2,8 @@
 
 use std::ops::{Add, Sub};
 
-use embargo_core::Refusal;
 pub use embargo_core::TimeOfDay;
+use embargo_core::{Refusal, When};
 
 const MINUTE: i64 = 60;
 const DAY: i64 = 24 * 60 * MINUTE;
@@ -44,18 +44,40 @@ pub fn read_time(typed: &str) -> Result<TimeOfDay, Refusal> {
     typed.parse()
 }
 
-/// A whole second on this Mac's clock, since the start of 1970.
-#[derive(Clone, Copy, Default, PartialEq, PartialOrd)]
-pub struct Moment(pub i64);
+/// A whole second. The two counts start in 1970, and they drift apart by an
+/// hour when the clocks change.
+#[derive(Clone, Copy, Default, PartialEq, PartialOrd, Eq, Ord)]
+pub struct Moment {
+    /// In UTC, for how long something takes.
+    at: i64,
+    /// On this Mac's clock, for the words.
+    clock: i64,
+}
 
 impl Moment {
-    /// `day` is in days since the start of 1970.
+    /// A time in the plan of a day, which is in days since the start of 1970.
+    /// What it is in UTC is not known, so only its words count.
     pub const fn new(day: i64, time: TimeOfDay) -> Self {
-        Self(day * DAY + time.minutes() as i64 * MINUTE)
+        let clock = day * DAY + time.minutes() as i64 * MINUTE;
+        Self { at: clock, clock }
+    }
+
+    pub fn real(when: When, today: i64) -> Self {
+        let minute = Self::new(today + when.days_ahead, when.time).clock;
+        Self {
+            at: when.at.0,
+            clock: minute + when.at.0.rem_euclid(MINUTE),
+        }
     }
 
     pub fn day(self) -> i64 {
-        self.0.div_euclid(DAY)
+        self.clock.div_euclid(DAY)
+    }
+
+    /// How much of this day is over then, from 0 to 1. Less or more on
+    /// another day.
+    pub fn part_of(self, day: i64) -> f32 {
+        (self.clock - day * DAY) as f32 / DAY as f32
     }
 
     /// "today", "tomorrow" or "Friday"
@@ -73,7 +95,7 @@ impl Moment {
 
     /// "14:36"
     pub fn clock(self) -> String {
-        TimeOfDay::at_minute((self.0.rem_euclid(DAY) / MINUTE) as u16).to_string()
+        TimeOfDay::at_minute((self.clock.rem_euclid(DAY) / MINUTE) as u16).to_string()
     }
 
     /// "6 January"
@@ -92,7 +114,10 @@ impl Add<i64> for Moment {
     type Output = Self;
 
     fn add(self, seconds: i64) -> Self {
-        Self(self.0 + seconds)
+        Self {
+            at: self.at + seconds,
+            clock: self.clock + seconds,
+        }
     }
 }
 
@@ -101,7 +126,7 @@ impl Sub for Moment {
 
     /// The seconds from `earlier` on.
     fn sub(self, earlier: Self) -> i64 {
-        self.0 - earlier.0
+        self.at - earlier.at
     }
 }
 
@@ -144,6 +169,20 @@ pub fn left(seconds: i64) -> String {
         format!("{hours}:{minutes:02}:{seconds:02}")
     } else {
         format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// A timer with little room: "2h 24m", "54m" or "40s".
+pub fn short(seconds: i64) -> String {
+    let seconds = seconds.max(0);
+    if seconds < MINUTE {
+        return format!("{seconds}s");
+    }
+    let minutes = (seconds + MINUTE - 1) / MINUTE;
+    if minutes < 60 {
+        format!("{minutes}m")
+    } else {
+        format!("{}h {:02}m", minutes / 60, minutes % 60)
     }
 }
 

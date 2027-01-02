@@ -78,6 +78,35 @@ pub enum Request {
     DeleteScheduled {
         block: String,
     },
+    /// What a screen sends for a button on a block's card. A name could be
+    /// the number of another block, so it says which one by its ID alone.
+    Press {
+        block: BlockId,
+        press: Press,
+    },
+    Appearance(Appearance),
+}
+
+/// What a person can do to a running block.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Press {
+    /// For this many minutes.
+    Break(u32),
+    EndBreak,
+    Stop,
+    /// Takes back what the person asked for, and leaves a break as it is.
+    KeepGoing,
+}
+
+/// How Embargo looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    /// As the Mac looks.
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -101,6 +130,8 @@ pub enum Reply {
     Stopped(String),
     ScheduledBlocks(Vec<Scheduled>),
     ScheduledBlock(Scheduled),
+    /// For what a screen alone asks.
+    Done,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -111,7 +142,7 @@ pub struct Status {
     pub damaged: Option<Damaged>,
 }
 
-/// Everything the window shows, at one moment.
+/// Everything the screens show, at one moment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
     pub now: When,
@@ -122,6 +153,61 @@ pub struct View {
     pub running: Vec<Running>,
     /// The scheduled block that starts next, and when.
     pub next: Option<(ScheduledId, When)>,
+    /// When the next emergency pass comes, once this one is used.
+    pub next_pass: Option<When>,
+    /// When Embargo can quit, while a block on Hard or Locked runs.
+    pub quit_after: Option<When>,
+    pub appearance: Appearance,
+}
+
+/// What a person can't get to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    /// Its bundle ID.
+    App(String),
+    /// The address of a page.
+    Page(String),
+    /// A browser that can't show its pages to Embargo.
+    Browser,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Access {
+    Blocked,
+    /// Each block that has it is on a break.
+    OnBreak,
+    /// No block has it.
+    Over,
+}
+
+/// The running blocks that have a target on their lists.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Holding {
+    pub blocks: Vec<Running>,
+    pub access: Access,
+}
+
+impl View {
+    pub fn holding(&self, target: &Target) -> Holding {
+        let has = |block: &&Running| {
+            let list = self.lists.iter().find(|list| list.id == block.list);
+            let held = list.map(List::held).unwrap_or_default();
+            match target {
+                Target::App(id) => held.blocks_app(id),
+                Target::Page(address) => held.site(address).is_some(),
+                Target::Browser => !held.sites.is_empty(),
+            }
+        };
+        let blocks: Vec<_> = self.running.iter().filter(has).cloned().collect();
+        let access = if blocks.is_empty() {
+            Access::Over
+        } else if blocks.iter().all(|block| block.break_until.is_some()) {
+            Access::OnBreak
+        } else {
+            Access::Blocked
+        };
+        Holding { blocks, access }
+    }
 }
 
 /// The saved file couldn't be read when Embargo started.
@@ -132,6 +218,20 @@ pub struct Damaged {
     /// Whether Embargo went on with the last good copy. If not, it started
     /// empty.
     pub had_copy: bool,
+}
+
+/// What the person hears of a little before it happens.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Notice {
+    BlockSoon {
+        name: String,
+        /// The name of its list.
+        list: String,
+        level: Level,
+        until: When,
+    },
+    /// With the name of the block that goes on.
+    BreakEnds { name: String },
 }
 
 /// The scheduled block that starts next.

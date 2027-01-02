@@ -85,6 +85,9 @@ fn times(app: &str, home: &str, nth: u64) -> Result<(), String> {
     let start = ["--env", home, app, "--args", "--no-window"];
     time("Start-up", &start, || is_gone(CALCULATOR))?;
 
+    // While it comes up it takes the keyboard, and macOS then drops what
+    // `open` asks for.
+    must(READY_LIMIT, "the block screen", block_screen_is_up)?;
     thread::sleep(rest);
     // Embargo can hide it again before its window is on screen.
     let mut opened = false;
@@ -143,6 +146,13 @@ fn running(id: &str) -> Option<Retained<NSRunningApplication>> {
 /// milliseconds while the app comes to the front.
 fn is_gone(id: &str) -> bool {
     running(id).is_some_and(|app| app.isHidden()) && !has_window(id)
+}
+
+fn block_screen_is_up() -> bool {
+    let look = Command::new("/bin/bash")
+        .args(["scripts/has-window.sh", "Embargo"])
+        .status();
+    look.is_ok_and(|look| look.success())
 }
 
 /// The block screen and the menu bar icon are on other layers.
