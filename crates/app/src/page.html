@@ -359,6 +359,7 @@ addEventListener('DOMContentLoaded', async () => {
   await look()
   // The second frame starts once the first one is painted.
   requestAnimationFrame(() =>
+    // Embargo may have quit. Then nobody needs to know that the page is shown.
     requestAnimationFrame(() => fetch(`${location.pathname}/shown`, { method: 'POST' }).catch(() => {})),
   )
   const eachSecond = () => {
