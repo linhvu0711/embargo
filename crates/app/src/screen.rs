@@ -26,8 +26,11 @@ const PADDING: f32 = 24.0;
 const COVER_PADDING: f32 = 20.0;
 /// No card of one block is higher than this inside.
 const TALLEST: f32 = 540.0;
-/// What the display keeps free of the rows of several blocks.
+/// What the panel keeps free of the rows of several blocks.
 const AROUND_ROWS: f32 = 290.0;
+const ROW_GAP: f32 = 10.0;
+/// Room on each side of the card for the light that it casts.
+const GLOW: f32 = 100.0;
 /// A click sooner than this was not meant for the screen. macOS can also show
 /// an app again just after it was hidden, which brings the screen back.
 const SETTLE: Duration = Duration::from_millis(300);
@@ -92,8 +95,8 @@ impl Screen {
     }
 
     /// From now on it is about this app. `size` is that of the display or of the
-    /// window. Gives how large the panel must be.
-    pub fn show(&mut self, shown: Shown, (width, height): (f32, f32)) -> (f32, f32) {
+    /// window.
+    pub fn show(&mut self, shown: Shown, size: (f32, f32)) {
         self.data.found(vec![embargo_core::App {
             id: shown.id.clone(),
             name: shown.app.clone(),
@@ -103,12 +106,30 @@ impl Screen {
         if let Some(view) = self.rules.as_ref().map(|rules| rules.view()) {
             self.learn(view);
         }
+        self.size = size;
         self.came = Some(Instant::now());
-        // The card does not fit in a small window.
-        let inside = if self.solo().many() { MANY } else { ONE };
-        let around = 2.0 * COVER_PADDING;
-        self.size = (width.max(inside + around), height.max(TALLEST + around));
-        self.size
+    }
+
+    /// How large the panel must be now.
+    pub fn size(&self) -> (f32, f32) {
+        let (width, height) = self.size;
+        let solo = self.solo();
+        let inside = if solo.many() { MANY } else { ONE };
+        if self.shown.covers {
+            // The card does not fit in a small window.
+            let around = 2.0 * COVER_PADDING;
+            return (width.max(inside + around), height.max(TALLEST + around));
+        }
+        let card = if solo.many() {
+            AROUND_ROWS + card::rows_height(solo.blocks.len(), ROW_GAP)
+        } else {
+            TALLEST + 2.0 * PADDING
+        };
+        let light = 2.0 * GLOW;
+        (
+            width.min(inside + 2.0 * PADDING + light),
+            height.min(card + light),
+        )
     }
 
     /// The bundle ID of the app, when its icon is still to come.
@@ -162,7 +183,8 @@ impl Screen {
         self.shown.covers && self.access() != Access::Over
     }
 
-    fn dismiss(&mut self) {
+    /// A person wants to put it away.
+    pub fn dismiss(&mut self) {
         let settled = self.came.is_none_or(|came| came.elapsed() > SETTLE);
         if settled && !self.stays() {
             (self.go)(Leave::Away);
@@ -236,7 +258,7 @@ fn view(screen: &Screen, cx: &mut Cx<Screen>) -> El {
                 .opacity(0.9)
                 .align(Align::Center)
         });
-        return card::ground(&tone, 20.0, screen.size.into())
+        return card::ground(&tone, 20.0, screen.size().into())
             .w_full()
             .h_full()
             .center()
@@ -327,10 +349,13 @@ fn many(screen: &Screen, solo: &Solo, look: &Look) -> El {
         .blocks
         .iter()
         .map(|block| card::on_screen::<Screen>(&screen.data, block, look, MANY));
-    let cards = el().gap(10.0).equal_rows(solo.blocks.len()).children(cards);
+    let cards = el()
+        .gap(ROW_GAP)
+        .equal_rows(solo.blocks.len())
+        .children(cards);
     let cards = col()
         .key("cards")
-        .max_h(screen.size.1 - AROUND_ROWS)
+        .max_h(screen.size().1 - AROUND_ROWS)
         .clip_rounded(18.0)
         .scroll(ScrollSpec::default())
         .child(cards);

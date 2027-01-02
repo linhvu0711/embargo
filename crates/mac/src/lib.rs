@@ -5,6 +5,7 @@ mod apps;
 mod block_page;
 mod boot;
 mod browsers;
+mod clicks;
 pub mod command_link;
 mod displays;
 mod front;
@@ -25,6 +26,7 @@ use embargo_core::{Held, Why};
 
 pub use boot::boot_id;
 pub use browsers::{BROWSERS, Browser, Tabs};
+pub use clicks::on_click_beside;
 pub use displays::{display_of, place_of_icon};
 pub use front::{come_to_front, is_in_front};
 pub use icon::{Icon, app_icon};

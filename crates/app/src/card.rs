@@ -212,6 +212,12 @@ pub fn on_screen<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32)
     row_of(data, block, true, controls, width)
 }
 
+/// How high this many rows usually are on the block screen.
+pub fn rows_height(count: usize, gap: f32) -> f32 {
+    let count = count as f32;
+    count * SMALL_HEIGHT + (count - 1.0) * gap
+}
+
 fn row_of(data: &Data, block: &Running, roomy: bool, controls: El, width: f32) -> El {
     let name = name_line(block, roomy);
     let time = time_lines(data, block, if roomy { 34.0 } else { 31.0 }, 6.0);
