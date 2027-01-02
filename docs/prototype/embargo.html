@@ -534,7 +534,6 @@ const i=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
 const logo=(px)=>`<span class="logo" style="width:${px}px;height:${px}px;padding:${px*.17}px">${i('mark')}</span>`
 const tile=(n,c,s='')=>`<span class="tile L-${c} ${s}">${i(n)}</span>`
-/* ---------- fixed data ---------- */
 const LV={easy:{n:'Easy',d:'Take a break or stop whenever you like.'},hard:{n:'Hard',d:'Wait 30 seconds first. The wait doubles after each break.'},locked:{n:'Locked',d:'No breaks, and you can’t stop it early.'}}
 const RANK=['easy','hard','locked']
 const APPS={discord:['Discord','Discord'],zalo:['Zalo','Zalo'],messages:['Messages','Messages'],beeper:['Beeper','Beeper Desktop'],news:['News','News'],mail:['Mail','Mail'],spark:['Spark','Spark Desktop'],tv:['TV','TV'],games:['Games','Games'],music:['Music','Music'],podcasts:['Podcasts','Podcasts'],photos:['Photos','Photos'],facetime:['FaceTime','FaceTime'],notes:['Notes','Notes'],calendar:['Calendar','Calendar'],obsidian:['Obsidian','Obsidian'],zed:['Zed','Zed'],things:['Things','Things3'],ghostty:['Ghostty','Ghostty'],brave:['Brave Browser','Brave Browser'],safari:['Safari','Safari'],helium:['Helium','Helium']}
