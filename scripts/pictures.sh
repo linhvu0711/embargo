@@ -26,7 +26,7 @@ done < <(printf '%s\n' "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chr
 cargo build --locked -p embargo-app --example pictures
 app="$PWD/target/debug/examples/pictures"
 
-known="$("$app" --list-scenes; "$app" --window menu --list-scenes; "$app" --window screen --list-scenes; "$app" --list-pages)"
+known="$("$app" --list)"
 for name in "$@"; do
   grep -qx -- "$name" <<< "$known" || usage
 done
@@ -40,28 +40,22 @@ cp crates/app/assets/WixMadeforDisplay.ttf "$work/font.ttf"
 sed 's|<head>|<head><script src="states.js"></script>|' docs/prototype/embargo.html > "$work/prototype.html"
 
 pair() {
-  local name="$1" theme="$2" shot="$1-$2" window=() size=(920 760) embargo
-  case "$name" in
-    first-*) window=(--size 860x620) size=(860 620) ;;
-    menu-*) window=(--window menu --size 1280x814) size=(458 835) ;;
-    screen-*) window=(--window screen --size 920x760) ;;
+  local name="$1" theme="$2" shot="$1-$2" drawn file width height embargo
+  drawn="$(RUNE_CPU_FIRST=only "$app" "$name" "$theme" "$work")"
+  read -r file width height <<< "$drawn"
+  case "$file" in
+    *.html) embargo="<iframe src=\"$file\" style=\"border:0;width:${width}px;height:${height}px;flex:none\"></iframe>" ;;
+    *) embargo="<img src=\"$file\" width=\"$width\">" ;;
   esac
-  if [[ "$name" = page-* ]]; then
-    "$app" --page "$name" > "$work/$shot-page.html"
-    embargo="<iframe src=\"$shot-page.html\" style=\"border:0;width:920px;height:760px;flex:none\"></iframe>"
-  else
-    RUNE_CPU_FIRST=only "$app" "${window[@]}" --snap "$work/$shot.png" --scene "$name" --theme "$theme" --scale 2 --settle
-    embargo="<img src=\"$shot.png\" width=\"${size[0]}\">"
-  fi
-  cat > "$work/$shot.html" <<HTML
+  cat > "$work/$shot-pair.html" <<HTML
 <body style="margin:0;display:flex;gap:20px;background:#808080;overflow:hidden;align-items:start">
 $embargo
 <iframe src="prototype.html#$name/$theme" style="border:0;width:1280px;height:814px;flex:none"></iframe>
 HTML
   "$chrome" --headless --hide-scrollbars --force-device-scale-factor=2 --force-prefers-reduced-motion \
     --font-render-hinting=none --allow-file-access-from-files --virtual-time-budget=3000 \
-    --user-data-dir="$work/$shot-profile" --window-size=$((2 * size[0] + 20)),${size[1]} \
-    --screenshot="$out/$shot.png" "file://$work/$shot.html" 2> "$work/$shot.log" \
+    --user-data-dir="$work/$shot-profile" --window-size=$((2 * width + 20)),"$height" \
+    --screenshot="$out/$shot.png" "file://$work/$shot-pair.html" 2> "$work/$shot.log" \
     || { cat "$work/$shot.log" >&2; return 1; }
   echo "$out/$shot.png"
 }

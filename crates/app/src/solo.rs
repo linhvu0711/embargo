@@ -16,25 +16,10 @@ pub(crate) struct Solo<'a> {
 impl<'a> Solo<'a> {
     /// `name` is the app's or the site's.
     pub fn new(data: &'a Data, holding: &Holding, name: &str) -> Self {
-        let ids: Vec<_> = holding.blocks.iter().map(|run| BlockId(run.id.0)).collect();
+        let ids: Vec<_> = holding.blocks.iter().map(|id| BlockId(id.0)).collect();
         let blocks = data.running.iter().filter(|run| ids.contains(&run.id));
-        Self::of(blocks.collect(), holding.access, name)
-    }
-
-    /// As if each running block has it.
-    pub fn of_all(data: &'a Data, name: &str) -> Self {
-        let blocks: Vec<_> = data.running.iter().collect();
-        let access = if blocks.is_empty() {
-            Access::Over
-        } else if blocks.iter().all(|block| block.on_break.is_some()) {
-            Access::OnBreak
-        } else {
-            Access::Blocked
-        };
-        Self::of(blocks, access, name)
-    }
-
-    fn of(blocks: Vec<&'a Running>, access: Access, name: &str) -> Self {
+        let blocks: Vec<_> = blocks.collect();
+        let access = holding.access;
         let ends = blocks.iter().map(|block| block.end).max();
         let end = ends.map(|end| end.clock()).unwrap_or_default();
         let back = blocks.iter().filter_map(|block| block.on_break);

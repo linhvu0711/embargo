@@ -1,7 +1,17 @@
 //! Every screen in one fixed state each, for `scripts/pictures.sh`. The data
 //! is the prototype's.
+//!
+//! pictures --list
+//!     The name of each picture.
+//! pictures <name> <light|dark> <folder>
+//!     Writes the picture in the folder, as a PNG or, for the block page, as
+//!     HTML. Prints the file's name, and the width and height it has beside the
+//!     prototype.
 
+use std::path::Path;
+use std::process::ExitCode;
 use std::time::Instant;
+use std::{fs, io};
 
 use embargo_app::acts::Acts;
 use embargo_app::command::Command;
@@ -19,12 +29,18 @@ use embargo_app::search::Search;
 use embargo_app::time::{Moment, TimeOfDay};
 use embargo_app::window::{self, Page, Sheet, Updates, Window};
 use embargo_core::{
-    Day, Failed, FirstRun, FirstStep, PASS_AGAIN, Refusal, Timestamp, Update, When, Why,
+    Day, Failed, FirstRun, FirstStep, Holding, PASS_AGAIN, Refusal, Timestamp, Update, When, Why,
 };
 use rune::{App, AppSpec, TextEdit};
 
 /// A name, which `docs/prototype/states.js` has too, and how to get there.
 type Scene<S> = (&'static str, fn(&mut S));
+
+/// The block page and the block screen stand in a window as large as the app's.
+const WINDOW: (f32, f32) = (920.0, 760.0);
+/// The menu opens on a display of this size, in a panel of its own.
+const MENU_DISPLAY: (f32, f32) = (1280.0, 814.0);
+const MENU_PANEL: (f32, f32) = (458.0, 835.0);
 
 static SCENES: &[Scene<Window>] = &[
     ("easy", |window| social(window, Level::Easy)),
@@ -290,7 +306,6 @@ static SCENES: &[Scene<Window>] = &[
     }),
 ];
 
-/// The names start with `menu`, so that `scripts/pictures.sh` can tell.
 static MENU_SCENES: &[Scene<Menu>] = &[
     ("menu-idle", |_| ()),
     ("menu-one", focus),
@@ -338,58 +353,121 @@ static SCREEN_SCENES: &[Scene<Screen>] = &[
 /// The block page as a file, which asks nobody: each answer is this state,
 /// no news comes after it, and its clock stands still.
 fn page(name: &str) -> Option<String> {
-    let (_, scene) = PAGE_SCENES.iter().find(|(known, _)| *known == name)?;
     let mut screen = Menu::new(data());
-    scene(&mut screen);
-    let site = if screen.data.running.len() > 1 {
+    apply(PAGE_SCENES, name, &mut screen).then(|| {
+        let state = page_state(&screen.data);
+        let answer = format!(
+            "<script>Date.now = () => 0; fetch = async (path) => \
+             path.includes('/state/') ? new Promise(() => {{}}) : \
+             new Response(`{state}`, {{ headers: {{ News: 0 }} }})</script>"
+        );
+        let html = page::HTML.replace("/SECRET/font", "font.ttf");
+        html.replacen("<script", &format!("{answer}<script"), 1)
+    })
+}
+
+fn page_state(data: &Data) -> String {
+    let site = if data.running.len() > 1 {
         "reddit.com"
     } else {
         "youtube.com"
     };
-    let state = page::of_data(&screen.data, site);
-    let answer = format!(
-        "<script>Date.now = () => 0; fetch = async (path) => \
-         path.includes('/state/') ? new Promise(() => {{}}) : \
-         new Response(`{state}`, {{ headers: {{ News: 0 }} }})</script>"
-    );
-    let html = page::HTML.replace("/SECRET/font", "font.ttf");
-    Some(html.replacen("<script", &format!("{answer}<script"), 1))
+    page::of_holding(data, &holding(data), site).to_string()
 }
 
-fn main() {
-    let arguments: Vec<_> = std::env::args().skip(1).collect();
-    match &arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["--list-pages"] => {
-            for (name, _) in PAGE_SCENES {
-                println!("{name}");
-            }
-            return;
-        }
-        ["--page", name] => {
-            let html = page(name).expect("the script asks only for pages in the list");
-            print!("{html}");
-            return;
-        }
-        _ => {}
+/// Each running block has the app or the site.
+fn holding(data: &Data) -> Holding {
+    let blocks = data.running.iter();
+    Holding::new(blocks.map(|run| (embargo_core::BlockId(run.id.0), run.on_break.is_some())))
+}
+
+/// Says if the name is one of these scenes.
+fn apply<S>(scenes: &[Scene<S>], name: &str, screen: &mut S) -> bool {
+    let scene = scenes.iter().find(|(known, _)| *known == name);
+    if let Some((_, scene)) = scene {
+        scene(screen);
     }
-    let spec = AppSpec {
-        scenes: SCENES,
-        poll: None,
-        ..window::spec()
-    };
-    let mut app = App::new(spec).init(|| Window::new(data()));
-    app.overlay(menu::spec().scenes(MENU_SCENES), Menu::new(data()));
+    scene.is_some()
+}
+
+fn names() -> impl Iterator<Item = &'static str> {
+    let windows = SCENES.iter().map(|(name, _)| *name);
+    let menus = MENU_SCENES.iter().map(|(name, _)| *name);
+    let screens = SCREEN_SCENES.iter().map(|(name, _)| *name);
+    let pages = PAGE_SCENES.iter().map(|(name, _)| *name);
+    windows.chain(menus).chain(screens).chain(pages)
+}
+
+fn main() -> io::Result<ExitCode> {
+    let arguments: Vec<_> = std::env::args().skip(1).collect();
+    let arguments: Vec<_> = arguments.iter().map(String::as_str).collect();
+    match arguments[..] {
+        ["--list"] => names().for_each(|name| println!("{name}")),
+        [name, theme @ ("light" | "dark"), folder] if names().any(|known| known == name) => {
+            picture(name, theme, Path::new(folder))?;
+        }
+        _ => {
+            eprintln!("usage: pictures --list | <name> <light|dark> <folder>");
+            return Ok(ExitCode::from(64));
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn picture(name: &str, theme: &str, folder: &Path) -> io::Result<()> {
+    let say = |file: &str, (width, height): (f32, f32)| println!("{file} {width} {height}");
+    if let Some(html) = page(name) {
+        let file = format!("{name}-{theme}.html");
+        fs::write(folder.join(&file), html)?;
+        say(&file, WINDOW);
+        return Ok(());
+    }
     let discord = Shown {
         app: "Discord".into(),
         id: "Discord".into(),
         why: Why::App,
         covers: false,
     };
-    app.overlay(
-        screen::spec().scenes(SCREEN_SCENES),
-        Screen::new(data(), discord),
+    let mut window = Window::new(data());
+    let mut menu = Menu::new(data());
+    let mut screen = Screen::new(data(), discord, Holding::new([]));
+    let (overlay, size, shown) = if apply(SCENES, name, &mut window) {
+        (None, window.size(), window.size())
+    } else if apply(MENU_SCENES, name, &mut menu) {
+        (Some("menu"), MENU_DISPLAY, MENU_PANEL)
+    } else {
+        apply(SCREEN_SCENES, name, &mut screen);
+        screen.holding = holding(screen.data());
+        (Some("screen"), WINDOW, WINDOW)
+    };
+    let file = format!("{name}-{theme}.png");
+    let mut arguments = vec![
+        "--snap".into(),
+        folder.join(&file).display().to_string(),
+        "--size".into(),
+        format!("{}x{}", size.0, size.1),
+        "--theme".into(),
+        theme.into(),
+        "--scale".into(),
+        "2".into(),
+        "--settle".into(),
+    ];
+    arguments.extend(
+        overlay
+            .into_iter()
+            .flat_map(|name| ["--window".into(), name.into()]),
     );
+    say(&file, shown);
+
+    let spec = AppSpec {
+        poll: None,
+        ..window::spec()
+    };
+    let mut app = App::new(spec).args(arguments).init(|| window);
+    app.overlay(menu::spec(), menu);
+    app.overlay(screen::spec(), screen);
     app.run();
+    Ok(())
 }
 
 /// The Settings page of Embargo 1.1.

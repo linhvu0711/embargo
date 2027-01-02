@@ -237,8 +237,23 @@ pub enum Access {
 /// The running blocks that have a target on their lists.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Holding {
-    pub blocks: Vec<Running>,
+    pub blocks: Vec<BlockId>,
     pub access: Access,
+}
+
+impl Holding {
+    /// From each block that has the target, and whether it is on a break.
+    pub fn new(blocks: impl IntoIterator<Item = (BlockId, bool)>) -> Self {
+        let (blocks, on_break): (Vec<_>, Vec<_>) = blocks.into_iter().unzip();
+        let access = if blocks.is_empty() {
+            Access::Over
+        } else if on_break.iter().all(|on_break| *on_break) {
+            Access::OnBreak
+        } else {
+            Access::Blocked
+        };
+        Self { blocks, access }
+    }
 }
 
 impl View {
@@ -264,15 +279,8 @@ impl View {
                 Target::Browser => !held.sites.is_empty(),
             }
         };
-        let blocks: Vec<_> = self.running.iter().filter(has).cloned().collect();
-        let access = if blocks.is_empty() {
-            Access::Over
-        } else if blocks.iter().all(|block| block.break_until.is_some()) {
-            Access::OnBreak
-        } else {
-            Access::Blocked
-        };
-        Holding { blocks, access }
+        let blocks = self.running.iter().filter(has);
+        Holding::new(blocks.map(|block| (block.id, block.break_until.is_some())))
     }
 }
 

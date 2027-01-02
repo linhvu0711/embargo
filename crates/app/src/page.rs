@@ -2,7 +2,7 @@
 //! itself is `page.html`. It draws what `state` says and sends back what the
 //! person pressed. Between two answers it counts down by itself.
 
-use embargo_core::{Access, BreakLength, Press, Target, View};
+use embargo_core::{Access, BreakLength, Holding, Press, Target, View};
 use serde_json::{Value, json};
 
 use crate::acts::press;
@@ -38,15 +38,12 @@ fn of_view(view: View, site: &str, address: &str, refused: Option<(u64, String)>
     let mut data = Data::default();
     data.show(view);
     data.refused = refused.map(|(block, words)| (Some(BlockId(block)), words));
-    of_solo(&data, &Solo::new(&data, &holding, site), site)
+    of_holding(&data, &holding, site)
 }
 
-/// What the page shows when each running block has the site.
-pub fn of_data(data: &Data, site: &str) -> String {
-    of_solo(data, &Solo::of_all(data, site), site).to_string()
-}
-
-fn of_solo(data: &Data, solo: &Solo, site: &str) -> Value {
+/// What the page shows when these blocks have the site.
+pub fn of_holding(data: &Data, holding: &Holding, site: &str) -> Value {
+    let solo = &Solo::new(data, holding, site);
     let blocks = solo.blocks.iter();
     let blocks: Vec<_> = blocks.map(|run| block(data, run, solo.many())).collect();
     let access = match solo.access {
