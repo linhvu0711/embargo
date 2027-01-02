@@ -48,3 +48,5 @@ defaults delete io.github.linhvu0711.embargo Beta
 ## License
 
 [MIT](LICENSE)
+
+The licenses for Sparkle, the Rust packages, Rune, the Rust standard library, and the Wix Madefor Display font are in `Embargo.app/Contents/Resources/THIRD-PARTY-LICENSES.txt`.

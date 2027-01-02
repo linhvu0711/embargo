@@ -4,9 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 sparkle="$(bash scripts/sparkle.sh)"
+bash scripts/licenses.sh target/THIRD-PARTY-LICENSES.txt "$sparkle/LICENSE"
 cargo build --release --locked -p embargo-app -p embargo-cli
 bash scripts/bundle.sh target/release/embargo-app target/Embargo.app Embargo io.github.linhvu0711.embargo \
   --command target/release/embargo \
   --updates "$sparkle/Sparkle.framework" \
-  --resources crates/app/assets/Embargo.icns docs/prototype/wix-madefor-OFL.txt
+  --resources crates/app/assets/Embargo.icns target/THIRD-PARTY-LICENSES.txt
 echo "$PWD/target/Embargo.app"
