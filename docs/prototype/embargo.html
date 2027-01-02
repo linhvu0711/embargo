@@ -613,7 +613,6 @@ const RN=48,WALL={easy:[4.5,18],hard:[10.5,23],locked:[14.6,29],break:[10.5,18]}
 const lit=(a,z)=>Math.max(0,Math.min(RN,Math.ceil((z-now())/(z-a)*RN)))
 function ring(o){const [w,h]=WALL[o.w||'hard'],k=o.k!=null?o.k:lit(o.a,o.z)
  return `<div class="ring ${o.c||''}" style="width:${o.size}px;height:${o.size}px"><svg class="w" viewBox="0 0 300 300" aria-hidden="true" ${o.k!=null?'':`data-ra="${o.a}" data-rz="${o.z}" data-n="${k}"`}>${Array.from({length:RN},(_,n)=>`<g transform="rotate(${(n+.5)*360/RN} 150 150)"><rect x="${150-w/2}" y="${146-128-h/2+4}" width="${w}" height="${h}" rx="${Math.min(3.5,w/2)}" class="${n>=RN-k?'on':''} ${o.open&&(n<4||n>RN-5)?'gone':''}"/></g>`).join('')}</svg>${o.held||''}<div class="mid">${o.in||''}</div></div>`}
-/* ---------- block card ---------- */
 const tone=b=>free(b)?'break':b.level
 const face=b=>b.phase==='wait'?{a:b.waitEnd-b.waitTotal,z:b.waitEnd,s:b.waitFor==='end'?'then you can stop':'then your break'}:b.phase==='ready'?{a:b.readyEnd-2*MIN,z:b.readyEnd,s:'to choose'}:b.phase==='break'?{a:b.breakEnd-b.breakMin*MIN,z:b.breakEnd,s:'of your break left'}:{a:b.start,z:b.end,s:'until '+clock(b.end)}
 const sub=x=>`<small>${x}</small>` // the small line always sits under the words it explains
