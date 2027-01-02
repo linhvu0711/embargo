@@ -243,10 +243,9 @@ const slider = (block, ask) => {
 const controls = (block) => {
   const small = block.small && make('small', '', block.small)
   const buttons = block.buttons.map((it) =>
-    button(it.key, it.words, it.main, () => {
-      const picked = it.key === 'ask' ? { Break: picks.get(block.id) } : it.press
-      embargo.send(block.id, picked)
-    }),
+    button(it.key, it.words, it.main, () =>
+      embargo.send(block.id, it.press, it.slider ? picks.get(block.id) : undefined),
+    ),
   )
   if (!block.about) return null
   const { say, ask } = block.about
@@ -257,7 +256,7 @@ const controls = (block) => {
           'div',
           'length',
           make('span', 'label', svg(ICONS.cup), make('span', '', 'Take a break', small)),
-          slider(block, buttons[0]),
+          slider(block, buttons[block.buttons.findIndex((it) => it.slider)]),
         )
   const refused = block.refused && make('small', '', block.refused)
   if (refused) refused.setAttribute('role', 'alert')
@@ -294,7 +293,8 @@ const solo = () => {
     return it
   }
   const open = button('go', `Go to ${state.site}`, true, () => embargo.open())
-  const end = button('', 'End break', false, () => embargo.send(block.id, 'EndBreak'))
+  const [only] = block.buttons
+  const end = button('', only.words, false, () => embargo.send(block.id, only.press))
   text.append(make('div', 'controls', make('div', 'buttons', open, end)))
   const it = make('main', 'solo', ring(lit(block), block.wall, true, make('div', 'mid', mark())), text)
   it.dataset.block = block.id

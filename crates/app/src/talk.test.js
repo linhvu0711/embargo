@@ -69,7 +69,7 @@ test('gives_its_address_back_after_a_restart', async () => {
   await tab.send(7, 'Stop')
 
   // Then
-  const press = 'POST act [7,"Stop"]'
+  const press = 'POST act [7,"Stop",null]'
   assert.deepEqual(tab.asked.slice(0, 3), [press, `PUT ${BEHIND}`, press])
   assert.deepEqual(tab.drawn, ['first', 'stopped'])
 })
@@ -108,11 +108,24 @@ test('shows_news_and_asks_for_the_next', async () => {
 
 test('sends_what_was_pressed_and_goes_to_the_site', async () => {
   // Given
-  const tab = await open((request) => (request === 'POST act' ? ok(state('on a break', 'break'), '2') : undefined))
+  const onBreak = { ...state('on a break', 'break'), opens: true }
+  const tab = await open((request) => (request === 'POST act' ? ok(onBreak, '2') : undefined))
 
   // When
-  await tab.send(7, { Break: 10 })
+  await tab.send(7, { Break: 5 }, 10)
 
   // Then
-  assert.deepEqual([tab.asked[0], tab.went], ['POST act [7,{"Break":10}]', ['/secret/open']])
+  assert.deepEqual([tab.asked[0], tab.went], ['POST act [7,{"Break":5},10]', ['/secret/open']])
+})
+
+test('stays_as_it_is_when_a_press_cant_be_read', async () => {
+  // Given
+  const tab = await open((request) => (request === 'POST act' ? failed(400) : undefined))
+
+  // When
+  await tab.send(7, 'Stop')
+
+  // Then
+  const sent = tab.asked.filter((request) => !request.startsWith('GET'))
+  assert.deepEqual([sent, tab.drawn], [['POST act [7,"Stop",null]'], ['first']])
 })

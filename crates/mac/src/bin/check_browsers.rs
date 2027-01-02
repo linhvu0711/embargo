@@ -256,8 +256,8 @@ impl Page for Fixed {
         self.0.clone()
     }
 
-    fn act(&self, page: &Swapped, _: &str) -> String {
-        self.state(page)
+    fn act(&self, page: &Swapped, _: &str) -> Option<String> {
+        Some(self.state(page))
     }
 }
 

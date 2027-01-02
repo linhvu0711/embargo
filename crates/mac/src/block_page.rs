@@ -35,8 +35,9 @@ pub struct Swapped {
 pub trait Page: Send + Sync + 'static {
     /// What the page shows now, as JSON.
     fn state(&self, page: &Swapped) -> String;
-    /// Does what a person pressed, and gives the new state.
-    fn act(&self, page: &Swapped, pressed: &str) -> String;
+    /// Does what a person pressed, and gives the new state. None when it can't
+    /// read `pressed`.
+    fn act(&self, page: &Swapped, pressed: &str) -> Option<String>;
 }
 
 /// A tab from before a restart still asks at the old port, so each start takes
@@ -167,14 +168,17 @@ impl BlockPage {
         let instead_of = self.pages.lock().unwrap().get(secret)?.instead_of.clone();
         match (method, what) {
             ("GET", "behind") => Some(behind(&instead_of)),
-            ("GET", "state") => Some(self.state(|page| page.state(&instead_of))),
-            ("POST", "act") => Some(self.state(|page| page.act(&instead_of, body))),
+            ("GET", "state") => self.state(|page| Some(page.state(&instead_of))),
+            ("POST", "act") => {
+                let state = self.state(|page| page.act(&instead_of, body));
+                Some(state.unwrap_or_else(bad_request))
+            }
             ("GET", "open") => open(&instead_of.address),
             ("POST", "shown") => self.shown(secret),
             ("GET", what) => {
                 let mut seen = what.strip_prefix("state/")?.parse().ok()?;
                 self.news.sleep(&mut seen, Some(NEWS_TIME));
-                Some(self.state(|page| page.state(&instead_of)))
+                self.state(|page| Some(page.state(&instead_of)))
             }
             _ => None,
         }
@@ -198,10 +202,10 @@ impl BlockPage {
 
     /// The page asks for `state/<News>` next. The count is from before the
     /// state, so no news between the two is lost.
-    fn state(&self, state: impl FnOnce(&dyn Page) -> String) -> Vec<u8> {
+    fn state(&self, state: impl FnOnce(&dyn Page) -> Option<String>) -> Option<Vec<u8>> {
         let news = self.news.count();
         let head = format!("Content-Type: application/json\r\nNews: {news}");
-        answer(&head, state(&*self.page).as_bytes())
+        Some(answer(&head, state(&*self.page)?.as_bytes()))
     }
 
     /// The page says that it is painted.
@@ -241,6 +245,13 @@ impl BlockPage {
 fn behind(page: &Swapped) -> Vec<u8> {
     let behind = format!("{}\n{}", page.site, page.address);
     answer("Content-Type: text/plain; charset=utf-8", behind.as_bytes())
+}
+
+fn bad_request() -> Vec<u8> {
+    b"HTTP/1.1 400 Bad Request\r\n\
+      Content-Length: 0\r\n\
+      Connection: close\r\n\r\n"
+        .into()
 }
 
 fn no_content() -> Vec<u8> {
@@ -355,9 +366,12 @@ mod tests {
             page.site.clone()
         }
 
-        fn act(&self, page: &Swapped, pressed: &str) -> String {
+        fn act(&self, page: &Swapped, pressed: &str) -> Option<String> {
+            if pressed != "press" {
+                return None;
+            }
             self.0.send(pressed.into()).unwrap();
-            page.site.clone()
+            Some(page.site.clone())
         }
     }
 
@@ -422,9 +436,12 @@ mod tests {
             ("GET", "/open", &one, "example.com", "404", None),
             ("GET", "/state", &one, "example.com", "404", None),
         ];
-        for (method, path, address, host, status, event) in table {
+        let unreadable: Row = ("POST", "/act", &one, &own, "400", None);
+        let table = table.map(|row| (row, "press"));
+        for (row, body) in table.into_iter().chain([(unreadable, "other")]) {
+            let (method, path, address, host, status, event) = row;
             // When
-            let answer = send(&page, method, &format!("{address}{path}"), host, "press");
+            let answer = send(&page, method, &format!("{address}{path}"), host, body);
             // Then
             assert_eq!(&answer[9..12], status, "{method} {path} {host}");
             assert!(!answer.contains("Access-Control-Allow-Origin"));

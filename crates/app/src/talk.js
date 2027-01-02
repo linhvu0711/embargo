@@ -84,14 +84,15 @@ const talk = (draw) => {
     }
   }
 
-  const send = async (block, press) => {
+  /** `press` is the one that came with the button, and `minutes` the slider's. */
+  const send = async (block, press, minutes) => {
     stop()
     const mine = ++asked
-    const [next, news] = await ask('act', { method: 'POST', body: JSON.stringify([block, press]) })
+    const [next, news] = await ask('act', { method: 'POST', body: JSON.stringify([block, press, minutes]) })
     if (mine !== asked) return
     if (next) {
       show(next)
-      if (press.Break && next.access === 'break') go()
+      if (next.opens) go()
     }
     follow(news)
   }

@@ -156,3 +156,34 @@ impl From<Level> for CoreLevel {
         }
     }
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use embargo_core::{State, Timestamp};
+
+    use super::*;
+    use crate::lists::tests::TestMac;
+
+    const NOW: Timestamp = Timestamp(1_805_673_600);
+
+    /// Embargo's own rules, at a time that stands still.
+    #[derive(Clone, Default)]
+    pub(crate) struct TestRules(Rc<RefCell<State>>);
+
+    impl Rules for TestRules {
+        fn ask(&self, request: Request) -> Result<Reply, Refusal> {
+            self.0.borrow_mut().answer(request, NOW, &TestMac)
+        }
+
+        fn view(&self) -> View {
+            self.0.borrow().view(NOW, &TestMac)
+        }
+
+        fn use_pass(&self) -> Result<(), Refusal> {
+            unreachable!("no test uses the pass")
+        }
+    }
+}

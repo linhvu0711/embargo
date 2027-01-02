@@ -235,7 +235,7 @@ impl Page for BlockPage {
         page::state(RULES.wait(), &page.site, &page.address)
     }
 
-    fn act(&self, page: &Swapped, pressed: &str) -> String {
+    fn act(&self, page: &Swapped, pressed: &str) -> Option<String> {
         page::act(RULES.wait(), &page.site, &page.address, pressed)
     }
 }
