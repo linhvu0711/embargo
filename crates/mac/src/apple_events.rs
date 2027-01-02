@@ -4,7 +4,7 @@
 //! A [`Failure`] holds a number and never the text macOS adds, which can
 //! repeat a page address.
 
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -50,21 +50,38 @@ impl Failure {
 /// How long an answer about permission takes at most, when there is one.
 const ANSWER_LIMIT: Duration = Duration::from_secs(5);
 
+/// How many questions about one process may wait for an answer. Each holds a
+/// thread, maybe for good.
+const WAITING_LIMIT: usize = 5;
+
 /// What macOS says about the app with this process ID, with no question to the
 /// person. It sometimes never answers about an app that just started, so a
 /// thread of its own asks, and `Gone` means to ask again.
 pub fn permission_now(pid: i32) -> Permission {
+    /// The process ID of each question without an answer.
+    static WAITING: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+    let mut waiting = WAITING.lock().unwrap();
+    if waiting.iter().filter(|one| **one == pid).count() >= WAITING_LIMIT {
+        return Permission::Gone;
+    }
     let (tell, answer) = mpsc::channel();
     let asking = thread::Builder::new()
         .name("permission".into())
         .spawn(move || {
+            let now = autoreleasepool(|_| Target::process(pid).permission(false));
+            let mut waiting = WAITING.lock().unwrap();
+            if let Some(place) = waiting.iter().position(|one| *one == pid) {
+                waiting.swap_remove(place);
+            }
             // Nobody listens after the limit.
-            let _ = tell.send(autoreleasepool(|_| Target::process(pid).permission(false)));
+            let _ = tell.send(now);
         });
     if let Err(error) = asking {
         eprintln!("Embargo can't ask macOS about a browser: {error}");
         return Permission::Gone;
     }
+    waiting.push(pid);
+    drop(waiting);
     answer
         .recv_timeout(ANSWER_LIMIT)
         .unwrap_or(Permission::Gone)
