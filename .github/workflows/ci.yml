@@ -48,18 +48,17 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    env:
-      CARGO_BUILD_WARNINGS: deny
+    # gate: bash scripts/check-core.sh
+    # gate: python3 -B -m unittest scripts/test_licenses.py
+    # gate: cargo fmt --all --check
+    # gate: cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: rustup target add aarch64-apple-darwin
-      - run: cargo fmt --all --check
-      - run: bash scripts/check-core.sh
-      - run: python3 -B -m unittest scripts/test_licenses.py
-      - run: cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin
+      - run: bash scripts/check.sh lint
 
   mac:
     # GitHub often has no macOS 27 Mac free. The browser check covers macOS 27
@@ -69,6 +68,8 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: macos-26
     timeout-minutes: 20
+    # gate: cargo test --release --workspace --locked --lib --bins
+    # gate: bash scripts/measure.sh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Without this permission Embargo would not ask Safari for its pages, and
@@ -88,7 +89,7 @@ jobs:
       # at once, since the app then uses the cores the tests leave free. The lint
       # job checks the examples.
       - run: cargo build --release --workspace --locked --bins --tests
-      - run: cargo test --release --workspace --locked --lib --bins
+      - run: bash scripts/check.sh tests
       - wait: [safari]
       # Any change can make Embargo slower, or make it use more at rest.
       - run: bash scripts/measure.sh
@@ -101,6 +102,7 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    # gate: bash scripts/check.sh
     steps:
       - name: Every job passed, or only docs changed
         env:

@@ -103,6 +103,7 @@ Unsafe code and objc2:
 
 Rune:
 
+- [docs/rune.md](docs/rune.md) says how Rune does text fields, Tab, the front window, layout, tests and CPU drawing, with the line in its source. Read it before you search Rune.
 - A view is `fn view(s: &S, cx: &mut Cx<S>) -> El`. State changes only in handlers such as `.on_press`. (rune-docs)
 - A button that is only an icon has `.role(..)` and `.label(..)`, so VoiceOver can say what it does. (rune-docs)
 - A sheet or dialog has `.role("dialog")`, `.label(<title>)` and `.modal(..)`. (rune-docs)
