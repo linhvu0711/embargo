@@ -13,7 +13,7 @@ use crate::dialogs::pass_words;
 use crate::look::{Look, font, title};
 use crate::model::{BlockId, Data, Level, ListId};
 use crate::parts::{self, Kind, button, menu_row};
-use crate::time::{left, short};
+use crate::time::short;
 use crate::view::Rules;
 use crate::window::{Page, Quick};
 use crate::{appearance, card, icons, lists};
@@ -157,7 +157,7 @@ impl Starts for Menu {
 pub fn in_bar(view: &View) -> (bool, String) {
     let breaks = view.running.iter().filter_map(|block| block.break_until);
     if let Some(until) = breaks.map(|until| until.at.0).min() {
-        return (true, left(until - view.now.at.0));
+        return (true, short(until - view.now.at.0));
     }
     let ends = view.running.iter().map(|block| block.seconds_left).max();
     (false, ends.map(short).unwrap_or_default())
