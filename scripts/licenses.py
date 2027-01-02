@@ -298,6 +298,8 @@ def collect_cargo_packages(
                         seen_paths.add(resolved)
 
         if not local_texts and not git_root_texts:
+            # The published objc2 crates hold no license file, so the repo keeps its
+            # text.
             if pkg.get("repository") == OBJC2_REPO:
                 local_texts.append(
                     LicenseText(
