@@ -18,7 +18,7 @@ use embargo_app::notices;
 use embargo_app::page;
 use embargo_app::permits::{self, Permits, Sight};
 use embargo_app::screen::Leave;
-use embargo_app::view::Rules;
+use embargo_app::view::{Rules, Seen};
 use embargo_app::window::{self, Ask, Window};
 use embargo_core::{Refusal, Reply, Request, Update, View};
 use embargo_engine::{Engine, Handle, Leaving};
@@ -125,12 +125,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let look = Mutex::new(None);
     let until = Mutex::new(None);
+    let seen = Mutex::new(Seen::default());
     let engine = Engine::start(&folder, System, &boot_id(), move |news| {
         // First, so that the screen knows why an app is free again.
         if let Some(screen) = SCREEN.get() {
             screen.show(&news.view);
         }
         blocker.block(news.held);
+        if seen.lock().unwrap().is_new(&news.view) {
+            blocker.page_news();
+        }
         menu_bar.show(&news.view);
         for notice in &news.notices {
             let (title, line) = notices::words(notice);

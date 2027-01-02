@@ -18,6 +18,10 @@ impl Wake {
         self.changed.notify_all();
     }
 
+    pub(crate) fn count(&self) -> u64 {
+        *self.count.lock().unwrap()
+    }
+
     /// Sleeps until there is news that `seen` doesn't count yet, or for
     /// `limit`. Then `seen` counts it.
     pub(crate) fn sleep(&self, seen: &mut u64, limit: Option<Duration>) {

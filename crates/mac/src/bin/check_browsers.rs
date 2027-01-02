@@ -252,14 +252,14 @@ static FILES: PageFiles = PageFiles {
 impl Page for Fixed {
     fn state(&self, _: &Swapped) -> String {
         r##"{
-            "site": "youtube.com", "mark": {"ground": "#ff0000", "letter": "Y"},
+            "now": 1798634172, "site": "youtube.com", "mark": {"ground": "#ff0000", "letter": "Y"},
             "access": "blocked", "many": false, "tone": "hard",
             "title": "youtube.com is blocked", "line": "Social, until 17:00",
             "lengths": [5, 30, 5],
             "blocks": [{
                 "id": 2, "name": "Social", "level": "hard", "chip": "Hard",
-                "tone": "hard", "wall": [10.5, 23.0], "lit": 29,
-                "time": "2:23:48", "under": "until 17:00",
+                "tone": "hard", "wall": [10.5, 23.0],
+                "from": 1798628400, "until": 1798642800, "under": "until 17:00",
                 "about": {"pick": 5}, "small": "after a 30 s wait",
                 "buttons": [
                     {"key": "ask", "main": true, "words": "Take 5 min", "press": {"Break": 5}},

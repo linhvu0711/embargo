@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::wake::Wake;
 use crate::watcher::getuid;
 
 /// What the server sends to a browser. `SECRET` in the HTML stands for the
@@ -44,6 +45,9 @@ const FIRST_PORT: u16 = 41800;
 const REQUEST_TIME: Duration = Duration::from_secs(2);
 /// A tab gives back its address after a restart, and some are long.
 const REQUEST_SIZE: usize = 64 * 1024;
+/// A page that waits for news gets its state after this also without any, so
+/// that no browser gives up on the request.
+const NEWS_TIME: Duration = Duration::from_secs(30);
 
 /// Serves the pages for as long as the process runs.
 #[derive(Clone)]
@@ -55,6 +59,7 @@ pub(crate) struct BlockPage {
     files: &'static PageFiles,
     page: Arc<dyn Page>,
     on_shown: Arc<OnShown>,
+    news: Arc<Wake>,
 }
 
 /// Takes the address of the page that was painted, and when.
@@ -84,6 +89,7 @@ impl BlockPage {
             files,
             page: Arc::new(page),
             on_shown: Arc::new(on_shown),
+            news: Arc::default(),
         };
         let answering = server.clone();
         thread::Builder::new()
@@ -98,6 +104,11 @@ impl BlockPage {
                 }
             })?;
         Ok(server)
+    }
+
+    /// The pages that wait for it get their new state.
+    pub(crate) fn news(&self) {
+        self.news.news();
     }
 
     /// A new address for each swap.
@@ -149,17 +160,22 @@ impl BlockPage {
         // A tab from before a restart needs these while its page isn't known.
         match (method, what) {
             ("GET", "") => return Some(self.html(secret)),
-            ("GET", "font") => return Some(answer("font/ttf", self.files.font)),
+            ("GET", "font") => return Some(answer("Content-Type: font/ttf", self.files.font)),
             ("PUT", "") => return self.take_back(secret, body),
             _ => {}
         }
         let instead_of = self.pages.lock().unwrap().get(secret)?.instead_of.clone();
         match (method, what) {
             ("GET", "behind") => Some(behind(&instead_of)),
-            ("GET", "state") => Some(json(&self.page.state(&instead_of))),
-            ("POST", "act") => Some(json(&self.page.act(&instead_of, body))),
+            ("GET", "state") => Some(self.state(|page| page.state(&instead_of))),
+            ("POST", "act") => Some(self.state(|page| page.act(&instead_of, body))),
             ("GET", "open") => open(&instead_of.address),
             ("POST", "shown") => self.shown(secret),
+            ("GET", what) => {
+                let mut seen = what.strip_prefix("state/")?.parse().ok()?;
+                self.news.sleep(&mut seen, Some(NEWS_TIME));
+                Some(self.state(|page| page.state(&instead_of)))
+            }
             _ => None,
         }
     }
@@ -178,6 +194,14 @@ impl BlockPage {
         let mut pages = self.pages.lock().unwrap();
         pages.entry(secret.into()).or_insert(served);
         Some(no_content())
+    }
+
+    /// The page asks for `state/<News>` next. The count is from before the
+    /// state, so no news between the two is lost.
+    fn state(&self, state: impl FnOnce(&dyn Page) -> String) -> Vec<u8> {
+        let news = self.news.count();
+        let head = format!("Content-Type: application/json\r\nNews: {news}");
+        answer(&head, state(&*self.page).as_bytes())
     }
 
     /// The page says that it is painted.
@@ -216,21 +240,18 @@ impl BlockPage {
 /// What the tab keeps, and gives back after a restart.
 fn behind(page: &Swapped) -> Vec<u8> {
     let behind = format!("{}\n{}", page.site, page.address);
-    answer("text/plain; charset=utf-8", behind.as_bytes())
+    answer("Content-Type: text/plain; charset=utf-8", behind.as_bytes())
 }
 
 fn no_content() -> Vec<u8> {
     b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".into()
 }
 
-fn json(body: &str) -> Vec<u8> {
-    answer("application/json", body.as_bytes())
-}
-
-fn answer(kind: &str, body: &[u8]) -> Vec<u8> {
+/// `about` is the headers that say what the body is.
+fn answer(about: &str, body: &[u8]) -> Vec<u8> {
     let head = format!(
         "HTTP/1.1 200 OK\r\n\
-         Content-Type: {kind}\r\n\
+         {about}\r\n\
          Content-Length: {}\r\n\
          Cache-Control: no-store\r\n\
          Connection: close\r\n\r\n",
@@ -440,5 +461,32 @@ mod tests {
         let answer = send(&after, "GET", &format!("{address}/open"), &after.host(), "");
         // Then
         assert_eq!(header(&answer, "location"), Some(&*long));
+    }
+
+    #[test]
+    fn answers_at_once_when_there_was_news() {
+        // Given
+        let (sender, _heard) = mpsc::channel();
+        let page = BlockPage::start(&FILES, Told(sender), |_, _| ()).unwrap();
+        let address = page.address_for(Swapped {
+            site: "youtube.com".into(),
+            address: ADDRESS.into(),
+        });
+        let ask = move |page: &BlockPage, path: &str| {
+            let answer = send(page, "GET", &format!("{address}/{path}"), &page.host(), "");
+            assert_eq!(&answer[9..12], "200", "{path}");
+            let news = header(&answer, "news").expect("each state says its news");
+            news.parse::<u64>().unwrap()
+        };
+        let before = ask(&page, "state");
+
+        // When
+        page.news();
+        let (tell, told) = mpsc::channel();
+        thread::spawn(move || tell.send(ask(&page, &format!("state/{before}"))));
+
+        // Then
+        let after = told.recv_timeout(Duration::from_secs(5));
+        assert_eq!(after, Ok(before + 1));
     }
 }

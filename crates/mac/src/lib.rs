@@ -118,6 +118,7 @@ pub struct Blocker {
     held: Shared,
     opened: Opened,
     wake: Arc<Wake>,
+    page: BlockPage,
 }
 
 impl Blocker {
@@ -142,10 +143,15 @@ impl Blocker {
             opened.clone(),
             wake.clone(),
             browsers,
-            page,
+            page.clone(),
             on_event,
         )?;
-        Ok(Blocker { held, opened, wake })
+        Ok(Blocker {
+            held,
+            opened,
+            wake,
+            page,
+        })
     }
 
     /// Blocks this from now on, and nothing else.
@@ -157,6 +163,11 @@ impl Blocker {
         *now = Arc::new(held);
         drop(now);
         self.wake.news();
+    }
+
+    /// What the block pages show is not what it was.
+    pub fn page_news(&self) {
+        self.page.news();
     }
 
     /// Brings back the app with this bundle ID, once it is not blocked. The
