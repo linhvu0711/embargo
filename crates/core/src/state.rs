@@ -10,9 +10,9 @@ use crate::list::{never_blocked, same};
 use crate::scheduled::ScheduledBlock;
 use crate::time::day_of;
 use crate::{
-    App, Appearance, BlockId, Days, Held, Hours, Length, Level, List, ListId, Mac, Next, Notice,
-    Press, Refusal, Reply, Request, Running, Scheduled, ScheduledId, Site, Status, Timestamp, View,
-    When,
+    App, Appearance, BlockId, Choice, Days, Edits, FirstRun, FirstStep, Held, Hours, Length, Level,
+    List, ListId, Mac, Made, Next, Notice, Press, Refusal, Reply, Request, Running, Scheduled,
+    ScheduledId, Site, Status, Timestamp, View, When,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -31,13 +31,34 @@ struct Setup {
 }
 
 /// What is true on this Mac alone.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Here {
     blocks: Vec<Block>,
     stopped: Vec<Stopped>,
     /// When the emergency pass was last used.
     pass_used: Option<Timestamp>,
     appearance: Appearance,
+    #[serde(default = "yes")]
+    come_back: bool,
+    #[serde(default)]
+    first_run: FirstRun,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for Here {
+    fn default() -> Self {
+        Self {
+            blocks: Vec::new(),
+            stopped: Vec::new(),
+            pass_used: None,
+            appearance: Appearance::default(),
+            come_back: yes(),
+            first_run: FirstRun::default(),
+        }
+    }
 }
 
 /// How long after the emergency pass the next one comes, in seconds.
@@ -130,6 +151,11 @@ impl State {
         }
     }
 
+    /// Whether Embargo opens again after a force-quit.
+    pub fn comes_back(&self) -> bool {
+        self.here.come_back
+    }
+
     /// What the running blocks together hold. One on a break holds nothing.
     pub fn held(&self) -> Held {
         let mut held = Held::default();
@@ -160,7 +186,16 @@ impl State {
             next_pass: self.next_pass(now).map(when),
             quit_after: self.strict(|_| true).map(|block| when(block.ends)),
             appearance: self.here.appearance,
+            come_back: self.here.come_back,
+            first_run: self.first_run(),
         }
+    }
+
+    fn first_run(&self) -> Option<FirstRun> {
+        let first = &self.here.first_run;
+        // The lists of a person who had Embargo before it had a first run.
+        let had_lists = *first == FirstRun::default() && !self.setup.lists.is_empty();
+        (first.step != FirstStep::Done && !had_lists).then(|| first.clone())
     }
 
     fn show_running(&self, now: Timestamp, mac: &dyn Mac) -> Vec<Running> {
@@ -194,6 +229,76 @@ impl State {
             })
     }
 
+    /// Keeps what Terminal changed since the person was here last.
+    fn put_first_list(
+        &mut self,
+        choice: &Choice,
+        now: Timestamp,
+        mac: &dyn Mac,
+    ) -> Result<List, Refusal> {
+        let made = self.here.first_run.made.as_ref();
+        let made = made.and_then(|made| {
+            let list = self.setup.lists.iter().find(|list| list.id == made.list)?;
+            Some((list, Edits::between(&made.choice, choice)))
+        });
+        let Some((list, mut edits)) = made else {
+            return self.make_list(&choice.name, &choice.apps, &choice.sites, mac);
+        };
+        let on_list = |id: &String| list.apps.iter().any(|app| app.id == *id);
+        edits.remove_apps.retain(on_list);
+        let on_list = |one: &String| list.sites.iter().any(|site| site.as_str() == one);
+        edits.remove_sites.retain(on_list);
+        self.change_list(list.id, edits, now, mac)
+    }
+
+    fn make_list(
+        &mut self,
+        name: &str,
+        apps: &[String],
+        sites: &[String],
+        mac: &dyn Mac,
+    ) -> Result<List, Refusal> {
+        let list = List {
+            id: ListId(self.setup.new_id()),
+            name: name.into(),
+            apps: find_apps(apps, mac)?,
+            sites: read_sites(sites)?,
+        };
+        self.setup.put_list(list)
+    }
+
+    fn change_list(
+        &mut self,
+        id: ListId,
+        edits: Edits,
+        now: Timestamp,
+        mac: &dyn Mac,
+    ) -> Result<List, Refusal> {
+        let mut list = self.setup.list_by_id(id).clone();
+        if !(edits.remove_apps.is_empty() && edits.remove_sites.is_empty()) {
+            self.refuse_looser_list(id, now, mac)?;
+        }
+        // Looked up on the list itself, so an app that left the Mac can still
+        // go.
+        for text in &edits.remove_apps {
+            let text = text.trim();
+            remove(&mut list.apps, |app| app.is(text)).ok_or_else(|| Refusal::NotOnList {
+                item: text.into(),
+                list: list.name.clone(),
+            })?;
+        }
+        for site in read_sites(&edits.remove_sites)? {
+            remove(&mut list.sites, |one| *one == site).ok_or_else(|| Refusal::NotOnList {
+                item: site.as_str().into(),
+                list: list.name.clone(),
+            })?;
+        }
+        list.apps.extend(find_apps(&edits.add_apps, mac)?);
+        list.sites.extend(read_sites(&edits.add_sites)?);
+        list.name = edits.name.unwrap_or(list.name);
+        self.setup.put_list(list)
+    }
+
     fn carry_out(
         &mut self,
         request: Request,
@@ -204,13 +309,7 @@ impl State {
             Request::Lists => Ok(Reply::Lists(self.setup.lists.clone())),
             Request::ShowList { list } => Ok(Reply::List(self.setup.list(&list)?.clone())),
             Request::NewList { name, apps, sites } => {
-                let list = List {
-                    id: ListId(self.setup.new_id()),
-                    name,
-                    apps: find_apps(&apps, mac)?,
-                    sites: read_sites(&sites)?,
-                };
-                self.setup.put_list(list).map(Reply::List)
+                self.make_list(&name, &apps, &sites, mac).map(Reply::List)
             }
             Request::ChangeList {
                 list,
@@ -220,33 +319,15 @@ impl State {
                 remove_apps,
                 remove_sites,
             } => {
-                let mut list = self.setup.list(&list)?.clone();
-                if !(remove_apps.is_empty() && remove_sites.is_empty()) {
-                    self.refuse_looser_list(list.id, now, mac)?;
-                }
-                // Looked up on the list itself, so an app that left the Mac
-                // can still go.
-                for text in &remove_apps {
-                    let text = text.trim();
-                    remove(&mut list.apps, |app| app.is(text)).ok_or_else(|| {
-                        Refusal::NotOnList {
-                            item: text.into(),
-                            list: list.name.clone(),
-                        }
-                    })?;
-                }
-                for site in read_sites(&remove_sites)? {
-                    remove(&mut list.sites, |one| *one == site).ok_or_else(|| {
-                        Refusal::NotOnList {
-                            item: site.as_str().into(),
-                            list: list.name.clone(),
-                        }
-                    })?;
-                }
-                list.apps.extend(find_apps(&add_apps, mac)?);
-                list.sites.extend(read_sites(&add_sites)?);
-                list.name = name.unwrap_or(list.name);
-                self.setup.put_list(list).map(Reply::List)
+                let id = self.setup.list(&list)?.id;
+                let edits = Edits {
+                    name,
+                    add_apps,
+                    add_sites,
+                    remove_apps,
+                    remove_sites,
+                };
+                self.change_list(id, edits, now, mac).map(Reply::List)
             }
             Request::DeleteList { list } => {
                 let List { id, name, .. } = self.setup.list(&list)?.clone();
@@ -313,6 +394,38 @@ impl State {
             }
             Request::Appearance(appearance) => {
                 self.here.appearance = appearance;
+                Ok(Reply::Done)
+            }
+            Request::ComeBack(on) => {
+                if !on {
+                    self.refuse_looser(|_| true, now, mac)?;
+                }
+                self.here.come_back = on;
+                Ok(Reply::Done)
+            }
+            Request::KeepFirstRun {
+                name,
+                left_out,
+                added_apps,
+                added_sites,
+            } => {
+                self.here.first_run.name = name;
+                self.here.first_run.left_out = left_out;
+                self.here.first_run.added_apps = added_apps;
+                self.here.first_run.added_sites = added_sites;
+                Ok(Reply::Done)
+            }
+            Request::FirstList(choice) => {
+                let list = self.put_first_list(&choice, now, mac)?;
+                self.here.first_run.made = Some(Made {
+                    list: list.id,
+                    choice,
+                });
+                self.here.first_run.step = FirstStep::Browsers;
+                Ok(Reply::List(list))
+            }
+            Request::FirstStep(step) => {
+                self.here.first_run.step = step;
                 Ok(Reply::Done)
             }
             Request::ScheduledBlocks => {
@@ -1025,6 +1138,52 @@ mod tests {
     }
 
     #[test]
+    fn changes_the_first_list_when_the_person_comes_back_to_it() {
+        let first = |sites: &[&str]| {
+            Request::FirstList(Choice {
+                name: "Distractions".into(),
+                apps: vec![],
+                sites: sites.iter().map(|site| (*site).into()).collect(),
+            })
+        };
+        let fewer = first(&["youtube.com"]);
+        let from_terminal = Request::ChangeList {
+            list: "Distractions".into(),
+            name: None,
+            add_apps: vec![],
+            add_sites: vec!["vimeo.com".into()],
+            remove_apps: vec![],
+            remove_sites: vec![],
+        };
+        for both in [
+            [fewer.clone(), from_terminal.clone()],
+            [from_terminal, fewer.clone()],
+        ] {
+            // Given
+            let mut state = State::default();
+            let mut ask = |request| state.answer(request, at(0, 9, 0), &TestMac).unwrap();
+            ask(first(&["youtube.com", "x.com"]));
+            ask(Request::FirstStep(FirstStep::List));
+            // When
+            for request in both.into_iter().chain([fewer.clone()]) {
+                ask(request);
+            }
+            // Then
+            let Reply::Lists(lists) = ask(Request::Lists) else {
+                panic!("the answer holds the lists");
+            };
+            let lists: Vec<_> = lists
+                .iter()
+                .map(|list| {
+                    let sites: Vec<_> = list.sites.iter().map(Site::as_str).collect();
+                    (list.name.as_str(), sites)
+                })
+                .collect();
+            assert_eq!(lists, [("Distractions", vec!["youtube.com", "vimeo.com"])]);
+        }
+    }
+
+    #[test]
     fn blocks_what_each_running_block_holds_until_it_ends() {
         // Given
         let mut state = State::default();
@@ -1354,6 +1513,7 @@ mod tests {
             change_work(&[("list", "Video")]),
             switch("Work", false),
             delete_work,
+            Request::ComeBack(false),
         ];
         let stricter = [
             change_social(&["x.com"], &[]),

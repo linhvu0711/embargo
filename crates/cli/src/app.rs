@@ -1,10 +1,8 @@
 //! Asks the Embargo app, and opens it first when it is closed.
 
 use std::io::IsTerminal;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-use std::{env, io, thread};
+use std::{io, thread};
 
 use embargo_core::{Refusal, Reply, Request};
 
@@ -43,7 +41,9 @@ fn ask(request: &Request, reader: Reader) -> Result<Result<Reply, Refusal>, Stri
         }
         if opening.is_none() {
             opening = Some(Opening::show(reader));
-            open().ok_or_else(not_open)?;
+            if !embargo_mac::open_app() {
+                return Err(not_open());
+            }
         }
         thread::sleep(PAUSE);
     }
@@ -90,24 +90,4 @@ fn took_too_long(error: &io::Error) -> bool {
         error.kind(),
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
     )
-}
-
-/// Opens the app this command is part of, with no window.
-fn open() -> Option<()> {
-    let app = app_around(&env::current_exe().ok()?.canonicalize().ok()?)?;
-    let status = Command::new("/usr/bin/open")
-        .arg("-g")
-        .arg(app)
-        .args(["--args", "--no-window"])
-        .stderr(Stdio::null())
-        .status()
-        .ok()?;
-    status.success().then_some(())
-}
-
-fn app_around(program: &Path) -> Option<PathBuf> {
-    let app = program
-        .ancestors()
-        .find(|folder| folder.extension().is_some_and(|end| end == "app"))?;
-    Some(app.into())
 }

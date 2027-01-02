@@ -3,13 +3,17 @@
 pub mod apple_events;
 mod apps;
 mod block_page;
+mod boot;
 mod browsers;
 pub mod command_link;
 mod displays;
 mod front;
 mod icon;
+mod open;
+mod permits;
 mod system;
 mod updates;
+mod watcher;
 mod windows;
 
 use std::io;
@@ -18,12 +22,16 @@ use std::time::Instant;
 
 use embargo_core::{Held, Why};
 
+pub use boot::boot_id;
 pub use browsers::{BROWSERS, Browser, Tabs};
 pub use displays::{display_of, place_of_icon};
 pub use front::{come_to_front, is_in_front};
 pub use icon::{Icon, app_icon};
+pub use open::{NO_WINDOW, open_app};
+pub use permits::{allow, browsers_here, open_browser};
 pub use system::{System, installed_apps};
 pub use updates::{Updates, open_page, start_is_quiet};
+pub use watcher::{is_kept_closed, open_login_items, start_watcher};
 pub use windows::Windows;
 
 use block_page::BlockPage;

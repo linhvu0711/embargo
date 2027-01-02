@@ -8,18 +8,22 @@ use crate::command::{Change, Command};
 use crate::icons;
 use crate::look::{Look, Ramp, font};
 use crate::parts::{self, Kind};
+use crate::permits;
 use crate::window::{self, Ask, Updates, Window};
 
 pub fn page(window: &Window, look: &Look) -> El {
     let under = |row: El| row.child(parts::row_line(look, parts::BESIDE_TILE));
     let first = parts::card(look)
         .child(appearance(window, look))
+        .child(under(come_back(window, look)))
         .child(under(automatic(&window.updates, look)))
         .child(under(version(&window.updates, look)));
     let second = parts::card(look)
         .child(command(window, look))
         .child(under(ai_apps(window, look)));
+    let warnings = permits::lines(window, look);
     let body = col()
+        .children(warnings.into_iter().map(|line| line.mb(10.0)))
         .child(first)
         .child(parts::heading("Terminal and AI apps"))
         .child(second);
@@ -54,6 +58,32 @@ fn appearance(window: &Window, look: &Look) -> El {
     .child(choices)
 }
 
+fn come_back(window: &Window, look: &Look) -> El {
+    const NAME: &str = "Come back if force-quit";
+    let on = window.data.come_back;
+    let tile = parts::tile(&icons::SHIELD, Ramp::green());
+    let switch =
+        parts::switch(look, NAME, on)
+            .key("come-back")
+            .on_press(move |window: &mut Window| {
+                window.ask(Request::ComeBack(!on));
+            });
+    let (words, switch) = match window.data.quit_after {
+        Some(end) => (
+            text(format!(
+                "You can turn this off after {}, when the block ends.",
+                end.clock()
+            )),
+            switch.disabled(true).opacity(0.45),
+        ),
+        None => (
+            text("Embargo opens again by itself if someone quits it by force."),
+            switch,
+        ),
+    };
+    line(look, tile, NAME, words).child(switch)
+}
+
 fn automatic(updates: &Updates, look: &Look) -> El {
     const NAME: &str = "Install updates automatically";
     let on = updates.automatic;
@@ -67,7 +97,7 @@ fn automatic(updates: &Updates, look: &Look) -> El {
 
 fn version(updates: &Updates, look: &Look) -> El {
     let name = format!("Embargo {}", updates.version);
-    let line = line(look, parts::logo(), &name, text(about(updates)));
+    let line = line(look, parts::logo(36.0), &name, text(about(updates)));
     if matches!(updates.state, Update::Ready { until: Some(_), .. }) {
         return line;
     }

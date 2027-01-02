@@ -1,7 +1,7 @@
 //! What the screens draw. No rule about blocking is here: that is
 //! `embargo-core`'s.
 
-use embargo_core::{Appearance, Press, View};
+use embargo_core::{Appearance, FirstRun, Press, View};
 use rune::{Icon, Pixels};
 
 use crate::icons;
@@ -236,6 +236,10 @@ pub struct Data {
     /// When Embargo can quit, while a block on Hard or Locked runs.
     pub quit_after: Option<Moment>,
     pub appearance: Appearance,
+    /// Embargo opens again after a force-quit.
+    pub come_back: bool,
+    /// None once the person is through it.
+    pub first_run: Option<FirstRun>,
     /// Why the last thing a person asked for was not done, and the running
     /// block it was about.
     pub refused: Option<(Option<BlockId>, String)>,

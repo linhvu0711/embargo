@@ -69,6 +69,15 @@
     ],
     "stopped": [],
     "pass_used": null,
-    "appearance": "system"
+    "appearance": "system",
+    "come_back": true,
+    "first_run": {
+      "step": "list",
+      "name": "Distractions",
+      "left_out": [],
+      "added_apps": [],
+      "added_sites": [],
+      "made": null
+    }
   }
 }

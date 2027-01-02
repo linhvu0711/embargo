@@ -260,7 +260,7 @@ impl Watcher {
 
 /// The running copies of one app. The list of all running apps is up to a
 /// second or more late while the main thread sleeps; this answer isn't.
-fn processes(bundle_id: &str) -> Retained<NSArray<NSRunningApplication>> {
+pub(crate) fn processes(bundle_id: &str) -> Retained<NSArray<NSRunningApplication>> {
     NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(bundle_id))
 }
 

@@ -3,8 +3,9 @@
 mod block_screen;
 mod menu_bar;
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use block_screen::BlockScreen;
 use embargo_app::appearance;
@@ -13,21 +14,21 @@ use embargo_app::menu::Go;
 use embargo_app::model::ListId;
 use embargo_app::notices;
 use embargo_app::page;
+use embargo_app::permits::{self, Permits, Sight};
 use embargo_app::screen::Leave;
 use embargo_app::view::Rules;
 use embargo_app::window::{self, Ask, Window};
 use embargo_core::{Refusal, Reply, Request, Update, View};
-use embargo_engine::{Engine, Handle};
+use embargo_engine::{Engine, Handle, Leaving};
+use embargo_mac::apple_events::Permission;
 use embargo_mac::{
-    BROWSERS, Blocker, Event, Page, PageFiles, Swapped, System, Updates, app_icon, come_to_front,
-    command_link, installed_apps, is_in_front, open_page, start_is_quiet,
+    BROWSERS, Blocker, Event, NO_WINDOW, Page, PageFiles, Swapped, System, Tabs, Updates, allow,
+    app_icon, boot_id, browsers_here, come_to_front, command_link, installed_apps, is_in_front,
+    is_kept_closed, open_browser, open_login_items, open_page, start_is_quiet, start_watcher,
 };
 use menu_bar::MenuBar;
 use rune::{App, AppHandle, Chrome, Pixels, QuitReason, QuitResponse, Tx};
 use rune_notify::Notification;
-
-/// Starts Embargo with no window, as the `embargo` command does.
-const NO_WINDOW: &str = "--no-window";
 
 /// The notice after an update.
 const UPDATED: &str = "updated";
@@ -35,6 +36,10 @@ const WHATS_NEW: &str = concat!(
     "https://github.com/linhvu0711/embargo/releases/tag/v",
     env!("CARGO_PKG_VERSION")
 );
+
+/// Where a person lets Embargo see the open site of each browser.
+const AUTOMATION: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation";
 
 /// Twice the widest icon in the window and the menu, for two pixels a point.
 const ICON_SIDE: u32 = 128;
@@ -117,7 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let look = Mutex::new(None);
     let until = Mutex::new(None);
-    let engine = Engine::start(&folder, System, move |news| {
+    let engine = Engine::start(&folder, System, &boot_id(), move |news| {
         // First, so that the screen knows why an app is free again.
         if let Some(screen) = SCREEN.get() {
             screen.show(&news.view);
@@ -142,6 +147,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     let rules = InProcess(engine.handle());
     RULES.get_or_init(|| rules.clone());
+    // Only now, since the watcher opens an Embargo that doesn't run.
+    let started = thread::Builder::new()
+        .name("watcher".into())
+        .spawn(start_watcher);
+    if let Err(error) = started {
+        eprintln!("Embargo won't open by itself: {error}");
+    }
     let screen = BlockScreen::add_to(&mut app, rules.clone(), leave);
     SCREEN.get_or_init(|| screen);
     menu_bar.start(rules.clone(), go)?;
@@ -153,6 +165,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let title = concat!("Updated to ", env!("CARGO_PKG_VERSION"));
         rune_notify::post(&Notification::new(UPDATED, title).body("See what is new"));
     }
+    engine.handle().has_started()?;
     app.run();
     Ok(())
 }
@@ -178,6 +191,7 @@ impl Rules for InProcess {
 fn new_window(rules: InProcess) -> Window {
     let mut window = Window::open(rules);
     window.change_command = Some(change_command);
+    window.on_permits = Some(on_permits);
     window.updates = updates();
     window.on_updates = Some(Box::new(|ask| {
         let Some(updates) = UPDATES.get() else { return };
@@ -252,11 +266,18 @@ fn leave(what: Leave) {
 
 /// A strict block also holds Embargo itself, but never the whole Mac.
 fn may_quit(window: &mut Window, why: QuitReason, _: &mut Tx) -> QuitResponse {
-    if why == QuitReason::SessionEnd || window.may_quit() {
-        return QuitResponse::Quit;
+    let leaving = if why == QuitReason::SessionEnd {
+        Leaving::LoggedOut
+    } else if window.may_quit() {
+        Leaving::Quit
+    } else {
+        show_window();
+        return QuitResponse::Defer;
+    };
+    if let Some(InProcess(engine)) = RULES.get() {
+        engine.will_quit(leaving);
     }
-    show_window();
-    QuitResponse::Defer
+    QuitResponse::Quit
 }
 
 fn show_window() {
@@ -318,4 +339,80 @@ fn change_command(change: Change) {
         eprintln!("The embargo command stays as it is: {error}");
         window.update(|window, _| window.command_changed(None));
     }
+}
+
+fn on_permits(ask: permits::Ask) {
+    let Some(window) = WINDOW.get() else { return };
+    let allows = matches!(ask, permits::Ask::Allow(_));
+    let started = thread::Builder::new()
+        .name("permits".into())
+        .spawn(move || match ask {
+            // The one before it still waits for macOS.
+            permits::Ask::Look => {
+                if let Ok(one) = LOOK.try_lock() {
+                    look_at_permits(window, one);
+                }
+            }
+            permits::Ask::Allow(browser) => {
+                allow(&browser);
+                look_at_permits(window, LOOK.lock().unwrap());
+                window.update(|window, _| {
+                    window.browser_answered();
+                    // macOS puts the browser it asked about in front.
+                    come_to_front();
+                });
+            }
+            permits::Ask::BrowserSettings(browser) => {
+                open_page(AUTOMATION);
+                // macOS says nothing about a closed browser, also not that the
+                // person allowed it.
+                open_browser(&browser);
+            }
+            permits::Ask::LoginSettings => open_login_items(),
+            permits::Ask::NoticeSettings => {
+                if let Err(error) = rune_notify::open_settings() {
+                    eprintln!("Embargo can't open System Settings: {error:?}");
+                }
+            }
+        });
+    if let Err(error) = started {
+        eprintln!("Embargo can't ask macOS what it may do: {error}");
+        if allows {
+            window.update(|window, _| window.browser_answered());
+        }
+    }
+}
+
+/// One look at a time, so that the window never ends with an older one.
+static LOOK: Mutex<()> = Mutex::new(());
+
+fn look_at_permits(window: &AppHandle<Window>, _one: MutexGuard<'_, ()>) {
+    let browsers = browsers_here().into_iter().map(|(browser, answer)| {
+        let sight = match (&browser.tabs, answer) {
+            (Tabs::Cannot, _) => Sight::CantSay,
+            (_, Permission::Allowed) => Sight::Allowed,
+            (_, Permission::Refused) => Sight::Refused,
+            (_, Permission::NotAsked | Permission::Gone) => Sight::NotAsked,
+        };
+        permits::Browser {
+            id: browser.bundle_id.into(),
+            name: browser.name.into(),
+            sight,
+        }
+    });
+    let permits = Permits {
+        stopped: is_kept_closed(),
+        no_notices: no_notices(),
+        browsers: browsers.collect(),
+    };
+    window.update(|window, _| window.permits = permits);
+}
+
+fn no_notices() -> bool {
+    let (tell, told) = mpsc::channel();
+    rune_notify::permission(move |permission| {
+        // Nobody listens after the limit.
+        let _ = tell.send(permission == rune_notify::Permission::Denied);
+    });
+    told.recv_timeout(Duration::from_secs(5)).unwrap_or(false)
 }

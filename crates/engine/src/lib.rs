@@ -2,6 +2,7 @@
 //! the `embargo` command reaches over a socket.
 
 mod file;
+mod running;
 mod socket;
 
 use std::fs::{self, File, Permissions, TryLockError};
@@ -18,9 +19,11 @@ use embargo_core::{
     Damaged, Held, Mac, Notice, Refusal, Reply, Request, State, Timestamp, View, When,
 };
 
+pub use running::{Leaving, keep_open};
 pub use socket::ask;
 
 use file::{Opened, SavedFile};
+use running::Running;
 use socket::Server;
 
 /// Where Embargo keeps its file and its socket. `None` when the person has
@@ -45,7 +48,9 @@ pub struct Engine {
 #[derive(Clone)]
 pub struct Handle {
     keeper: Arc<Keeper>,
+    /// Let go before `running`, so that an Embargo that opens then may start.
     _lock: Arc<File>,
+    running: Arc<Running>,
 }
 
 impl Handle {
@@ -57,6 +62,20 @@ impl Handle {
 
     pub fn view(&self) -> View {
         self.keeper.view()
+    }
+
+    /// Nothing can fail the start any more. From now on, Embargo opens again
+    /// after a force-quit.
+    pub fn has_started(&self) -> io::Result<()> {
+        self.running.has_started()
+    }
+
+    /// Embargo is about to end the normal way, so it stays closed. A
+    /// force-quit gives it no time to say so.
+    pub fn will_quit(&self, why: Leaving) {
+        if let Err(error) = self.running.will_quit(why) {
+            eprintln!("Embargo will open again: {error}");
+        }
     }
 
     /// Ends every Locked block. Only a screen of Embargo can do it, so it is
@@ -103,9 +122,11 @@ impl std::error::Error for StartError {}
 impl Engine {
     /// `on_news` hears what is true now, after each change and each second.
     /// It may not ask the engine: that waits for the news to be told.
+    /// `boot` names this start of the Mac.
     pub fn start(
         folder: &Path,
         mac: impl Mac + Send + Sync + 'static,
+        boot: &str,
         on_news: impl Fn(News) + Send + Sync + 'static,
     ) -> Result<Engine, StartError> {
         fs::create_dir_all(folder)?;
@@ -116,6 +137,7 @@ impl Engine {
             TryLockError::WouldBlock => StartError::AlreadyRunning,
             TryLockError::Error(error) => StartError::Io(error),
         })?;
+        let running = Running::start(folder, boot)?;
         let keeper = Arc::new(Keeper::open(folder, mac, on_news)?);
         Ok(Engine {
             was_updated: keeper.was_updated,
@@ -124,6 +146,7 @@ impl Engine {
             handle: Handle {
                 keeper,
                 _lock: Arc::new(lock),
+                running: Arc::new(running),
             },
         })
     }
@@ -340,7 +363,7 @@ mod tests {
     }
 
     fn start(folder: &TempFolder) -> Result<Engine, StartError> {
-        Engine::start(&folder.0, NoApps, |_| {})
+        Engine::start(&folder.0, NoApps, "today", |_| {})
     }
 
     fn ask(folder: &TempFolder, request: &Request) -> Reply {

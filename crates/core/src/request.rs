@@ -9,7 +9,9 @@ use core::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BlockId, Level, List, Running, Scheduled, ScheduledId, TimeOfDay, When};
+use crate::{
+    BlockId, FirstRun, FirstStep, Level, List, Running, Scheduled, ScheduledId, TimeOfDay, When,
+};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Request {
@@ -85,6 +87,53 @@ pub enum Request {
         press: Press,
     },
     Appearance(Appearance),
+    /// Whether Embargo opens again after a force-quit.
+    ComeBack(bool),
+    /// What the person filled in on the first run, without going on.
+    KeepFirstRun {
+        name: String,
+        left_out: Vec<String>,
+        added_apps: Vec<String>,
+        added_sites: Vec<String>,
+    },
+    /// Makes the first list, or changes it when the person came back to it.
+    FirstList(Choice),
+    FirstStep(FirstStep),
+}
+
+/// What a person wants in a list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Choice {
+    pub name: String,
+    /// Bundle IDs.
+    pub apps: Vec<String>,
+    pub sites: Vec<String>,
+}
+
+/// What changes a list, and leaves the rest of it as it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Edits {
+    pub name: Option<String>,
+    pub add_apps: Vec<String>,
+    pub add_sites: Vec<String>,
+    pub remove_apps: Vec<String>,
+    pub remove_sites: Vec<String>,
+}
+
+impl Edits {
+    pub fn between(old: &Choice, new: &Choice) -> Self {
+        let only_in = |items: &[String], others: &[String]| {
+            let here = |item: &&String| !others.contains(item);
+            items.iter().filter(here).cloned().collect()
+        };
+        Self {
+            name: (new.name != old.name).then(|| new.name.clone()),
+            add_apps: only_in(&new.apps, &old.apps),
+            add_sites: only_in(&new.sites, &old.sites),
+            remove_apps: only_in(&old.apps, &new.apps),
+            remove_sites: only_in(&old.sites, &new.sites),
+        }
+    }
 }
 
 /// What a person can do to a running block.
@@ -158,6 +207,10 @@ pub struct View {
     /// When Embargo can quit, while a block on Hard or Locked runs.
     pub quit_after: Option<When>,
     pub appearance: Appearance,
+    /// Whether Embargo opens again after a force-quit.
+    pub come_back: bool,
+    /// None once the person is through it.
+    pub first_run: Option<FirstRun>,
 }
 
 /// What a person can't get to.

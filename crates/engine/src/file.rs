@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 const VERSION: u32 = 1;
 const NAME: &str = "embargo.json";
 const BACKUP: &str = "embargo.backup.json";
+/// The first good one counts.
+const NAMES: [&str; 2] = [NAME, BACKUP];
 
 /// The version of Embargo that runs.
 const APP: &str = env!("CARGO_PKG_VERSION");
@@ -34,16 +36,6 @@ pub(crate) struct Opened {
     pub was_updated: bool,
 }
 
-enum Found {
-    Good {
-        state: State,
-        was_updated: bool,
-    },
-    Missing,
-    /// It has this name now.
-    Damaged(String),
-}
-
 pub(crate) struct SavedFile {
     folder: PathBuf,
 }
@@ -55,52 +47,55 @@ impl SavedFile {
         }
     }
 
-    /// An empty state when nothing was saved yet, or when no copy is good.
+    /// An empty state when nothing was saved yet, or when no copy is good. A
+    /// file that can't be read gets another name, so no save replaces it.
     pub(crate) fn read(&self, now: Timestamp) -> io::Result<Opened> {
-        let kept_as = match self.find(NAME, now)? {
-            Found::Good { state, was_updated } => {
-                return Ok(Opened {
-                    state,
-                    damaged: None,
-                    was_updated,
-                });
+        let good = self.good();
+        let mut kept_as = None;
+        for name in NAMES {
+            if good.as_ref().is_some_and(|(good, _)| *good == name) {
+                break;
             }
-            Found::Missing => None,
-            Found::Damaged(kept_as) => Some(kept_as),
+            kept_as = kept_as.or(self.set_aside(name, now)?);
+        }
+        let damaged = kept_as.map(|kept_as| Damaged {
+            kept_as,
+            had_copy: good.is_some(),
+        });
+        let Some((name, saved)) = good else {
+            return Ok(Opened {
+                state: State::default(),
+                damaged,
+                was_updated: false,
+            });
         };
-        let (state, was_updated, kept_as, had_copy) = match self.find(BACKUP, now)? {
-            Found::Good { state, was_updated } => (state, was_updated, kept_as, true),
-            Found::Missing => (State::default(), false, kept_as, false),
-            Found::Damaged(copy) => (State::default(), false, kept_as.or(Some(copy)), false),
-        };
+        let was_updated = saved.app != APP;
+        if was_updated && let Err(error) = self.keep_from(&saved.app, &self.folder.join(name)) {
+            // Embargo must still block.
+            eprintln!("The file of Embargo {} was not copied: {error}", saved.app);
+        }
         Ok(Opened {
-            state,
-            damaged: kept_as.map(|kept_as| Damaged { kept_as, had_copy }),
+            state: saved.state,
+            damaged,
             was_updated,
         })
     }
 
-    /// A file that can't be read gets another name, so no save replaces it.
-    fn find(&self, name: &str, now: Timestamp) -> io::Result<Found> {
-        let path = self.folder.join(name);
-        match fs::read(&path).and_then(|bytes| decode(&bytes)) {
-            Ok(saved) => {
-                let was_updated = saved.app != APP;
-                if was_updated && let Err(error) = self.keep_from(&saved.app, &path) {
-                    // Embargo must still block.
-                    eprintln!("The file of Embargo {} was not copied: {error}", saved.app);
-                }
-                Ok(Found::Good {
-                    state: saved.state,
-                    was_updated,
-                })
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Found::Missing),
-            Err(_) => {
-                let kept_as = self.free_name(now);
-                fs::rename(path, self.folder.join(&kept_as))?;
-                Ok(Found::Damaged(kept_as))
-            }
+    /// The file, or else its copy, with its name. It only reads.
+    fn good(&self) -> Option<(&'static str, Saved<State>)> {
+        NAMES.into_iter().find_map(|name| {
+            let bytes = fs::read(self.folder.join(name)).ok()?;
+            Some((name, decode(&bytes).ok()?))
+        })
+    }
+
+    /// The new name, when there was a file.
+    fn set_aside(&self, name: &str, now: Timestamp) -> io::Result<Option<String>> {
+        let kept_as = self.free_name(now);
+        match fs::rename(self.folder.join(name), self.folder.join(&kept_as)) {
+            Ok(()) => Ok(Some(kept_as)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
         }
     }
 
@@ -147,6 +142,13 @@ impl SavedFile {
         let _ = File::open(&self.folder).and_then(|folder| folder.sync_all());
         Ok(())
     }
+}
+
+/// Whether Embargo opens again after a force-quit. It reads the saved file
+/// alone, for a program that isn't Embargo.
+pub(crate) fn comes_back(folder: &Path) -> bool {
+    let good = SavedFile::new(folder).good();
+    good.is_none_or(|(_, saved)| saved.state.comes_back())
 }
 
 fn decode(bytes: &[u8]) -> io::Result<Saved<State>> {

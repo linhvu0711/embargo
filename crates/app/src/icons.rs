@@ -32,6 +32,10 @@ pub static HALF: Icon = icon!(
     "half",
     r#"<circle cx="12" cy="12" r="8.3"/><path fill="currentColor" stroke="none" d="M12 3.700a8.3 8.3 0 0 1 0 16.600z"/>"#
 );
+pub static SHIELD: Icon = icon!(
+    "shield",
+    r#"<path fill="currentColor" stroke="none" d="M12 2.800l7.8 2.800v5.700c0 4.7-3.2 8.2-7.8 9.9-4.6-1.7-7.8-5.2-7.8-9.900V5.600z"/>"#
+);
 pub static DISPLAY: Icon = icon!(
     "mon",
     r#"<rect x="3.500" y="4.500" width="17" height="12" rx="3"/><path d="M8.500 20h7M12 16.500V20"/>"#
@@ -91,11 +95,20 @@ pub static CHECK: Icon = icon!(
     "check",
     r#"<path d="M5 12.500l4.5 4.500L19 7.5" stroke-width="2.5"/>"#
 );
+/// The same with a thicker line, for a small circle.
+pub static TICK: Icon = icon!(
+    "tick",
+    r#"<path d="M5 12.500l4.5 4.500L19 7.5" stroke-width="3.4"/>"#
+);
 pub static CLOCK: Icon = icon!(
     "clock",
     r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.500V12l3 2"/>"#
 );
 pub static AGAIN: Icon = icon!("re", r#"<path d="M19 12a7 7 0 1 1-2-4.900M19 4v4h-4"/>"#);
+pub static WARN: Icon = icon!(
+    "warn",
+    r#"<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.3 4a2 2 0 0 1 3.4 0l7.8 13.500a2 2 0 0 1-1.7 3H4.200a2 2 0 0 1-1.7-3zM10.9 9l.3 5.200h1.600l.3-5.200zM12 15.600a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.400z"/>"#
+);
 /// Embargo's own.
 pub static MARK: Icon = icon!(
     "mark",

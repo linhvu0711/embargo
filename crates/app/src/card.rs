@@ -7,7 +7,7 @@ use crate::choices::{About, Choices, Pass, about_time, about_time_alone, choices
 use crate::icons;
 use crate::look::{self, Look, Tone, font, title};
 use crate::marks::{self, item_icon};
-use crate::model::{Act, Data, Level, Running};
+use crate::model::{Act, App, Data, Item, Level, Running};
 use crate::parts::{self, Kind};
 use crate::ring::{lit, ring};
 use crate::time::left;
@@ -29,7 +29,7 @@ const ROOM_FOR_CHIP: f32 = 664.0;
 /// How wide the ring of a small card is.
 const SMALL_WALL: f32 = 88.0;
 /// The part of the ring that is outside the dark disc in it, on each side.
-const EDGE: f32 = 0.17;
+pub const EDGE: f32 = 0.17;
 const SMALL_EDGE: f32 = 0.15;
 
 /// Where the buttons of a card stand.
@@ -58,9 +58,11 @@ const IN_ROW: Stand = Stand::Under {
 pub const ALONE: f32 = 196.0;
 
 const SCENE: f32 = 236.0;
-const CIRCLES: [(f32, f32); 2] = [(352.0, 0.14), (512.0, 0.09)];
-/// Where the items stand, from the middle of the ring.
-const PLACES: [(f32, f32, marks::Size); 8] = [
+const ORBS: [f32; 2] = [352.0, 512.0];
+/// Where an item stands, from the middle of the ring.
+pub type Place = (f32, f32, marks::Size);
+
+const PLACES: [Place; 8] = [
     (-163.0, -68.0, marks::LARGE),
     (163.0, -68.0, marks::LARGE),
     (-171.0, 43.0, marks::LARGE),
@@ -113,29 +115,14 @@ pub fn large<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> 
                 .opacity(0.92),
         );
     let items = list.map(|list| &list.items[..]).unwrap_or_default();
-    let items = items.iter().zip(PLACES).map(|(item, (x, y, size))| {
-        middle(item_icon(item, &data.apps, size.floating()).offset(x, y))
-    });
-    let scene = el()
-        .h(SCENE)
+    let scene = scene(SCENE, items, &PLACES, &data.apps)
         .mt(-12.0)
         .mb(10.0)
-        .children(items)
         .child(middle(wall(data, block, size, EDGE)))
         .child(middle(timer));
 
-    let circles = CIRCLES.map(|(side, alpha)| {
-        let circle = el()
-            .size(side, side)
-            .radius(side / 2.0)
-            .border(1.0, WHITE.alpha(alpha));
-        // The middle of the scene, from the top of the card.
-        let y = 16.0 + 26.0 - 12.0 + SCENE / 2.0;
-        row()
-            .pin(Some(0.0), Some(y - side / 2.0), Some(0.0), None)
-            .center()
-            .child(circle)
-    });
+    // The middle of the scene, from the top of the card.
+    let orbs = orbs(ORBS, 16.0 + 26.0 - 12.0 + SCENE / 2.0);
     let strip = controls::<S>(data, block, look, Stand::Beside, Pass::Here)
         .px(12.0)
         .py(10.0)
@@ -147,9 +134,36 @@ pub fn large<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> 
         .child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .clip_rounded(22.0)
-                .children(circles),
+                .children(orbs),
         )
         .child(col().padding(16.0).child(top).child(scene).child(strip))
+}
+
+/// The items around a ring. The caller puts in the ring.
+pub fn scene(height: f32, items: &[Item], places: &[Place], apps: &[App]) -> El {
+    let items = items
+        .iter()
+        .zip(places)
+        .map(|(item, &(x, y, size))| middle(item_icon(item, apps, size.floating()).offset(x, y)));
+    el().h(height).children(items)
+}
+
+/// The two thin circles this wide around a ring, with their middle `y` below
+/// the top of what they are put in.
+pub fn orbs(sides: [f32; 2], y: f32) -> impl Iterator<Item = El> {
+    sides
+        .into_iter()
+        .zip([0.14, 0.09])
+        .map(move |(side, alpha)| {
+            let orb = el()
+                .size(side, side)
+                .radius(side / 2.0)
+                .border(1.0, WHITE.alpha(alpha));
+            row()
+                .pin(Some(0.0), Some(y - side / 2.0), Some(0.0), None)
+                .center()
+                .child(orb)
+        })
 }
 
 /// The only block that holds what the block screen is about: its ring, and
@@ -289,8 +303,17 @@ fn small_wall(data: &Data, block: &Running, side: f32) -> El {
         .child(middle(icon(picture, side / SMALL_WALL * 26.0).color(WHITE)))
 }
 
-/// The colors behind a card.
-pub fn ground(tone: &Tone, radius: f32, [width, height]: [f32; 2]) -> El {
+/// The colors behind a card, and the light along its top.
+pub fn ground(tone: &Tone, radius: f32, size: [f32; 2]) -> El {
+    backdrop(tone, radius, size).child(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(radius)
+            .box_shadow(look::shine(WHITE.alpha(0.35))),
+    )
+}
+
+/// The colors alone.
+pub fn backdrop(tone: &Tone, radius: f32, [width, height]: [f32; 2]) -> El {
     let light = [(0.0, tone.glow), (1.0, tone.glow.alpha(0.0))];
     col()
         .radius(radius)
@@ -298,8 +321,7 @@ pub fn ground(tone: &Tone, radius: f32, [width, height]: [f32; 2]) -> El {
         .child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .radius(radius)
-                .radial_gradient([0.5, 0.42], [0.75 * width, 0.95 * height], light)
-                .box_shadow(look::shine(WHITE.alpha(0.35))),
+                .radial_gradient([0.5, 0.42], [0.75 * width, 0.95 * height], light),
         )
 }
 
@@ -307,7 +329,7 @@ fn words(words: &str) -> El {
     text(words).color(WHITE)
 }
 
-fn middle(child: El) -> El {
+pub fn middle(child: El) -> El {
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .center()
         .child(child)
@@ -332,7 +354,7 @@ fn wall(data: &Data, block: &Running, side: f32, inset: f32) -> El {
 }
 
 /// The ring, with a dark disc this much smaller in it.
-fn wall_of(tone: &Tone, side: f32, lit: u8, open: bool, inset: f32) -> El {
+pub fn wall_of(tone: &Tone, side: f32, lit: u8, open: bool, inset: f32) -> El {
     let disc = side * (1.0 - 2.0 * inset);
     let shade = Color::BLACK;
     let edge = disc / 2.0 * 2_f32.sqrt();

@@ -56,14 +56,20 @@ addEventListener('load', () => {
   const settings = (command) => {
     set('page', 'settings')
     set('cli', command)
-    // The row below Appearance stays out until #10 adds it.
-    const style = document.createElement('style')
-    style.textContent = '.card:first-child > .row:nth-child(2){display:none}'
-    document.head.append(style)
   }
   const updates = (state) => {
     settings('not installed')
     set('update', state)
+  }
+  const first = () => set('screen', 'first run')
+  // Safari is allowed from the start.
+  const browsers = (answers) => {
+    first()
+    document.querySelector('[data-a=f-next]').click()
+    for (const [browser, answer] of Object.entries(answers)) {
+      document.querySelector(`[data-a=f-allow][data-v=${browser}]`).click()
+      document.querySelector(`[data-a=mac-${answer}]`).click()
+    }
   }
   const guide = (app) => {
     settings('not installed')
@@ -157,6 +163,52 @@ addEventListener('load', () => {
     settings: () => settings('not installed'),
     'settings-installed': () => settings('installed'),
     'settings-failed': () => settings('failed'),
+    'settings-strict'() {
+      block('hard')
+      settings('not installed')
+    },
+    'settings-stays-closed'() {
+      settings('not installed')
+      document.querySelector('[data-a=sw-back]').click()
+    },
+    'settings-login'() {
+      settings('not installed')
+      set('login', 'stopped by macOS')
+    },
+    'settings-notices'() {
+      settings('not installed')
+      set('notifications', 'refused')
+    },
+    'settings-browser'() {
+      settings('not installed')
+      set('browsers', 'not asked')
+    },
+    'settings-browser-refused'() {
+      settings('not installed')
+      set('browsers', 'refused')
+    },
+    'first-list': first,
+    'first-none'() {
+      first()
+      const ticked = () => document.querySelector('.pick[aria-checked=true]')
+      while (ticked()) ticked().click()
+    },
+    'first-no-name'() {
+      first()
+      type(document.querySelector('[data-i=first]'), '')
+    },
+    'first-search'() {
+      first()
+      type(document.querySelector('.find input'), 'vn')
+    },
+    'first-added'() {
+      first()
+      type(document.querySelector('.find input'), 'vn')
+      document.querySelector('.find [data-a=add]').click()
+    },
+    'first-browsers': () => browsers({}),
+    'first-browsers-allowed': () => browsers({ brave: 'yes', helium: 'yes' }),
+    'first-browsers-refused': () => browsers({ brave: 'no' }),
     guide: () => guide('Claude Code'),
     'guide-codex': () => guide('Codex'),
     'guide-other': () => guide('Other'),

@@ -16,6 +16,7 @@ anstyle = "1.0.15"
 clap = { version = "4.6.10", features = ["derive"] }
 embargo-core.workspace = true
 embargo-engine.workspace = true
+embargo-mac.workspace = true
 rmcp = { version = "3.17.1", default-features = false, features = ["client", "macros", "server", "transport-child-process", "transport-io"] }
 serde.workspace = true
 terminal_size = "0.4.4"

@@ -13,10 +13,14 @@ use embargo_app::model::{
     Step,
 };
 use embargo_app::page;
+use embargo_app::permits::{Browser, Sight};
 use embargo_app::screen::{self, Screen, Shown};
+use embargo_app::search::Search;
 use embargo_app::time::{Moment, TimeOfDay};
 use embargo_app::window::{self, Page, Sheet, Updates, Window};
-use embargo_core::{Day, Failed, PASS_AGAIN, Refusal, Timestamp, Update, When, Why};
+use embargo_core::{
+    Day, Failed, FirstRun, FirstStep, PASS_AGAIN, Refusal, Timestamp, Update, When, Why,
+};
 use rune::{App, AppSpec, TextEdit};
 
 /// A name, which `docs/prototype/states.js` has too, and how to get there.
@@ -100,6 +104,63 @@ static SCENES: &[Scene<Window>] = &[
     ("settings-failed", |window| {
         updates(window, Update::UpToDate);
         window.command = Command::Failed(String::new());
+    }),
+    ("settings-strict", |window| {
+        focus(window);
+        updates(window, Update::UpToDate);
+    }),
+    ("settings-stays-closed", |window| {
+        updates(window, Update::UpToDate);
+        window.data.come_back = false;
+    }),
+    ("settings-login", |window| {
+        updates(window, Update::UpToDate);
+        window.permits.stopped = true;
+    }),
+    ("settings-notices", |window| {
+        updates(window, Update::UpToDate);
+        window.permits.no_notices = true;
+    }),
+    ("settings-browser", |window| {
+        updates(window, Update::UpToDate);
+        window.permits.browsers = vec![permit("Brave", Sight::NotAsked)];
+    }),
+    ("settings-browser-refused", |window| {
+        updates(window, Update::UpToDate);
+        window.permits.browsers = vec![permit("Brave", Sight::Refused)];
+    }),
+    ("first-list", first_run),
+    ("first-none", |window| {
+        first_run(window);
+        let first = window.data.first_run.as_mut().unwrap();
+        first.left_out = FIRST_APPS
+            .iter()
+            .map(|(id, _)| *id)
+            .chain(FIRST_SITES)
+            .map(Into::into)
+            .collect();
+    }),
+    ("first-no-name", |window| {
+        first_run(window);
+        window.first_name = TextEdit::new("");
+    }),
+    ("first-search", |window| {
+        first_run(window);
+        type_in(&mut window.first_search, "vn");
+    }),
+    ("first-added", |window| {
+        first_run(window);
+        let first = window.data.first_run.as_mut().unwrap();
+        first.added_sites = vec!["vnexpress.net".into()];
+    }),
+    ("first-browsers", |window| {
+        first_browsers(window, Sight::NotAsked, Sight::NotAsked)
+    }),
+    ("first-browsers-allowed", |window| {
+        first_browsers(window, Sight::Allowed, Sight::Allowed);
+    }),
+    ("first-browsers-refused", |window| {
+        first_browsers(window, Sight::Refused, Sight::NotAsked);
     }),
     ("guide", |window| guide(window, AiApp::ClaudeCode)),
     ("guide-codex", |window| guide(window, AiApp::Codex)),
@@ -336,6 +397,55 @@ fn updates(window: &mut Window, state: Update) {
     };
 }
 
+const FIRST_APPS: [(&str, &str); 4] = [
+    ("com.hnc.Discord", "Discord"),
+    ("com.vng.zalo", "Zalo"),
+    ("com.apple.MobileSMS", "Messages"),
+    ("com.automattic.beeper.desktop", "Beeper"),
+];
+const FIRST_SITES: [&str; 6] = [
+    "youtube.com",
+    "x.com",
+    "instagram.com",
+    "facebook.com",
+    "reddit.com",
+    "tiktok.com",
+];
+
+/// A Mac with no list yet.
+fn first_run(window: &mut Window) {
+    nothing(window);
+    window.data.apps = FIRST_APPS
+        .map(|(id, name)| model::App {
+            id: id.into(),
+            name: name.into(),
+            icon: None,
+            here: true,
+        })
+        .into();
+    window.data.first_run = Some(FirstRun::default());
+    window.first_name = TextEdit::new("Distractions");
+}
+
+/// The prototype starts with Safari allowed.
+fn first_browsers(window: &mut Window, brave: Sight, helium: Sight) {
+    first_run(window);
+    window.data.first_run.as_mut().unwrap().step = FirstStep::Browsers;
+    window.permits.browsers = vec![
+        permit("Safari", Sight::Allowed),
+        permit("Brave", brave),
+        permit("Helium", helium),
+    ];
+}
+
+fn permit(name: &str, sight: Sight) -> Browser {
+    Browser {
+        id: name.into(),
+        name: name.into(),
+        sight,
+    }
+}
+
 fn ready_to_install(until: Option<When>) -> Update {
     Update::Ready {
         version: "1.2".into(),
@@ -400,10 +510,14 @@ fn items(window: &mut Window, sites: &[&str]) {
 fn search(window: &mut Window, words: &str) {
     window.open_list(ListId(1));
     if let Some(Sheet::List(form)) = window.sheets.last_mut() {
-        form.search = TextEdit::new(words);
-        form.search.focused = true;
-        form.found = Some(0);
+        type_in(&mut form.search, words);
     }
+}
+
+fn type_in(search: &mut Search, words: &str) {
+    search.typed = TextEdit::new(words);
+    search.typed.focused = true;
+    search.found = Some(0);
 }
 
 /// These times in the form of a scheduled block.
@@ -585,6 +699,7 @@ fn data() -> Data {
         next: Some((ScheduledId(2), at(13, 0))),
         pass: true,
         next_pass: at(0, 0) + PASS_AGAIN,
+        come_back: true,
         ..Data::default()
     }
 }

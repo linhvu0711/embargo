@@ -42,7 +42,7 @@ impl embargo_core::Mac for System {
     }
 }
 
-fn by_id(id: &str) -> Option<PathBuf> {
+pub(crate) fn by_id(id: &str) -> Option<PathBuf> {
     let url = NSWorkspace::sharedWorkspace()
         .URLForApplicationWithBundleIdentifier(&NSString::from_str(id))?;
     Some(url.path()?.to_string().into())

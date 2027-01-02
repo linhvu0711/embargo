@@ -2,10 +2,10 @@
 
 use std::time::{Duration, Instant};
 
-use embargo_core::{Reply, Request, Update};
+use embargo_core::{FirstStep, Reply, Request, Update};
 use rune::{
-    Align, AppSpec, Current, Cx, El, Icon, Key, KeyEvent, ScrollSpec, Tx, WakeKey, col, el, icon,
-    row, text,
+    Align, AppSpec, Current, Cx, El, Icon, Key, KeyEvent, ScrollSpec, TextEdit, Tx, WakeKey, col,
+    el, icon, row, text,
 };
 
 use crate::acts::Acts;
@@ -17,9 +17,11 @@ use crate::lists::ListForm;
 use crate::look::{self, Look};
 use crate::model::{BlockId, Data, Level, ListId, ScheduledId};
 use crate::parts::{self, Kind};
+use crate::permits::{self, Permits};
 use crate::schedule::BlockForm;
+use crate::search::{self, Search};
 use crate::view::Rules;
-use crate::{acts, appearance, blocks, icons, lists, schedule, settings};
+use crate::{acts, appearance, blocks, first, icons, lists, schedule, settings};
 
 /// Wix Madefor Display. Its licence goes into the app beside it.
 static FONTS: &[&[u8]] = &[include_bytes!("../assets/WixMadeforDisplay.ttf")];
@@ -157,6 +159,16 @@ pub struct Window {
     pub change_command: Option<fn(Change)>,
     /// macOS may be asking for a password.
     pub(crate) command_changes: bool,
+    /// Of the first list, on the first run.
+    pub first_name: TextEdit,
+    pub first_search: Search,
+    /// The window has the size of the first run.
+    first_size: bool,
+    pub permits: Permits,
+    /// Asks macOS or opens System Settings. None where there is no macOS.
+    pub on_permits: Option<fn(permits::Ask)>,
+    /// macOS may be asking the person about a browser.
+    pub(crate) asks_person: bool,
     /// The one the guide is about.
     pub ai_app: AiApp,
     /// When the person last pressed a Copy button.
@@ -180,6 +192,7 @@ impl Window {
         };
         window.data.looking = true;
         window.refresh();
+        window.fill_first_name();
         window
     }
 
@@ -259,10 +272,8 @@ impl Window {
     pub(crate) fn dismiss(&mut self) {
         if self.list_menu {
             self.list_menu = false;
-        } else if let Some(Sheet::List(form)) = self.sheets.last_mut()
-            && form.found.is_some()
-        {
-            form.found = None;
+        } else if search::shown_mut(self).found.take().is_some() {
+            // That closed what the search found.
         } else if self.dialog.is_some() {
             self.dialog = None;
         } else if let Some(sheet) = self.sheets.last()
@@ -354,6 +365,7 @@ impl Window {
         self.page = page;
         if page == Page::Settings {
             self.look_for_command();
+            self.ask_macos(permits::Ask::Look);
         }
     }
 
@@ -380,6 +392,29 @@ impl Window {
         self.command_changes = false;
         self.command = failed.map_or(Command::Missing, Command::Failed);
         self.look_for_command();
+    }
+
+    pub(crate) fn ask_macos(&self, ask: permits::Ask) {
+        if let Some(on_permits) = self.on_permits {
+            on_permits(ask);
+        }
+    }
+
+    fn shows_permits(&self) -> bool {
+        match &self.data.first_run {
+            Some(first) => first.step == FirstStep::Browsers,
+            None => self.page == Page::Settings,
+        }
+    }
+
+    pub(crate) fn ask_to_allow(&mut self, browser: &str) {
+        self.asks_person = self.on_permits.is_some();
+        self.ask_macos(permits::Ask::Allow(browser.into()));
+    }
+
+    /// The person answered macOS, or macOS could not ask.
+    pub fn browser_answered(&mut self) {
+        self.asks_person = false;
     }
 
     pub fn open_guide(&mut self) {
@@ -467,7 +502,7 @@ pub fn spec() -> AppSpec<Window> {
         on_key: Some(on_key),
         fonts: FONTS,
         families: ("Wix Madefor Display", "ui-monospace"),
-        ..AppSpec::without_init("Embargo", (920.0, 760.0), view)
+        ..AppSpec::without_init("Embargo", first::LARGE, view)
     }
 }
 
@@ -482,6 +517,14 @@ fn on_key(_: &mut Window, event: &KeyEvent, tx: &mut Tx) -> bool {
 
 fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     let mut changed = acts::each_second(window, tx);
+    // The person may have changed it in System Settings.
+    if changed && window.shows_permits() {
+        window.ask_macos(permits::Ask::Look);
+    }
+    let first = window.data.first_run.is_some();
+    if std::mem::replace(&mut window.first_size, first) != first {
+        tx.resize_window(if first { first::SMALL } else { first::LARGE });
+    }
     if window.copied.is_some_and(|at| at.elapsed() >= COPIED_FOR) {
         window.copied = None;
         changed = true;
@@ -516,11 +559,16 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
                 .h(DRAG_HEIGHT)
                 .window_drag(),
         )
-        .child(side(window, look))
-        .child(match window.page {
-            Page::Blocks => blocks::page(window, look, width),
-            Page::Lists => lists::page(window, look),
-            Page::Settings => settings::page(window, look),
+        .children(match &window.data.first_run {
+            Some(first) => vec![first::view(window, first, look)],
+            None => vec![
+                side(window, look),
+                match window.page {
+                    Page::Blocks => blocks::page(window, look, width),
+                    Page::Lists => lists::page(window, look),
+                    Page::Settings => settings::page(window, look),
+                },
+            ],
         })
         .children(window.sheets.last().map(|open| {
             let sheet = match open {
@@ -531,7 +579,7 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
             };
             above(look, sheet).key(format!("sheet-{}", window.sheets.len()))
         }))
-        .children(lists::found(window, look).into_iter().flatten())
+        .children(search::found(window, look).into_iter().flatten())
         .children(dialog(window, look).map(|dialog| above(look, dialog).key("dialog")))
         .children(window.list_menu.then(|| {
             let button = if window.sheets.is_empty() {
@@ -600,7 +648,7 @@ impl Line {
         }
     }
 
-    fn draw(&self, look: &Look) -> El {
+    pub(crate) fn draw(&self, look: &Look) -> El {
         let (weight, color) = if self.red {
             (500.0, look.red)
         } else {
@@ -614,7 +662,7 @@ impl Line {
 }
 
 /// Why Embargo refused, when it did. A card says it itself.
-fn refusal(window: &Window) -> Option<Line> {
+pub(crate) fn refusal(window: &Window) -> Option<Line> {
     match &window.data.refused {
         Some((None, words)) => Some(Line::wrong(words)),
         _ => None,

@@ -295,7 +295,7 @@ body.wide #desk{right:0}
 .fr1{flex:1;display:flex;flex-direction:column;padding:30px 28px 24px;gap:16px;min-height:0;min-width:0}
 .fr1 h1{font-size:27px;line-height:32px;font-weight:700}.fr1 .hd p{margin-top:7px;font-size:14px;line-height:20px}
 .fr1 .foot{margin-top:auto;display:flex;align-items:center;gap:10px}.fr1 .foot .steps{flex:1}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-height:0;overflow:auto;padding:4px;margin:-4px}
 .pick{display:flex;align-items:center;gap:9px;height:50px;padding:0 12px 0 8px;border-radius:15px;background:var(--card);box-shadow:0 0 0 .5px var(--edge),var(--shadow);font-weight:600}.pick[aria-checked=false]{opacity:.6}.pick:hover{opacity:1}
 .pick .g{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cb{width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--off);display:grid;place-items:center;color:#fff}.cb svg{width:12px;height:12px;stroke-width:3.4;opacity:0}.cb.on{background:var(--c);box-shadow:none}.cb.on svg{opacity:1}
@@ -562,7 +562,7 @@ const freshSched=()=>[
  {id:'s1',name:'Morning work',list:'social',days:[0,1,2,3,4],start:'09:00',end:'12:00',level:'hard'},
  {id:'s2',name:'Afternoon focus',list:'social',days:[0,2,4],start:'13:00',end:'17:00',level:'hard'},
  {id:'s3',name:'Wind-down',list:'evenings',days:[0,1,2,3,4,5,6],start:'22:00',end:'07:00',level:'locked'}]
-const freshFirst=()=>({step:1,off:[],name:'Distractions',allowed:{safari:true}})
+const freshFirst=()=>({step:1,off:[],added:[],q:'',get items(){return firstAll(this).filter(x=>!this.off.includes(x))},name:'Distractions',allowed:{safari:true}})
 /* ---------- state ---------- */
 const S={screen:'window',page:'blocks',menu:false,menuForm:false,lists:freshLists(),sched:freshSched(),blocks:[],pass:true,pop:null,sheet:null,dlg:null,notice:'none',
  browsers:'allowed',notif:'allowed',login:'on',update:'up to date',cli:'not installed',apploading:false,app:'hidden',look:'System',autoUpdate:true,comeBack:true,ai:'Claude Code',copied:null,
@@ -698,10 +698,12 @@ function finds(d){const q=d.q.trim().toLowerCase(),has=x=>d.items.includes(x);
  const nv=q&&Object.keys(NEVER).find(k=>k.startsWith(q)&&q.length>2)
  const free=out.filter(x=>!has(x)),dup=out.find(has)
  return{load:S.apploading,free:free.slice(0,q?6:40),msg:free.length?'':nv?`${NEVER[nv]} can't be blocked. You need it to use your Mac.`.replace('You need it to use your Mac.',nv==='embargo'?'':'You need it to use your Mac.'):dup?`${nm(dup)} is already in this list.`:S.apploading?'':`Nothing found. For a site, type its address, like youtube.com.`}}
-function shList(){const d=S.sheet,f=d.open?finds(d):null,hold=d.id&&holds(d.id).length?holds(d.id):null,er=!d.name.trim()?'Give it a name.':!d.items.length?'Add at least one app or site.':''
+function findBox(d){const f=d.open?finds(d):null
+ return `<div class="find">${i('search')}<input class="in" data-i="q" value="${esc(d.q)}" placeholder="Add an app, or a site like youtube.com" aria-label="Add an app or a site" autocomplete="off" spellcheck="false">${f?`<div class="pop" role="listbox">${f.free.length?f.free.map((x,n)=>`<button role="option" class="${n===d.hi?'on':''}" data-a="add" data-v="${x}">${ico(x,'s')}<span style="flex:1">${esc(nm(x))}</span><span class="mut">${isApp(x)?'App':'Site'}</span></button>`).join(''):f.msg?`<div class="none">${esc(f.msg)}</div>`:''}${f.load?`<div class="ld" role="status">${i('spin')}Looking for the apps on your Mac…</div>${[38,54,30,46].map(w=>`<div class="lr"><i></i><i style="width:${w}%"></i></div>`).join('')}`:''}</div>`:''}</div>`}
+function shList(){const d=S.sheet,hold=d.id&&holds(d.id).length?holds(d.id):null,er=!d.name.trim()?'Give it a name.':!d.items.length?'Add at least one app or site.':''
  return `<div class="sheet" data-k="li"><h2>${d.id?'Edit list':'New list'}</h2><div class="c">${hold?noteBox(`${esc(hold.map(b=>b.name).join(' and '))} is using this list. Until ${clock(Math.max(...hold.map(b=>b.end)))} you can add to it, not take away.`,{i:hold[0].level}):''}
  <input class="in" data-i="name" value="${esc(d.name)}" placeholder="List name" aria-label="List name">
- <div class="find">${i('search')}<input class="in" data-i="q" value="${esc(d.q)}" placeholder="Add an app, or a site like youtube.com" aria-label="Add an app or a site" autocomplete="off" spellcheck="false">${f?`<div class="pop" role="listbox">${f.free.length?f.free.map((x,n)=>`<button role="option" class="${n===d.hi?'on':''}" data-a="add" data-v="${x}">${ico(x,'s')}<span style="flex:1">${esc(nm(x))}</span><span class="mut">${isApp(x)?'App':'Site'}</span></button>`).join(''):f.msg?`<div class="none">${esc(f.msg)}</div>`:''}${f.load?`<div class="ld" role="status">${i('spin')}Looking for the apps on your Mac…</div>${[38,54,30,46].map(w=>`<div class="lr"><i></i><i style="width:${w}%"></i></div>`).join('')}`:''}</div>`:''}</div>
+ ${findBox(d)}
  <div class="card items">${d.items.length?d.items.map(x=>`<div class="row">${ico(x)}<span class="g">${esc(nm(x))}</span>${hold&&d.orig.includes(x)?'':`<button class="ib" data-a="rm" data-v="${x}" aria-label="Remove ${esc(nm(x))}" title="Remove">${i('x')}</button>`}</div>`).join(''):`<div class="empty mut" style="justify-content:center;padding:28px 16px">Nothing here yet</div>`}</div></div>
  <div class="foot">${d.id?ib('del-list','Delete','trash',{c:'d up',off:!!hold}):''}<span class="g mut" style="font-size:12px;line-height:16px;text-align:right">${er}</span>${btn('close','Cancel')}${btn('save-list','Save',{c:'p',off:!!er})}</div></div>`}
 function shAi(){const st=AI[S.ai]
@@ -721,11 +723,14 @@ function dialog(){const d=S.dlg,box=(h,p,a,c='',t='')=>`<div class="dlg ${c}" ro
  return ''}
 /* ---------- first run ---------- */
 const FIRST=['discord','zalo','messages','beeper','youtube.com','x.com','instagram.com','facebook.com','reddit.com','tiktok.com']
+const firstAll=f=>[...f.added,...FIRST.filter(x=>!f.added.includes(x))]
+// the search of the open form, or of the first run
+const finder=()=>S.sheet&&S.sheet.items?S.sheet:!S.sheet&&S.screen==='first run'&&S.first.step===1?S.first:null
 const PANE=[[-108,-92,'m'],[108,-92,'m'],[-134,-14,''],[134,-14,''],[-108,68,'m'],[108,68,'m'],[-40,-138,''],[40,-138,''],[-42,118,''],[42,118,'']]
-function first(){const f=S.first,on=FIRST.filter(x=>!f.off.includes(x)),dots=`<div class="steps"><i class="${f.step===1?'on':''}"></i><i class="${f.step===2?'on':''}"></i></div>`,bw=['safari','brave','helium']
+function first(){const f=S.first,on=f.items,dots=`<div class="steps"><i class="${f.step===1?'on':''}"></i><i class="${f.step===2?'on':''}"></i></div>`,bw=['safari','brave','helium']
  const br=(id)=>`<div class="row">${ico(id)}<span class="g"><span class="t">${APPS[id][0]}</span>${f.allowed[id]===false?'<span class="s">Not allowed, so all of it is blocked when a block has sites.</span>':''}</span>${f.allowed[id]?`<span class="lv L-green" style="--h:155;--hc:.13">${i('check')}Allowed</span>`:f.allowed[id]===false?btn('sys','Open System Settings',{v:'f-'+id}):btn('f-allow','Allow',{v:id,c:'p'})}</div>`
  const pane=(items,k,txt)=>`<div class="pane fillc L-brand"><div class="tl"><i></i><i></i><i></i></div>${scene(items,PANE,ring({w:'hard',k,size:170,in:logo(66)}))}<h2>${txt}</h2></div>`
- return `<div class="win first" data-k="fr" ${look()}>${f.step===1?pane(on,RN,'Embargo keeps these out while you work.'):pane(bw,Math.round(bw.filter(x=>f.allowed[x]).length/bw.length*RN),'It works in every browser you use.')}<div class="fr1">${f.step===1?`<div class="hd"><h1>What pulls you away?</h1><p class="mut">This makes your first list. Untick what you want to keep.</p></div><div class="grid2">${FIRST.map(x=>`<button class="pick" role="checkbox" aria-checked="${on.includes(x)}" data-a="f-pick" data-v="${x}">${ico(x)}<span class="g">${esc(nm(x))}</span><i class="cb L-brand ${on.includes(x)?'on':''}">${i('check')}</i></button>`).join('')}</div><label class="fnm"><span>List name</span><input class="in" data-i="first" value="${esc(f.name)}"></label><div class="foot">${dots}${btn('f-next','Continue',{c:'p l',off:!on.length||!f.name.trim()})}</div>`
+ return `<div class="win first" data-k="fr" ${look()}>${f.step===1?pane(on,RN,'Embargo keeps these out while you work.'):pane(bw,Math.round(bw.filter(x=>f.allowed[x]).length/bw.length*RN),'It works in every browser you use.')}<div class="fr1">${f.step===1?`<div class="hd"><h1>What pulls you away?</h1><p class="mut">Your first list. Untick what you want to keep, or add more.</p></div>${findBox(f)}<div class="grid2">${firstAll(f).map(x=>`<button class="pick" role="checkbox" aria-checked="${on.includes(x)}" data-a="f-pick" data-v="${x}">${ico(x)}<span class="g">${esc(nm(x))}</span><i class="cb L-brand ${on.includes(x)?'on':''}">${i('check')}</i></button>`).join('')}</div><label class="fnm"><span>List name</span><input class="in" data-i="first" value="${esc(f.name)}"></label><div class="foot">${dots}${btn('f-next','Continue',{c:'p l',off:!on.length||!f.name.trim()})}</div>`
  :`<div class="hd"><h1>Let Embargo see which site is open</h1><p class="mut">macOS asks once for each browser. Embargo only looks at the address, and never saves it.</p></div><div class="card">${bw.map(br).join('')}</div><div class="foot"><button class="ib" style="width:34px;height:34px;background:var(--fill)" data-a="f-back" aria-label="Back">${i('back')}</button>${dots}${btn('f-sched','Schedule one',{c:'l',i:'cal'})}${btn('f-start','Start a block',{c:'p l',i:'play'})}</div>`}</div>${S.dlg?`<div class="scrim" data-k="dlg">${dialog()}</div>`:''}</div>`}
 /* ---------- block page + block screen ---------- */
 function held(x){return S.blocks.filter(b=>L(b.list)&&(x==='firefox'?L(b.list).items.some(y=>!isApp(y)):L(b.list).items.includes(x)))}
@@ -809,7 +814,7 @@ const A={
   const run=S.blocks.find(b=>b.sched===d.id);if(run){const[h,m]=hm(s.end);run.level=s.level;run.name=s.name;run.end=at(h,m)}else if(!d.id||d.orig.start!==s.start||d.orig.end!==s.end||d.orig.days+''!==s.days+'')startDue(s);S.sheet=null},
  'sw-sched'(v){const s=S.sched.find(x=>x.id===v);s.off=!s.off;if(s.off)S.blocks=S.blocks.filter(b=>b.sched!==v);else startDue(s)},
  'del-sched'(){S.dlg={k:'del-sched',id:S.sheet.id,name:S.sheet.name}},'del-sched-go'(){S.sched=S.sched.filter(s=>s.id!==S.dlg.id);S.blocks=S.blocks.filter(b=>b.sched!==S.dlg.id);S.dlg=S.sheet=null},
- add(v){const d=S.sheet;if(!d.items.includes(v))d.items.unshift(v);d.q='';d.hi=0;d.open=false;S.focus='q'},rm(v){S.sheet.items=S.sheet.items.filter(x=>x!==v)},
+ add(v){const d=finder();if(d===S.first){d.off=d.off.filter(x=>x!==v);if(!firstAll(d).includes(v))d.added.unshift(v)}else if(!d.items.includes(v))d.items.unshift(v);d.q='';d.hi=0;d.open=false;S.focus='q'},rm(v){S.sheet.items=S.sheet.items.filter(x=>x!==v)},
  'save-list'(){const d=S.sheet,l={id:d.id||'l'+(++uid),name:d.name.trim(),items:d.items};S.lists=d.id?S.lists.map(x=>x.id===d.id?l:x):[...S.lists,l];S.sheet=d.back||null;if(S.sheet)S.sheet.list=l.id;if(!L(S.quick.list))S.quick.list=l.id},
  'del-list'(){const d=S.sheet,u=S.sched.filter(s=>s.list===d.id);S.dlg=u.length?{k:'used',id:d.id,name:d.name,used:u}:{k:'del-list',id:d.id,name:d.name}},
  'del-list-go'(){S.lists=S.lists.filter(l=>l.id!==S.dlg.id);S.blocks=S.blocks.filter(b=>b.list!==S.dlg.id);S.dlg=S.sheet=null;if(!L(S.quick.list))S.quick.list=(S.lists[0]||{}).id},
@@ -823,29 +828,29 @@ const A={
  'f-pick'(v){const f=S.first;f.off=f.off.includes(v)?f.off.filter(x=>x!==v):[...f.off,v]},'f-next'(){S.first.step=2},'f-back'(){S.first.step=1},'f-allow'(v){S.dlg={k:'mac',app:APPS[v][0],id:v,first:1}},
  'f-start'(){firstDone();openStart()},'f-sched'(){firstDone();openSched()},
  'nt-x'(){S.notice='none'},go(){S.gone=true},shut(){S.gone=true}}
-function firstDone(){S.lists=[{id:'first',name:S.first.name.trim(),items:FIRST.filter(x=>!S.first.off.includes(x))}];S.sched=[];S.blocks=[];S.quick.list='first';S.browsers=S.first.allowed.brave?'allowed':S.first.allowed.brave===false?'refused':'not asked';toWin('blocks')}
+function firstDone(){S.lists=[{id:'first',name:S.first.name.trim(),items:S.first.items}];S.sched=[];S.blocks=[];S.quick.list='first';S.browsers=S.first.allowed.brave?'allowed':S.first.allowed.brave===false?'refused':'not asked';toWin('blocks')}
 let down=null
 document.addEventListener('pointerdown',e=>{down=e.target},true)
 document.addEventListener('click',e=>{if(e.composedPath().some(n=>n.id==='sp-root'))return // the panel redraws itself, so its button may be gone by now
- const out=e.target===down&&!S.pop&&!(S.sheet&&S.sheet.open)&&!S.menu
+ const out=e.target===down&&!S.pop&&!(finder()||{}).open&&!S.menu
  const x=e.target.closest('[data-a]'),inPop=e.target.closest('.pop'),inFind=e.target.closest('.find');let ch=false
  if(S.pop&&!inPop&&!(x&&x.dataset.a==='pop')){S.pop=null;ch=true}
- if(S.sheet&&S.sheet.open&&!inFind){S.sheet.open=false;ch=true}
+ const fd=finder();if(fd&&fd.open&&!inFind){fd.open=false;ch=true}
  if(S.menu&&!e.target.closest('#menu')&&!e.target.closest('#mbi')){S.menu=false;S.menuPass=false;ch=true}
- if(S.sheet&&S.sheet.items&&e.target.dataset&&e.target.dataset.i==='q'&&!S.sheet.open){S.sheet.open=true;S.sheet.hi=0;ch=true}
+ if(fd&&e.target.dataset&&e.target.dataset.i==='q'&&!fd.open){fd.open=true;fd.hi=0;ch=true}
  if(x&&A[x.dataset.a]){A[x.dataset.a](x.dataset.v,x);ch=true}
  if(out&&e.target.matches('.scrim')){if(S.dlg){if(S.dlg.k!=='mac')S.dlg=null}else leave();ch=true}
  if(out&&S.screen==='block screen'&&!S.gone&&e.target.closest('#front')&&desk.querySelector('.bscreen')&&!e.target.closest('.bscreen')){S.gone=true;ch=true}
  if(ch)draw()})
-document.addEventListener('input',e=>{const r=e.target.dataset&&e.target.dataset.br;if(r){B(r).pick=+e.target.value;draw();return}const f=e.target.dataset&&e.target.dataset.i;if(f==='first'){S.first.name=e.target.value;draw();return}if(!f||!S.sheet)return;S.sheet[f]=e.target.value;if(f==='q'){S.sheet.open=true;S.sheet.hi=0}draw()})
-document.addEventListener('focusin',e=>{if(e.target.dataset&&e.target.dataset.i==='q'&&S.sheet&&!S.focus&&!S.quietFocus&&!S.sheet.open&&S.sheet.items&&!S.justAdded){S.sheet.open=true;S.sheet.hi=0;setTimeout(draw)}S.justAdded=false})
+document.addEventListener('input',e=>{const r=e.target.dataset&&e.target.dataset.br;if(r){B(r).pick=+e.target.value;draw();return}const f=e.target.dataset&&e.target.dataset.i;if(f==='first'){S.first.name=e.target.value;draw();return}const d=f==='q'?finder():S.sheet;if(!f||!d)return;d[f]=e.target.value;if(f==='q'){d.open=true;d.hi=0}draw()})
+document.addEventListener('focusin',e=>{if(e.target.dataset&&e.target.dataset.i==='q'&&finder()&&!S.focus&&!S.quietFocus&&!finder().open&&!S.justAdded){finder().open=true;finder().hi=0;setTimeout(draw)}S.justAdded=false})
 document.addEventListener('focusout',e=>{const f=e.target.dataset&&e.target.dataset.i;if(S.sheet&&(f==='start'||f==='end')){const v=nice(e.target.value);if(v!==S.sheet[f]){S.sheet[f]=v;setTimeout(draw)}}})
 document.addEventListener('keydown',e=>{
- if(e.target.dataset&&e.target.dataset.i==='q'&&S.sheet){const f=finds(S.sheet).free||[];if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();S.sheet.open=true;S.sheet.hi=Math.max(0,Math.min(f.length-1,(S.sheet.hi||0)+(e.key==='ArrowDown'?1:-1)));draw();const o=desk.querySelector('.find .pop .on');o&&o.scrollIntoView({block:'nearest'});return}
-  if(e.key==='Enter'&&S.sheet.open&&f.length){A.add(f[S.sheet.hi||0]);draw();return}}
+ if(e.target.dataset&&e.target.dataset.i==='q'&&finder()){const d=finder(),f=finds(d).free||[];if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();d.open=true;d.hi=Math.max(0,Math.min(f.length-1,(d.hi||0)+(e.key==='ArrowDown'?1:-1)));draw();const o=desk.querySelector('.find .pop .on');o&&o.scrollIntoView({block:'nearest'});return}
+  if(e.key==='Enter'&&d.open&&f.length){A.add(f[d.hi||0]);draw();return}}
  if(e.key==='Enter'&&e.target.nodeName==='INPUT'&&S.sheet){const p=desk.querySelector('.sheet .foot .b.p:not([disabled])');if(p)p.click();return}
  if(e.key!=='Escape')return
- if(S.pop)S.pop=null;else if(S.sheet&&S.sheet.open)S.sheet.open=false;else if(S.dlg)S.dlg=null;else if(S.sheet)leave();else if(S.menu)S.menu=false;else if(S.screen==='block screen')S.gone=true;else return
+ if(S.pop)S.pop=null;else if((finder()||{}).open)finder().open=false;else if(S.dlg)S.dlg=null;else if(S.sheet)leave();else if(S.menu)S.menu=false;else if(S.screen==='block screen')S.gone=true;else return
  draw()})
 /* ---------- state panel ---------- */
 let quiet=false

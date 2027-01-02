@@ -25,7 +25,7 @@ impl Mac for OneApp {
 
 fn main() {
     let folder = env::temp_dir().join(format!("embargo-saved-file-{}", process::id()));
-    let engine = Engine::start(&folder, OneApp, |_| {}).unwrap();
+    let engine = Engine::start(&folder, OneApp, "today", |_| {}).unwrap();
     for request in [
         Request::NewList {
             name: "Social".into(),

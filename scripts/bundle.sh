@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Make and sign one app folder.
-# usage: bundle.sh <binary> <app folder> <name> <bundle id> [--dock | --command <binary>] [--updates <framework>] [--resources <file>...]
+# usage: bundle.sh <binary> <app folder> <name> <bundle id> [--dock | --command <binary>] [--watcher <binary>] [--updates <framework>] [--resources <file>...]
 #   --dock       the app gets a Dock icon and a menu bar of its own
 #   --command    a second program to put in, for Terminal, called as the app is
 #                in lower case. The app's own program is then called <name>App:
 #                a Mac's disk takes Embargo and embargo for one name.
+#   --watcher    the program that macOS keeps alive, called <name>Watcher
 #   --updates    Sparkle.framework, with which the app updates itself
 #   --resources  every file after it goes into the app's Resources folder;
 #                <name>.icns is the app's icon
@@ -12,7 +13,7 @@
 # Mac only. With nothing, a certificate is used when this Mac has one.
 set -euo pipefail
 
-usage() { sed -n '3,10p' "$0" >&2; exit 64; }
+usage() { sed -n '3,11p' "$0" >&2; exit 64; }
 
 [ $# -ge 4 ] || usage
 for value in "$1" "$2" "$3" "$4"; do
@@ -20,7 +21,7 @@ for value in "$1" "$2" "$3" "$4"; do
 done
 binary="$1" app="$2" name="$3" id="$4"
 shift 4
-agent=true command= framework= program="$name"
+agent=true command= watcher= framework= program="$name"
 case "${1:-}" in
   --dock)
     agent=false
@@ -32,6 +33,11 @@ case "${1:-}" in
     shift 2
     ;;
 esac
+if [ "${1:-}" = --watcher ]; then
+  case "${2:-}" in "" | -*) usage ;; esac
+  watcher="$2"
+  shift 2
+fi
 if [ "${1:-}" = --updates ]; then
   case "${2:-}" in "" | -*) usage ;; esac
   framework="$2"
@@ -116,6 +122,25 @@ if [ -n "$command" ]; then
   inside="$new/Contents/MacOS/$(tr '[:upper:]' '[:lower:]' <<< "$name")"
   cp "$command" "$inside"
   "${sign[@]}" --identifier "$id.command" "$inside"
+fi
+if [ -n "$watcher" ]; then
+  inside="$new/Contents/MacOS/${name}Watcher" agents="$new/Contents/Library/LaunchAgents"
+  cp "$watcher" "$inside"
+  "${sign[@]}" --identifier "$id.watcher" "$inside"
+  mkdir -p "$agents"
+  # An end that is no failure is the watcher's own, so macOS leaves it.
+  cat > "$agents/$id.watcher.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$id.watcher</string>
+  <key>BundleProgram</key><string>Contents/MacOS/${name}Watcher</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+</dict>
+</plist>
+PLIST
 fi
 "${sign[@]}" ${rights[@]+"${rights[@]}"} "$new"
 

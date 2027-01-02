@@ -91,6 +91,8 @@ impl Data {
         self.next_pass = view.next_pass.map_or(self.now + PASS_AGAIN, moment);
         self.quit_after = view.quit_after.map(moment);
         self.appearance = view.appearance;
+        self.come_back = view.come_back;
+        self.first_run = view.first_run;
     }
 }
 
