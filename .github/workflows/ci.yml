@@ -58,6 +58,7 @@ jobs:
       - run: rustup target add aarch64-apple-darwin
       - run: cargo fmt --all --check
       - run: bash scripts/check-core.sh
+      - run: python3 -B -m unittest scripts/test_licenses.py
       - run: cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin
 
   mac:
