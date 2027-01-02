@@ -1,9 +1,9 @@
 //! Newer versions of Embargo, which Sparkle finds and installs.
 
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{OnceCell, RefCell};
 
 use block2::{DynBlock, RcBlock};
-use embargo_core::{Failed, Update, When};
+use embargo_core::{End, Update, UpdateEvent, UpdateStep, Updating, When};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{
@@ -95,15 +95,7 @@ const BLOCK_RUNS: NSInteger = -1;
 struct Parts {
     on_change: Box<dyn Fn(Update)>,
     sparkle: OnceCell<Retained<SPUStandardUpdaterController>>,
-    shown: RefCell<Update>,
-    /// When the last running block ends.
-    until: Cell<Option<When>>,
-    /// A check waits for Sparkle to be free.
-    asked: Cell<bool>,
-    /// What this check finds may be installed.
-    wanted: Cell<bool>,
-    /// What this check found.
-    found: RefCell<Option<String>>,
+    rules: RefCell<Updating>,
     /// Installs what was downloaded, and starts Embargo again.
     install: RefCell<Option<RcBlock<dyn Fn()>>>,
 }
@@ -129,16 +121,10 @@ define_class!(
         /// Each check starts here, also Sparkle's own, once a day.
         #[unsafe(method(updater:mayPerformUpdateCheck:error:))]
         fn may_check(&self, _: &SPUUpdater, _: NSInteger, _: *mut *mut NSError) -> bool {
-            let parts = self.ivars();
-            parts.asked.set(false);
-            parts.wanted.set(true);
-            parts.found.replace(None);
-            self.show(Update::Checking);
+            self.tell(UpdateEvent::CheckStarted);
             true
         }
 
-        /// A download that waits on the disk would install when the Mac
-        /// starts again in the middle of a block, so none starts.
         #[unsafe(method(updater:shouldProceedWithUpdate:updateCheck:error:))]
         fn should_proceed(
             &self,
@@ -147,8 +133,8 @@ define_class!(
             _: NSInteger,
             error: *mut *mut NSError,
         ) -> bool {
-            self.find(item);
-            let may = self.ivars().until.get().is_none();
+            let step = self.hear(UpdateEvent::MayDownload(item.version().to_string()));
+            let may = step == Some(UpdateStep::Download);
             if !may && !error.is_null() {
                 let no = NSError::new(BLOCK_RUNS, ns_string!("io.github.linhvu0711.embargo"));
                 // SAFETY: Sparkle gives a place for an autoreleased error.
@@ -161,7 +147,7 @@ define_class!(
         /// question above.
         #[unsafe(method(updater:didFindValidUpdate:))]
         fn did_find(&self, _: &SPUUpdater, item: &SUAppcastItem) {
-            self.find(item);
+            self.tell(UpdateEvent::Found(item.version().to_string()));
         }
 
         #[unsafe(method(updater:willInstallUpdateOnQuit:immediateInstallationBlock:))]
@@ -172,30 +158,21 @@ define_class!(
             install: &DynBlock<dyn Fn()>,
         ) -> bool {
             self.ivars().install.replace(Some(install.copy()));
-            self.go_on();
+            self.tell(UpdateEvent::Downloaded);
             true
         }
 
         #[unsafe(method(updater:didFinishUpdateCycleForUpdateCheck:error:))]
         fn did_finish(&self, _: &SPUUpdater, _: NSInteger, error: Option<&NSError>) {
-            let parts = self.ivars();
-            parts.install.replace(None);
-            let found = parts.found.borrow().clone();
-            let state = match (error.map(NSError::code), found) {
-                (None, None) | (Some(NO_UPDATE), _) => Update::UpToDate,
-                (Some(BLOCK_RUNS), Some(_)) => return self.go_on(),
-                // The person closed the window that asks for a password.
-                (None | Some(CANCELED), Some(version)) => Update::Ready {
-                    version,
-                    until: None,
-                },
-                (Some(_), None) => Update::Failed(Failed::Check),
-                (Some(NO_TEMPORARY_FOLDER | NO_DOWNLOAD), Some(version)) => {
-                    Update::Failed(Failed::Download(version))
-                }
-                (Some(_), Some(version)) => Update::Failed(Failed::Install(version)),
-            };
-            self.show(state);
+            self.ivars().install.replace(None);
+            self.tell(UpdateEvent::Ended(match error.map(NSError::code) {
+                None => End::Done,
+                Some(NO_UPDATE) => End::NothingNew,
+                Some(BLOCK_RUNS) => End::TurnedDown,
+                Some(CANCELED) => End::Canceled,
+                Some(NO_TEMPORARY_FOLDER | NO_DOWNLOAD) => End::NoDownload,
+                Some(_) => End::Broken,
+            }));
         }
 
         #[unsafe(method(updaterWillRelaunchApplication:))]
@@ -212,11 +189,7 @@ impl Updater {
         let this = Self::alloc(main).set_ivars(Parts {
             on_change: Box::new(on_change),
             sparkle: OnceCell::new(),
-            shown: RefCell::default(),
-            until: Cell::default(),
-            asked: Cell::default(),
-            wanted: Cell::default(),
-            found: RefCell::default(),
+            rules: RefCell::default(),
             install: RefCell::default(),
         });
         // SAFETY: NSObject's `init` takes nothing.
@@ -228,23 +201,26 @@ impl Updater {
         sparkle.expect("`start` sets it first").updater()
     }
 
-    fn show(&self, update: Update) {
-        self.ivars().shown.replace(update.clone());
-        (self.ivars().on_change)(update);
-    }
-
-    fn find(&self, item: &SUAppcastItem) {
-        self.ivars().found.replace(Some(item.version().to_string()));
-    }
-
-    fn check(&self) {
+    /// Shows what the rules say, and gives the step they ask for.
+    fn hear(&self, event: UpdateEvent) -> Option<UpdateStep> {
         let parts = self.ivars();
-        if parts.install.borrow().is_some() {
-            parts.wanted.set(true);
-            self.go_on();
-        } else if !parts.asked.replace(true) {
-            self.show(Update::Checking);
-            self.check_when_free();
+        let is_downloaded = parts.install.borrow().is_some();
+        let (show, step) = parts.rules.borrow_mut().hear(event, is_downloaded);
+        if let Some(update) = show {
+            (parts.on_change)(update);
+        }
+        step
+    }
+
+    fn tell(&self, event: UpdateEvent) {
+        match self.hear(event) {
+            Some(UpdateStep::Check) => self.check_when_free(),
+            Some(UpdateStep::Install) => {
+                let install = self.ivars().install.borrow().clone();
+                install.expect("only what was downloaded installs").call(());
+            }
+            // Sparkle downloads by itself after its question got a yes.
+            Some(UpdateStep::Download) | None => {}
         }
     }
 
@@ -252,7 +228,7 @@ impl Updater {
     /// check ends, but not when its own start does, so this asks each second.
     fn check_when_free(&self) {
         // A check that Sparkle started by itself will do.
-        if !self.ivars().asked.get() {
+        if !self.ivars().rules.borrow().wants_check() {
             return;
         }
         let sparkle = self.sparkle();
@@ -262,50 +238,6 @@ impl Updater {
         let again = RcBlock::new(|_| on_main(Updater::check_when_free));
         // SAFETY: the timer runs the block on this same thread.
         unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(1.0, false, &again) };
-    }
-
-    /// Goes on with the version that was found, or waits for the last block.
-    fn go_on(&self) {
-        let parts = self.ivars();
-        let until = parts.until.get();
-        if until.is_some() || !parts.wanted.get() {
-            let version = parts.found.borrow().clone().unwrap_or_default();
-            return self.show(Update::Ready {
-                version,
-                until: until.filter(|_| parts.wanted.get()),
-            });
-        }
-        let install = parts.install.borrow().clone();
-        match install {
-            Some(install) => {
-                self.show(Update::Checking);
-                install.call(());
-            }
-            None => self.check(),
-        }
-    }
-
-    fn set_automatic(&self, on: bool) {
-        self.sparkle().set_automatic(on);
-        if on {
-            return self.check();
-        }
-        self.ivars().wanted.set(false);
-        if self.waits() {
-            self.go_on();
-        }
-    }
-
-    fn blocks_run_until(&self, until: Option<When>) {
-        self.ivars().until.set(until);
-        if self.waits() {
-            self.go_on();
-        }
-    }
-
-    fn waits(&self) -> bool {
-        let shown = self.ivars().shown.borrow();
-        matches!(&*shown, Update::Ready { until: Some(_), .. })
     }
 }
 
@@ -350,15 +282,15 @@ impl Updates {
             let _ = kept.set(updater);
         });
         let updates = Updates(());
-        if updates.is_automatic() {
-            updates.check();
-        }
+        on_main(|updater| {
+            updater.tell(UpdateEvent::Automatic(updater.sparkle().is_automatic()));
+        });
         Some(updates)
     }
 
     /// Installs what it finds. Call it on the main thread.
     pub fn check(self) {
-        on_main(Updater::check);
+        on_main(|updater| updater.tell(UpdateEvent::Asked));
     }
 
     /// Whether newer versions install by themselves. Call it on the main
@@ -369,12 +301,17 @@ impl Updates {
 
     /// Call it on the main thread.
     pub fn set_automatic(self, on: bool) {
-        on_main(|updater| updater.set_automatic(on));
+        on_main(|updater| {
+            updater.sparkle().set_automatic(on);
+            updater.tell(UpdateEvent::Automatic(on));
+        });
     }
 
     /// Nothing installs before that moment. Call it on any thread.
     pub fn blocks_run_until(self, until: Option<When>) {
-        let tell = RcBlock::new(move || on_main(|updater| updater.blocks_run_until(until)));
+        let tell = RcBlock::new(move || {
+            on_main(|updater| updater.tell(UpdateEvent::BlocksRunUntil(until)));
+        });
         // SAFETY: the block holds only a time, which any thread may hold.
         unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&tell) };
     }
