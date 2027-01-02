@@ -568,7 +568,6 @@ const now=()=>base+(performance.now()-t0)
 const setNow=(h,m,s)=>{base=+new Date(2026,11,30,h,m,s||0);t0=performance.now()}
 const at=(h,m,d=0)=>+new Date(2026,11,30+d,h,m)
 const MIN=6e4
-/* ---------- words ---------- */
 const p2=n=>String(n).padStart(2,'0')
 const clock=t=>{const d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())}
 const wd=t=>(new Date(t).getDay()+6)%7
