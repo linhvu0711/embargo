@@ -3,7 +3,8 @@
 # target/pictures/<name>-<light|dark>.png. Embargo is on the left.
 # usage: pictures.sh [name]...
 #   name  one state of docs/prototype/states.js, all of them when left out
-# CHROME=<path> uses that browser for the prototype.
+# Draws the prototype with CHROME=<path>, else with Chrome or Chromium from the
+# system, else with the newest Chromium that Playwright downloaded.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,6 +16,11 @@ for place in google-chrome google-chrome-stable chromium chromium-browser \
   "/Applications/Chromium.app/Contents/MacOS/Chromium"; do
   [ -n "$chrome" ] || chrome="$(command -v "$place" || true)"
 done
+# Playwright's own, the newest version first.
+while IFS= read -r place; do
+  [ -n "$chrome" ] || chrome="$(command -v "$place" || true)"
+done < <(printf '%s\n' "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome \
+  "$HOME"/Library/Caches/ms-playwright/chromium-*/chrome-mac*/*.app/Contents/MacOS/* | sort -rV)
 [ -n "$chrome" ] || { echo "No Chrome or Chromium found. Name one with CHROME=<path>." >&2; exit 1; }
 
 cargo build --locked -p embargo-app --example pictures
