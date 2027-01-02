@@ -279,8 +279,10 @@ const solo = () => {
     it.dataset.block = block.id
     return it
   }
+  // Asking first gives this page back to an Embargo that has restarted.
+  const press = async () => (await ask('state')) && go()
   const end = button('', 'End break', false, () => send(block.id, 'EndBreak'))
-  text.append(make('div', 'controls', make('div', 'buttons', button('go', `Go to ${state.site}`, true, go), end)))
+  text.append(make('div', 'controls', make('div', 'buttons', button('go', `Go to ${state.site}`, true, press), end)))
   const it = make('main', 'solo', ring(block.lit, block.wall, true, make('div', 'mid', mark())), text)
   it.dataset.block = block.id
   return it
