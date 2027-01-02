@@ -7,6 +7,9 @@
 //!     Writes the picture in the folder, as a PNG or, for the block page, as
 //!     HTML. Prints the file's name, and the width and height it has beside the
 //!     prototype.
+//! pictures --block-page <folder>
+//!     For `scripts/check-browsers.sh`: writes `page.html`, the block page as
+//!     Embargo serves it, and `state.json`, what it shows in `page-hard`.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -355,7 +358,7 @@ static SCREEN_SCENES: &[Scene<Screen>] = &[
 fn page(name: &str) -> Option<String> {
     let mut screen = Menu::new(data());
     apply(PAGE_SCENES, name, &mut screen).then(|| {
-        let state = page_state(&screen.data);
+        let state = state(&screen.data);
         let answer = format!(
             "<script>Date.now = () => 0; fetch = async (path) => \
              path.includes('/state/') ? new Promise(() => {{}}) : \
@@ -366,7 +369,8 @@ fn page(name: &str) -> Option<String> {
     })
 }
 
-fn page_state(data: &Data) -> String {
+/// What the block page shows.
+fn state(data: &Data) -> String {
     let site = if data.running.len() > 1 {
         "reddit.com"
     } else {
@@ -406,12 +410,22 @@ fn main() -> io::Result<ExitCode> {
         [name, theme @ ("light" | "dark"), folder] if names().any(|known| known == name) => {
             picture(name, theme, Path::new(folder))?;
         }
+        ["--block-page", folder] => block_page(Path::new(folder))?,
         _ => {
-            eprintln!("usage: pictures --list | <name> <light|dark> <folder>");
+            eprintln!(
+                "usage: pictures --list | <name> <light|dark> <folder> | --block-page <folder>"
+            );
             return Ok(ExitCode::from(64));
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn block_page(folder: &Path) -> io::Result<()> {
+    let mut screen = Menu::new(data());
+    focus(&mut screen);
+    fs::write(folder.join("page.html"), page::HTML)?;
+    fs::write(folder.join("state.json"), state(&screen.data))
 }
 
 fn picture(name: &str, theme: &str, folder: &Path) -> io::Result<()> {

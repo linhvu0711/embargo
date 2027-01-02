@@ -7,11 +7,14 @@ on:
   pull_request:
     paths:
       - "crates/mac/**"
-      - scripts/allow-browsers.sh
-      - scripts/check-browsers.sh
-      - scripts/first-start.sh
-      - scripts/has-window.sh
-      - scripts/wait-for.sh
+      - "scripts/**"
+      # What makes the block page, and its picture that the check serves.
+      - crates/app/examples/pictures.rs
+      - crates/app/src/choices.rs
+      - crates/app/src/page.html
+      - crates/app/src/page.rs
+      - crates/app/src/solo.rs
+      - crates/app/assets/WixMadeforDisplay.ttf
       - .github/workflows/browsers.yml
   workflow_dispatch:
 
