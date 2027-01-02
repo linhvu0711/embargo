@@ -708,7 +708,6 @@ function dialog(){const d=S.dlg,box=(h,p,a,c='',t='')=>`<div class="dlg ${c}" ro
  if(d.k==='used'){const n=d.used.map(s=>s.name).join(' and '),one=d.used.length===1;return box(`${esc(n)} ${one?'uses':'use'} this list`,`Pick another list for ${one?'it':'them'} first. Then you can delete ${esc(d.name)}.`,btn('dlg-x','Cancel')+(one?btn('open-used',`Open ${esc(n)}`,{c:'p',v:d.used[0].id}):btn('show-used','Show them',{c:'p'})),'',tile('cal','blue','l'))}
  if(d.k==='mac')return box(`“Embargo” wants access to control “${esc(d.app)}”`,'Embargo checks which site is open, so it can block the ones on your lists. It never saves what you visit.',btn('mac-no','Don’t Allow')+btn('mac-yes','Allow'),'mac')
  return ''}
-/* ---------- first run ---------- */
 const FIRST=['discord','zalo','messages','beeper','youtube.com','x.com','instagram.com','facebook.com','reddit.com','tiktok.com']
 const firstAll=f=>[...f.added,...FIRST.filter(x=>!f.added.includes(x))]
 // the search of the open form, or of the first run
