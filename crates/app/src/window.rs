@@ -8,7 +8,7 @@ use rune::{
     el, icon, row, text,
 };
 
-use crate::acts::Acts;
+use crate::acts::{Acts, Ticks};
 use crate::blocks::{StartForm, Starts};
 use crate::command::{self, Change, Command};
 use crate::dialogs::{Dialog, dialog};
@@ -407,6 +407,14 @@ impl Window {
         }
     }
 
+    /// The window got the keyboard, or lost it. The person may come from
+    /// System Settings.
+    pub fn focused(&mut self, focused: bool, _: &mut Tx) {
+        if focused && self.shows_permits() {
+            self.ask_macos(permits::Ask::Look);
+        }
+    }
+
     pub(crate) fn ask_to_allow(&mut self, browser: &str) {
         self.asks_person = self.on_permits.is_some();
         self.ask_macos(permits::Ask::Allow(browser.into()));
@@ -493,6 +501,14 @@ impl Acts for Window {
     fn ask_pass(&mut self, block: BlockId) {
         self.dialog = Some(Dialog::Pass(block));
     }
+
+    fn ticks(&self) -> Ticks {
+        if self.data.first_run.is_none() && self.page == Page::Blocks {
+            Ticks::of_blocks(&self.data)
+        } else {
+            Ticks::Never
+        }
+    }
 }
 
 pub fn spec() -> AppSpec<Window> {
@@ -516,10 +532,15 @@ fn on_key(_: &mut Window, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
+    let before = window.data.now;
     let mut changed = acts::each_second(window, tx);
-    // The person may have changed it in System Settings.
-    if changed && window.shows_permits() {
-        window.ask_macos(permits::Ask::Look);
+    // The person may allow one in System Settings, beside this window.
+    let mut browsers = window.permits.browsers.iter();
+    if window.data.now != before
+        && window.shows_permits()
+        && browsers.any(|browser| browser.sight.can_be_allowed())
+    {
+        window.ask_macos(permits::Ask::LookEachSecond);
     }
     let first = window.data.first_run.is_some();
     if std::mem::replace(&mut window.first_size, first) != first {

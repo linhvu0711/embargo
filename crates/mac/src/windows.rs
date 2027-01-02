@@ -13,7 +13,17 @@ use crate::Rect;
 pub struct Windows(Vec<(i32, Rect)>);
 
 impl Windows {
+    /// Those on layer 0, where an app's own windows are.
     pub fn on_screen() -> Windows {
+        Self::listed(|layer| layer == 0)
+    }
+
+    /// Those that stand above them, as a panel, a menu and the Dock do.
+    pub fn above() -> Windows {
+        Self::listed(|layer| layer > 0)
+    }
+
+    fn listed(on_layer: fn(i32) -> bool) -> Windows {
         let list = CGWindowListCopyWindowInfo(
             CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
             kCGNullWindowID,
@@ -24,7 +34,8 @@ impl Windows {
         // SAFETY: macOS documents this array as dictionaries keyed by string.
         let list: CFRetained<CFArray<CFDictionary<CFString, CFType>>> =
             unsafe { CFRetained::cast_unchecked(list) };
-        Windows(list.iter().filter_map(|window| normal(&window)).collect())
+        let windows = list.iter();
+        Windows(windows.filter_map(|one| read(&one, on_layer)).collect())
     }
 
     /// The windows of one process.
@@ -36,13 +47,12 @@ impl Windows {
     }
 }
 
-/// The owner and place of a window on layer 0, where an app's own windows
-/// are. Menus and the Dock sit on other layers.
-fn normal(window: &CFDictionary<CFString, CFType>) -> Option<(i32, Rect)> {
+/// The owner and place of a window, if it is on such a layer.
+fn read(window: &CFDictionary<CFString, CFType>, on_layer: fn(i32) -> bool) -> Option<(i32, Rect)> {
     // SAFETY: these are constant strings of the framework.
     let (layer, owner, bounds) = unsafe { (kCGWindowLayer, kCGWindowOwnerPID, kCGWindowBounds) };
     let number = |key| window.get(key)?.downcast_ref::<CFNumber>()?.as_i32();
-    if number(layer)? != 0 {
+    if !on_layer(number(layer)?) {
         return None;
     }
     let bounds = window.get(bounds)?;

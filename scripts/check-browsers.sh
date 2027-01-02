@@ -42,8 +42,12 @@ if pid="$(pgrep -x EmbargoApp)"; then
 fi
 
 # Terminal may press keys once it has the Accessibility permission.
-new_private_window() {
-  osascript -e 'tell application "System Events" to keystroke "n" using {command down, shift down}' >&2
+press() {
+  case "$1" in
+    private-window) keys='keystroke "n" using {command down, shift down}' ;;
+    any) keys='key code 105' ;; # F13, which does nothing in a browser
+  esac
+  osascript -e "tell application \"System Events\" to $keys" >&2
 }
 
 "$check/Contents/MacOS/EmbargoCheck" --list > "$work/browsers"
@@ -68,8 +72,8 @@ while IFS=$'\t' read -r id name <&3; do
       pkill -x EmbargoCheck || true
       break
     fi
-    if [ "$ask" = keys ]; then
-      if new_private_window; then echo pressed; else echo refused; fi >&5
+    if [ "$ask" != ended ]; then
+      if press "$ask"; then echo pressed; else echo refused; fi >&5
     fi
   done
   cat "$run/errors" >&2 || true

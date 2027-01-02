@@ -335,7 +335,8 @@ static SCREEN_SCENES: &[Scene<Screen>] = &[
     ("screen-browser", |screen| browser(focus, screen)),
 ];
 
-/// The block page as a file, which asks nobody: each answer is this state.
+/// The block page as a file, which asks nobody: each answer is this state,
+/// no news comes after it, and its clock stands still.
 fn page(name: &str) -> Option<String> {
     let (_, scene) = PAGE_SCENES.iter().find(|(known, _)| *known == name)?;
     let mut screen = Menu::new(data());
@@ -346,7 +347,11 @@ fn page(name: &str) -> Option<String> {
         "youtube.com"
     };
     let state = page::of_data(&screen.data, site);
-    let answer = format!("<script>fetch = async () => new Response(`{state}`)</script>");
+    let answer = format!(
+        "<script>Date.now = () => 0; fetch = async (path) => \
+         path.includes('/state/') ? new Promise(() => {{}}) : \
+         new Response(`{state}`, {{ headers: {{ News: 0 }} }})</script>"
+    );
     let html = page::HTML.replace("/SECRET/font", "font.ttf");
     Some(html.replacen("<script", &format!("{answer}<script"), 1))
 }
@@ -419,7 +424,6 @@ fn first_run(window: &mut Window) {
         .map(|(id, name)| model::App {
             id: id.into(),
             name: name.into(),
-            icon: None,
             here: true,
         })
         .into();
@@ -689,7 +693,6 @@ fn data() -> Data {
             .map(|name| model::App {
                 id: name.into(),
                 name: name.into(),
-                icon: None,
                 here: true,
             })
             .into(),

@@ -1,6 +1,6 @@
 //! The block page: what a browser shows in place of a blocked site. The page
 //! itself is `page.html`. It draws what `state` says and sends back what the
-//! person pressed.
+//! person pressed. Between two answers it counts down by itself.
 
 use embargo_core::{Access, BreakLength, Press, Target, View};
 use serde_json::{Value, json};
@@ -10,9 +10,7 @@ use crate::choices::{About, Choice, Pass, about_time, about_time_alone, choices}
 use crate::look::Tone;
 use crate::marks::site_mark;
 use crate::model::{Act, BlockId, Data, Level, Running};
-use crate::ring::lit;
 use crate::solo::Solo;
-use crate::time::left;
 use crate::view::Rules;
 
 /// `SECRET` in it stands for the secret of the page's own address.
@@ -57,6 +55,7 @@ fn of_solo(data: &Data, solo: &Solo, site: &str) -> Value {
         Access::Over => "over",
     };
     json!({
+        "now": data.now.seconds(),
         "site": site,
         "mark": site_mark(site),
         "access": access,
@@ -98,8 +97,8 @@ fn block(data: &Data, block: &Running, many: bool) -> Value {
         "chip": block.level.name(),
         "tone": block.on_break.map_or(level(block.level), |_| "break"),
         "wall": [wall.0, wall.1],
-        "lit": lit(span, data.now),
-        "time": left(span.until - data.now),
+        "from": span.from.seconds(),
+        "until": span.until.seconds(),
         "under": under,
         "about": about,
         "small": choices.small,

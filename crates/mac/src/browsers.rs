@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::mem;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
@@ -12,15 +13,22 @@ use std::time::{Duration, Instant};
 
 use embargo_core::{Answer, Watch, Why};
 use objc2::rc::autoreleasepool;
+use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
 
 use crate::Shared;
 use crate::apple_events::{Code, Descriptor, Failure, Permission, Target};
 use crate::block_page::{BlockPage, Swapped};
 use crate::permits;
 use crate::system::by_id;
+use crate::wake::Wake;
 
 const ROUND_IN_FRONT: Duration = Duration::from_millis(150);
 const ROUND_BEHIND: Duration = Duration::from_secs(1);
+
+/// With no key, click or move of the mouse for this long, the browser in
+/// front is asked as rarely as one behind.
+const AT_WORK: Duration = Duration::from_secs(3);
+
 const EVENT_LIMIT: Duration = Duration::from_secs(2);
 
 /// How long a browser gets to load the block page before it is told again.
@@ -124,6 +132,7 @@ pub(crate) enum Hold {
 pub(crate) struct Watched {
     in_front: AtomicBool,
     hold: Mutex<Hold>,
+    wake: Arc<Wake>,
 }
 
 impl Watched {
@@ -132,10 +141,12 @@ impl Watched {
         pid: i32,
         held: Shared,
         page: BlockPage,
+        wake: Arc<Wake>,
     ) -> io::Result<Arc<Watched>> {
         let watched = Arc::new(Watched {
             in_front: AtomicBool::new(true),
             hold: Mutex::new(Hold::Free),
+            wake: wake.clone(),
         });
         let watching = Arc::downgrade(&watched);
         thread::Builder::new()
@@ -151,13 +162,16 @@ impl Watched {
                     started: Instant::now(),
                     watch: Watch::default(),
                 };
-                watcher.run(watching);
+                watcher.run(watching, &wake);
             })?;
         Ok(watched)
     }
 
     pub(crate) fn set_in_front(&self, in_front: bool) {
-        self.in_front.store(in_front, Ordering::Relaxed);
+        let was_in_front = self.in_front.swap(in_front, Ordering::Relaxed);
+        if in_front && !was_in_front {
+            self.wake.news();
+        }
     }
 
     pub(crate) fn hold(&self) -> Hold {
@@ -165,8 +179,29 @@ impl Watched {
     }
 
     fn set_hold(&self, hold: Hold) {
-        *self.hold.lock().unwrap() = hold;
+        let was = mem::replace(&mut *self.hold.lock().unwrap(), hold);
+        if was != hold {
+            self.wake.news();
+        }
     }
+}
+
+/// Ends soon while a person is at work, and at news.
+fn sleep_in_front(wake: &Wake, seen: &mut u64) {
+    let (start, before) = (Instant::now(), *seen);
+    while *seen == before && start.elapsed() < ROUND_BEHIND {
+        wake.sleep(seen, Some(ROUND_IN_FRONT));
+        if seconds_since_input() < AT_WORK.as_secs_f64() {
+            return;
+        }
+    }
+}
+
+/// macOS tells this with no permission: when, and not what.
+fn seconds_since_input() -> f64 {
+    // `kCGAnyInputEventType`, which the crate has no name for.
+    let any = CGEventType(!0);
+    CGEventSource::seconds_since_last_event_type(CGEventSourceStateID::CombinedSessionState, any)
 }
 
 struct Watcher {
@@ -182,19 +217,20 @@ struct Watcher {
 }
 
 impl Watcher {
-    fn run(mut self, watching: Weak<Watched>) {
+    fn run(mut self, watching: Weak<Watched>, wake: &Wake) {
+        let mut seen = 0;
         while let Some(watched) = watching.upgrade() {
             if let Some(answer) = autoreleasepool(|_| self.ask(&watched)) {
                 let why = self.watch.hear(answer, self.started.elapsed());
                 watched.set_hold(why.map_or(Hold::Free, Hold::Blocked));
             }
-            let round = if watched.in_front.load(Ordering::Relaxed) {
-                ROUND_IN_FRONT
-            } else {
-                ROUND_BEHIND
-            };
+            let in_front = watched.in_front.load(Ordering::Relaxed);
             drop(watched);
-            thread::sleep(round);
+            if in_front {
+                sleep_in_front(wake, &mut seen);
+            } else {
+                wake.sleep(&mut seen, Some(ROUND_BEHIND));
+            }
         }
     }
 

@@ -8,9 +8,11 @@ use embargo_app::view::Rules;
 use embargo_app::window::Window;
 use embargo_core::View;
 use embargo_mac::place_of_icon;
-use rune::{App, OverlayHandle, OverlayPlacement, Tray, TrayError, TrayEvent, TrayIcon, TraySpec};
+use rune::{
+    App, OverlayHandle, OverlayPlacement, Pixels, Tray, TrayError, TrayEvent, TrayIcon, TraySpec,
+};
 
-use crate::{ICON_SIDE, in_background, read_icons};
+use crate::{AskedBy, ask_for_icon};
 
 /// 22 points at twice the pixels. macOS colors them to suit the menu bar.
 const MARK: &[u8] = include_bytes!("../assets/menu-bar.png");
@@ -53,7 +55,10 @@ impl MenuBar {
         rules: impl Rules + Send + 'static,
         go: fn(Go),
     ) -> Result<(), TrayError> {
-        self.menu.update(move |menu, _| *menu = Menu::of(rules, go));
+        self.menu.update(move |menu, _| {
+            *menu = Menu::of(rules, go);
+            menu.data.ask_icon = Some(|id| ask_for_icon(AskedBy::Menu, id));
+        });
         let spec = TraySpec::new("embargo", "Embargo", icon(false)?).tooltip("Embargo");
         let tray = Tray::new(spec, |event| {
             if let TrayEvent::Activate { .. } = event {
@@ -81,6 +86,10 @@ impl MenuBar {
             tray.set_title(now.1.as_str());
         }
         *shown = now;
+    }
+
+    pub fn add_icons(&self, icons: Vec<(String, Option<Pixels>)>) {
+        self.menu.update(|menu, _| menu.data.add_icons(icons));
     }
 
     pub fn close(&self) {
@@ -123,14 +132,8 @@ impl MenuBar {
             width: menu::PANEL_WIDTH,
             height: 0.0,
         }));
-        self.menu.update(move |menu, _| {
-            menu.open(display.height as f32);
-            let ids = menu.data.without_icons();
-            in_background("menu-icons", move || {
-                let icons = read_icons(ids, ICON_SIDE);
-                self.menu.update(move |menu, _| menu.data.add_icons(icons));
-            });
-        });
+        self.menu
+            .update(move |menu, _| menu.open(display.height as f32));
         *self.open.lock().unwrap() = Open::Yes;
         self.menu.show();
         self.menu.request_keys();

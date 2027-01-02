@@ -1,11 +1,12 @@
 //! The small picture of an app or a site: its own icon, its logo, or its first
 //! letter. `docs/site-logos.md` says where each logo comes from.
 
-use rune::{Color, El, Icon, el, icon, oklch, row, text};
+use rune::{Color, El, Icon, Tx, el, icon, oklch, row, text};
 use serde_json::{Value, json};
 
+use crate::acts::Acts;
 use crate::look::{cast, font};
-use crate::model::{App, Item};
+use crate::model::{Data, Item};
 
 /// How wide a picture is with the clear space around it, without it, and how
 /// large its letter is. One that floats has a deep shadow. A letter with no
@@ -72,13 +73,19 @@ impl Size {
     }
 }
 
-pub fn item_icon(item: &Item, apps: &[App], size: Size) -> El {
+pub fn item_icon<S: Acts>(item: &Item, data: &Data, size: Size) -> El {
+    named_icon::<S>(item, data.name(item), data, size)
+}
+
+/// For an app that may not be in `data` yet. The first letter of its name
+/// stands in for its icon until that is read, which starts when a person can
+/// see it.
+pub fn named_icon<S: Acts>(item: &Item, name: &str, data: &Data, size: Size) -> El {
     let space = el().size(size.outer, size.outer).center();
     match item {
         Item::App(id) => {
-            let app = apps.iter().find(|app| app.id == *id);
             // An app's own icon has the clear space in it.
-            if let Some(pixels) = app.and_then(|app| app.icon.as_ref()) {
+            if let Some(pixels) = data.icon(id) {
                 let icon = space.pixels(pixels);
                 return if size.floats {
                     icon.drop_shadow(0.0, 6.0, 20.0, Color::BLACK.alpha(0.3))
@@ -86,14 +93,25 @@ pub fn item_icon(item: &Item, apps: &[App], size: Size) -> El {
                     icon
                 };
             }
-            space.child(letter(app.map_or(id, |app| &app.name), size))
+            let wanted = id.clone();
+            space
+                // Else a row that gets another app says nothing about it.
+                .key(format!("icon-{id}"))
+                .on_visible(move |screen: &mut S, visible, tx: &mut Tx| {
+                    if visible {
+                        screen.data_mut().want_icon(&wanted);
+                    }
+                    // Nothing looks different yet.
+                    tx.live_only();
+                })
+                .child(letter(name, size))
         }
         Item::Site(address) => match SITES.iter().find(|site| site.address == address) {
             Some(site) => {
                 let logo = icon(&site.logo, size.inner * 0.6).color(Color::WHITE);
                 space.child(ground(size, site.colors).child(logo))
             }
-            None => space.child(letter(address.trim_start_matches("www."), size)),
+            None => space.child(letter(name.trim_start_matches("www."), size)),
         },
     }
 }

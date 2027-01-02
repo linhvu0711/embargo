@@ -8,17 +8,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# GitHub's Macs read up to twice what a real Mac reads.
-idle_cpu=1
-[ -z "${GITHUB_ACTIONS:-}" ] || idle_cpu=2
 # 1.5 times the highest of 10 runs on GitHub's Macs, rounded up to the next
-# 50 ms, 5 MB or 0.5%. The idle CPU has a goal of its own.
+# 50 ms, 5 MB or 0.5%. A limit never goes up, so start-up, hiding an app, the
+# window and the idle memory keep an older one. The idle CPU has a goal of its
+# own.
 LIMITS="Start-up|750|ms
 Hiding an app|550|ms
+Block screen|350|ms
 Window|300|ms
-Idle CPU|$idle_cpu|%
+Idle CPU|0.5|%
 Idle memory|30|MB
-Busy CPU|2|%"
+Window memory|50|MB
+Busy CPU|1|%"
 
 TRIES=5
 # Of the idle and the busy measurement. Each is long, so one round.
@@ -92,8 +93,10 @@ measure_use() {
   after="$(cpu_seconds "$pid")"
   awk -v before="$before" -v after="$after" -v seconds="$seconds" -v at="$side	$name" \
     'BEGIN { printf "%s CPU\t%.2f\n", at, (after - before) / seconds * 100 }'
-  [ "$name" = Idle ] || return 0
-  footprint -f bytes "$pid" | awk -v at="$side	$name" '/Footprint:/ {
+  [ "$name" != Idle ] || measure_memory "$side" "$name"
+}
+measure_memory() {
+  footprint -f bytes "$(pgrep -x EmbargoApp)" | awk -v at="$1	$2" '/Footprint:/ {
     for (i = 1; i < NF; i++) if ($i == "Footprint:") { printf "%s memory\t%.1f\n", at, $(i + 1) / 1000000; found = 1; exit }
   } END { exit !found }'
 }
@@ -119,6 +122,13 @@ measure_idle() {
   open -a Safari https://example.com/
   bash scripts/wait-for.sh 60 "a window of Safari" bash scripts/has-window.sh Safari
   measure_use "$side" Idle "$IDLE_SECONDS"
+  # The list of apps and their icons come a moment after the window.
+  open "${!side}"
+  bash scripts/wait-for.sh 30 "Embargo's window" bash scripts/has-window.sh Embargo
+  sleep 4
+  target/release/measure close
+  sleep 8
+  measure_memory "$side" Window
   quit EmbargoApp
 }
 

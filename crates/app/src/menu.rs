@@ -7,13 +7,13 @@ use rune::{
     ScrollSpec, SystemMaterial, Tx, col, el, row, text,
 };
 
-use crate::acts::{self, Acts};
+use crate::acts::{self, Acts, Ticks};
 use crate::blocks::{Starts, form_in_place};
 use crate::dialogs::pass_words;
 use crate::look::{Look, font, title};
 use crate::model::{BlockId, Data, Level, ListId};
 use crate::parts::{self, Kind, button, menu_row};
-use crate::time::{left, short};
+use crate::time::short;
 use crate::view::Rules;
 use crate::window::{Page, Quick};
 use crate::{appearance, card, icons, lists};
@@ -99,6 +99,11 @@ impl Menu {
         self.quick.list = Some(list);
     }
 
+    /// None also when the block it asks about is over.
+    fn pass_words(&self) -> Option<(String, String)> {
+        pass_words(&self.data, self.pass?)
+    }
+
     fn end_locked(&mut self) {
         if let Some(block) = self.pass.take() {
             self.use_pass(block);
@@ -122,6 +127,14 @@ impl Acts for Menu {
     fn ask_pass(&mut self, block: BlockId) {
         self.pass = Some(block);
     }
+
+    fn ticks(&self) -> Ticks {
+        // The question takes the place of the blocks.
+        match self.pass_words() {
+            Some(_) => Ticks::Never,
+            None => Ticks::of_blocks(&self.data),
+        }
+    }
 }
 
 impl Starts for Menu {
@@ -144,7 +157,7 @@ impl Starts for Menu {
 pub fn in_bar(view: &View) -> (bool, String) {
     let breaks = view.running.iter().filter_map(|block| block.break_until);
     if let Some(until) = breaks.map(|until| until.at.0).min() {
-        return (true, left(until - view.now.at.0));
+        return (true, short(until - view.now.at.0));
     }
     let ends = view.running.iter().map(|block| block.seconds_left).max();
     (false, ends.map(short).unwrap_or_default())
@@ -183,8 +196,7 @@ fn view(menu: &Menu, cx: &mut Cx<Menu>) -> El {
     let look = &appearance::look(menu.data.appearance, cx);
     let data = &menu.data;
     let line = || el().h(1.0).mx(8.0).my(7.0).fill(look.line);
-    let asks = menu.pass.and_then(|id| pass_words(data, id));
-    let top = match asks {
+    let top = match menu.pass_words() {
         Some(words) => pass(look, words),
         None => blocks(menu, look),
     };

@@ -6,8 +6,8 @@ use crate::acts::Acts;
 use crate::choices::{About, Choices, Pass, about_time, about_time_alone, choices};
 use crate::icons;
 use crate::look::{self, Look, Tone, font, title};
-use crate::marks::{self, item_icon};
-use crate::model::{Act, App, Data, Item, Level, Running};
+use crate::marks::{self, named_icon};
+use crate::model::{Act, Data, Item, Level, Running};
 use crate::parts::{self, Kind};
 use crate::ring::{lit, ring};
 use crate::time::left;
@@ -115,7 +115,8 @@ pub fn large<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> 
                 .opacity(0.92),
         );
     let items = list.map(|list| &list.items[..]).unwrap_or_default();
-    let scene = scene(SCENE, items, &PLACES, &data.apps)
+    let items = items.iter().map(|item| (item, data.name(item)));
+    let scene = scene::<S>(SCENE, items, &PLACES, data)
         .mt(-12.0)
         .mb(10.0)
         .child(middle(wall(data, block, size, EDGE)))
@@ -139,12 +140,16 @@ pub fn large<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> 
         .child(col().padding(16.0).child(top).child(scene).child(strip))
 }
 
-/// The items around a ring. The caller puts in the ring.
-pub fn scene(height: f32, items: &[Item], places: &[Place], apps: &[App]) -> El {
-    let items = items
-        .iter()
-        .zip(places)
-        .map(|(item, &(x, y, size))| middle(item_icon(item, apps, size.floating()).offset(x, y)));
+/// The items around a ring, each with its name. The caller puts in the ring.
+pub fn scene<'a, S: Acts>(
+    height: f32,
+    items: impl Iterator<Item = (&'a Item, &'a str)>,
+    places: &[Place],
+    data: &Data,
+) -> El {
+    let items = items.zip(places).map(|((item, name), &(x, y, size))| {
+        middle(named_icon::<S>(item, name, data, size.floating()).offset(x, y))
+    });
     el().h(height).children(items)
 }
 
@@ -205,6 +210,12 @@ pub fn small<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> 
 pub fn on_screen<S: Acts>(data: &Data, block: &Running, look: &Look, width: f32) -> El {
     let controls = controls::<S>(data, block, look, IN_ROW, Pass::Elsewhere).w(270.0);
     row_of(data, block, true, controls, width)
+}
+
+/// How high this many rows usually are on the block screen.
+pub fn rows_height(count: usize, gap: f32) -> f32 {
+    let count = count as f32;
+    count * SMALL_HEIGHT + (count - 1.0) * gap
 }
 
 fn row_of(data: &Data, block: &Running, roomy: bool, controls: El, width: f32) -> El {

@@ -1,6 +1,8 @@
 //! Answers what the rules ask about this Mac.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use embargo_core::{App, NEVER_BLOCKED, Timestamp};
@@ -19,6 +21,10 @@ const FOLDERS: [&str; 4] = [
 /// Where macOS keeps Safari, apart from its other apps.
 const SAFARI: &str = "/System/Cryptexes/App/System/Applications";
 
+/// How long the time zone is kept. Under the second between two looks of the
+/// engine, so the second look after a change has the new zone.
+const ZONE_TIME: Duration = Duration::from_millis(900);
+
 pub struct System;
 
 impl embargo_core::Mac for System {
@@ -32,13 +38,23 @@ impl embargo_core::Mac for System {
 
     fn offset_at(&self, at: Timestamp) -> i32 {
         autoreleasepool(|_| {
-            // macOS remembers the first zone it gave, also after the person
-            // went to another one.
-            NSTimeZone::resetSystemTimeZone();
+            forget_old_zone();
             let date = NSDate::dateWithTimeIntervalSince1970(at.0 as f64);
             let seconds = NSTimeZone::systemTimeZone().secondsFromGMTForDate(&date);
             seconds as i32
         })
+    }
+}
+
+/// macOS remembers the first zone it gave, also after the person went to
+/// another one. To read it again costs much, and the rules ask many times in
+/// one look.
+fn forget_old_zone() {
+    static FORGOTTEN: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut forgotten = FORGOTTEN.lock().unwrap();
+    if forgotten.is_none_or(|at| at.elapsed() >= ZONE_TIME) {
+        NSTimeZone::resetSystemTimeZone();
+        *forgotten = Some(Instant::now());
     }
 }
 

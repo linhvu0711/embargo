@@ -2,22 +2,38 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::ptr::NonNull;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use block2::RcBlock;
 use embargo_core::{Step, Why, next_step};
 use objc2::rc::{Retained, autoreleasepool};
-use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
-use objc2_foundation::{NSArray, NSString};
+use objc2_app_kit::{
+    NSApplicationActivationOptions, NSRunningApplication, NSWorkspace,
+    NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidLaunchApplicationNotification,
+    NSWorkspaceDidUnhideApplicationNotification, NSWorkspaceWillLaunchApplicationNotification,
+};
+use objc2_foundation::{NSArray, NSNotification, NSString};
 
 use crate::block_page::BlockPage;
 use crate::browsers::{Browser, Hold, Watched};
 use crate::displays::{display_of, display_with_pointer};
+use crate::wake::Wake;
 use crate::windows::Windows;
 use crate::{Cover, Event, Opened, Place, Rect, Shared};
 
-const ROUND: Duration = Duration::from_millis(150);
+/// For what macOS did not report.
+const ROUND: Duration = Duration::from_secs(1);
+/// While a blocked app still has to go.
+const ROUND_BUSY: Duration = Duration::from_millis(150);
+const ROUND_QUICK: Duration = Duration::from_millis(30);
+
+/// How long the rounds stay quick after macOS reported an app: its windows
+/// come later than the notice.
+const QUICK_TIME: Duration = Duration::from_secs(1);
 
 pub(crate) type OnEvent = Arc<dyn Fn(Event) + Send + Sync>;
 
@@ -56,13 +72,19 @@ impl Pick {
 pub(crate) fn watch(
     held: Shared,
     opened: Opened,
+    wake: Arc<Wake>,
     browsers: &'static [Browser],
     page: BlockPage,
     on_event: OnEvent,
 ) -> io::Result<()> {
+    let reported = Arc::new(AtomicBool::new(false));
+    listen(reported.clone(), wake.clone());
     let mut watcher = Watcher {
         held,
         opened,
+        wake,
+        reported,
+        reported_at: None,
         browsers,
         page,
         on_event,
@@ -73,17 +95,47 @@ pub(crate) fn watch(
         shown: None,
     };
     thread::Builder::new().name("apps".into()).spawn(move || {
+        let mut seen = 0;
         loop {
-            autoreleasepool(|_| watcher.round());
-            thread::sleep(ROUND);
+            let limit = autoreleasepool(|_| watcher.round());
+            watcher.wake.sleep(&mut seen, limit);
         }
     })?;
     Ok(())
 }
 
+/// Sets `reported` and gives news each time an app starts, comes to the front
+/// or shows again.
+fn listen(reported: Arc<AtomicBool>, wake: Arc<Wake>) {
+    let hear = RcBlock::new(move |_: NonNull<NSNotification>| {
+        reported.store(true, Ordering::Relaxed);
+        wake.news();
+    });
+    let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    // SAFETY: macOS sets these names before this program runs.
+    let names = unsafe {
+        [
+            NSWorkspaceWillLaunchApplicationNotification,
+            NSWorkspaceDidLaunchApplicationNotification,
+            NSWorkspaceDidActivateApplicationNotification,
+            NSWorkspaceDidUnhideApplicationNotification,
+        ]
+    };
+    for name in names {
+        // SAFETY: the block holds a flag and a wake, which any thread may use.
+        unsafe {
+            center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &hear);
+        }
+    }
+}
+
 struct Watcher {
     held: Shared,
     opened: Opened,
+    wake: Arc<Wake>,
+    /// macOS reported an app that no round looked at yet.
+    reported: Arc<AtomicBool>,
+    reported_at: Option<Instant>,
     browsers: &'static [Browser],
     page: BlockPage,
     on_event: OnEvent,
@@ -95,10 +147,21 @@ struct Watcher {
 }
 
 impl Watcher {
-    fn round(&mut self) {
+    /// Gives the time until the next round, or `None` when only news can
+    /// bring work.
+    fn round(&mut self) -> Option<Duration> {
+        if self.reported.swap(false, Ordering::Relaxed) {
+            self.reported_at = Some(Instant::now());
+        }
         // Before what is blocked: a person can open an app only after that changed.
         let opened = self.opened.lock().unwrap().take();
         let held = self.held.lock().unwrap().clone();
+        let nothing_held = held.apps.is_empty() && held.sites.is_empty();
+        let nothing_left =
+            self.blocked.is_empty() && self.watched.is_empty() && self.shown.is_none();
+        if nothing_held && nothing_left && opened.is_none() {
+            return None;
+        }
         let mut running = Vec::new();
         for id in &held.apps {
             running.extend(processes(id).into_iter().map(|app| (app, Some(Why::App))));
@@ -158,12 +221,29 @@ impl Watcher {
             }
         }
         self.show(covered.or_else(|| self.hidden_last.clone()));
+        Some(self.pause())
+    }
+
+    fn pause(&self) -> Duration {
+        let quick = |at: Instant| at.elapsed() < QUICK_TIME;
+        let busy =
+            |one: &Blocked| one.asking || one.on_screen_since.is_some() || one.told.is_none();
+        if self.reported_at.is_some_and(quick) {
+            ROUND_QUICK
+        } else if self.blocked.values().any(busy) {
+            ROUND_BUSY
+        } else {
+            ROUND
+        }
     }
 
     /// A thread that can't start now is tried again next round.
     fn watch_tabs(&self, browser: &'static Browser, pid: i32) -> Option<Arc<Watched>> {
         let known = self.watched.get(&pid).cloned();
-        known.or_else(|| Watched::start(browser, pid, self.held.clone(), self.page.clone()).ok())
+        known.or_else(|| {
+            let (held, page) = (self.held.clone(), self.page.clone());
+            Watched::start(browser, pid, held, page, self.wake.clone()).ok()
+        })
     }
 
     /// Show a browser again that was hidden while macOS asked about it.

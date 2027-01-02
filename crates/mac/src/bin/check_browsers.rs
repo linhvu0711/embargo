@@ -6,8 +6,8 @@
 //! check_browsers <bundle id> <folder> [--times]
 //!     Writes `result.txt` in the folder, one line per case. With --times,
 //!     also how long 20 swaps took. The folder holds two pipes: the check
-//!     writes `keys` to `asks`, and the script writes `pressed` or `refused`
-//!     to `answers`.
+//!     writes the keys it needs to `asks`, `private-window` or `any`, and the
+//!     script writes `pressed` or `refused` to `answers`.
 //!
 //! No line holds a page address.
 
@@ -252,14 +252,14 @@ static FILES: PageFiles = PageFiles {
 impl Page for Fixed {
     fn state(&self, _: &Swapped) -> String {
         r##"{
-            "site": "youtube.com", "mark": {"ground": "#ff0000", "letter": "Y"},
+            "now": 1798634172, "site": "youtube.com", "mark": {"ground": "#ff0000", "letter": "Y"},
             "access": "blocked", "many": false, "tone": "hard",
             "title": "youtube.com is blocked", "line": "Social, until 17:00",
             "lengths": [5, 30, 5],
             "blocks": [{
                 "id": 2, "name": "Social", "level": "hard", "chip": "Hard",
-                "tone": "hard", "wall": [10.5, 23.0], "lit": 29,
-                "time": "2:23:48", "under": "until 17:00",
+                "tone": "hard", "wall": [10.5, 23.0],
+                "from": 1798628400, "until": 1798642800, "under": "until 17:00",
                 "about": {"pick": 5}, "small": "after a 30 s wait",
                 "buttons": [
                     {"key": "ask", "main": true, "words": "Take 5 min", "press": {"Break": 5}},
@@ -486,7 +486,7 @@ impl Check<'_> {
                 let Some(before) = self.window_ids() else {
                     return Outcome::Failed;
                 };
-                let pressed = self.press_keys();
+                let pressed = self.press("private-window");
                 if pressed != Outcome::Passed {
                     return pressed;
                 }
@@ -502,7 +502,7 @@ impl Check<'_> {
 
     /// The script presses the keys: it runs in the person's Terminal, which
     /// may already have the Accessibility permission.
-    fn press_keys(&self) -> Outcome {
+    fn press(&self, keys: &str) -> Outcome {
         let (sender, answers) = mpsc::channel();
         let pipe = self.folder.join("answers");
         // It ends with this process when no answer comes.
@@ -516,7 +516,7 @@ impl Check<'_> {
                     let _ = sender.send(answer);
                 }
             })
-            .and_then(|_| fs::write(self.folder.join("asks"), "keys\n"));
+            .and_then(|_| fs::write(self.folder.join("asks"), format!("{keys}\n")));
         if let Err(error) = asked {
             self.explain(&format!("can't ask the script for keys: {error}"));
             return Outcome::Failed;
@@ -537,6 +537,13 @@ impl Check<'_> {
         if let Some(window) = self.open_window() {
             let tab = self.tab_of(&window, 1);
             for n in 0..TRIES {
+                // A person touches the Mac before a page opens. With no touch
+                // for 3 seconds, Embargo looks for blocked pages less often.
+                let pressed = self.press("any");
+                if pressed != Outcome::Passed {
+                    self.close(&window);
+                    return line(self.browser, "20 swaps", pressed);
+                }
                 // A try starts at another point between two rounds each time.
                 thread::sleep(PAUSE * 4 + Duration::from_millis(37 * n as u64 % 150));
                 let start = Instant::now();

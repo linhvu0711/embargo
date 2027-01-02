@@ -161,6 +161,19 @@ const make = (tag, name, ...inside) => {
 }
 
 let state
+/** Embargo's clock less this one, in seconds. */
+let ahead = 0
+const clock = () => Math.floor(Date.now() / 1000)
+const secondsLeft = (block) => Math.max(0, block.until - clock() - ahead)
+/** As `lit` in ring.rs. */
+const lit = (block) => Math.min(BLOCKS, Math.ceil((secondsLeft(block) / (block.until - block.from)) * BLOCKS))
+/** As `left` in time.rs. */
+const left = (block) => {
+  const seconds = secondsLeft(block)
+  const two = (count) => String(count).padStart(2, '0')
+  const [hours, minutes] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60]
+  return hours ? `${hours}:${two(minutes)}:${two(seconds % 60)}` : `${minutes}:${two(seconds % 60)}`
+}
 /** The lengths a person moved a slider to. */
 const picks = new Map()
 
@@ -187,7 +200,7 @@ const light = (wall, lit) => {
   for (const bar of wall.children) bar.classList.toggle('on', bar.dataset.n >= BLOCKS - lit)
 }
 
-const time = (block) => make('div', `time${block.time.length > 7 ? ' long' : ''}`, block.time)
+const time = (block) => make('div', `time${left(block).length > 7 ? ' long' : ''}`, left(block))
 
 const button = (key, words, main, press) => {
   const it = make('button', `b ${key}${main ? ' main' : ''}`, ICONS[key] && svg(ICONS[key]), words)
@@ -256,7 +269,7 @@ const card = (block) => {
   const it = make(
     'article',
     `card ${block.tone}`,
-    ring(block.lit, block.wall, block.tone === 'break', make('div', 'mid', picture)),
+    ring(lit(block), block.wall, block.tone === 'break', make('div', 'mid', picture)),
     make('div', '', name, time(block), make('div', 'under', block.under)),
     controls(block),
   )
@@ -275,15 +288,18 @@ const solo = () => {
     text.prepend(chip(block))
     text.append(controls(block) ?? '')
     const middle = make('div', 'mid', time(block), block.under && make('div', 'under', block.under))
-    const it = make('main', 'solo', ring(block.lit, block.wall, false, mark(), middle), text)
+    const it = make('main', 'solo', ring(lit(block), block.wall, false, mark(), middle), text)
     it.dataset.block = block.id
     return it
   }
   // Asking first gives this page back to an Embargo that has restarted.
-  const press = async () => (await ask('state')) && go()
+  const press = async () => {
+    const [known] = await ask('state')
+    if (known) go()
+  }
   const end = button('', 'End break', false, () => send(block.id, 'EndBreak'))
   text.append(make('div', 'controls', make('div', 'buttons', button('go', `Go to ${state.site}`, true, press), end)))
-  const it = make('main', 'solo', ring(block.lit, block.wall, true, make('div', 'mid', mark())), text)
+  const it = make('main', 'solo', ring(lit(block), block.wall, true, make('div', 'mid', mark())), text)
   it.dataset.block = block.id
   return it
 }
@@ -296,27 +312,29 @@ const many = () =>
     make('div', 'cards', ...state.blocks.map(card)),
   )
 
-/** All but what changes each second. */
-const shape = (it) => JSON.stringify(it, (key, value) => (key === 'time' || key === 'lit' ? undefined : (value ?? undefined)))
+/** All but the time. */
+const shape = (it) => JSON.stringify(it, (key, value) => (key === 'now' ? undefined : (value ?? undefined)))
+
+const tick = () => {
+  for (const block of state.blocks) {
+    const at = document.querySelector(`[data-block="${block.id}"]`)
+    light(at.querySelector('.wall'), lit(block))
+    at.querySelector('.time')?.replaceChildren(left(block))
+  }
+}
 
 const draw = (next) => {
   const same = state && shape(state) === shape(next)
   state = next
-  if (!same) {
-    const at = document.activeElement?.closest('[data-key]')
-    const key = at?.dataset.key
-    const block = at?.closest('[data-block]')?.dataset.block
-    document.title = state.title
-    document.body.className = state.tone
-    document.body.replaceChildren(state.many ? many() : solo())
-    if (key) document.querySelector(`[data-block="${block}"] [data-key="${key}"]`)?.focus()
-    return
-  }
-  for (const block of state.blocks) {
-    const at = document.querySelector(`[data-block="${block.id}"]`)
-    light(at.querySelector('.wall'), block.lit)
-    at.querySelector('.time')?.replaceChildren(block.time)
-  }
+  ahead = state.now - clock()
+  if (same) return tick()
+  const at = document.activeElement?.closest('[data-key]')
+  const key = at?.dataset.key
+  const block = at?.closest('[data-block]')?.dataset.block
+  document.title = state.title
+  document.body.className = state.tone
+  document.body.replaceChildren(state.many ? many() : solo())
+  if (key) document.querySelector(`[data-block="${block}"] [data-key="${key}"]`)?.focus()
 }
 
 let opened = false
@@ -344,7 +362,8 @@ const keepBehind = async () => {
   } catch {}
 }
 
-/** Embargo may have quit. Then the page stays as it is. */
+/** The state, and the number of the news it has. Embargo may have quit. Then
+    there is none, and the page stays as it is. */
 const ask = async (path, options) => {
   try {
     const address = `${location.pathname}/${path}`
@@ -353,32 +372,58 @@ const ask = async (path, options) => {
       await fetch(location.pathname, { method: 'PUT', body: behind })
       answer = await fetch(address, options)
     }
-    return answer.ok ? await answer.json() : null
+    return answer.ok ? [await answer.json(), answer.headers.get('News')] : []
   } catch {
-    return null
+    return []
   }
 }
 
 /** An older answer must not hide what a press changed. */
 let asked = 0
-const look = async () => {
+/** Gives the number of the news. Embargo answers `state` at once, and
+    `state/<number>` when there is newer news. */
+const look = async (path, signal) => {
   const mine = ++asked
-  const next = await ask('state')
+  const [next, news] = await ask(path, { signal })
   if (!next || mine !== asked) return
   // Why the last press did nothing stays there until the next one.
   for (const block of next.blocks) block.refused = state?.blocks.find((old) => old.id === block.id)?.refused
   show(next)
+  return news
 }
+
+/** Ends the request that waits for news. */
+let waiting
+const stop = () => {
+  waiting?.abort()
+  waiting = undefined
+}
+/** Waits for news after this one, for as long as a person sees the page. */
+const follow = async (news) => {
+  stop()
+  if (document.hidden) return
+  const mine = (waiting = new AbortController())
+  while (mine === waiting) {
+    news = await look(news ? `state/${news}` : 'state', mine.signal)
+    // A lost request is tried again.
+    if (!news) await new Promise((done) => setTimeout(done, 1000))
+  }
+}
+
 const send = async (block, press) => {
+  stop()
   const mine = ++asked
-  const next = await ask('act', { method: 'POST', body: JSON.stringify([block, press]) })
-  if (!next || mine !== asked) return
-  show(next)
-  if (press.Break && next.access === 'break') go()
+  const [next, news] = await ask('act', { method: 'POST', body: JSON.stringify([block, press]) })
+  if (mine !== asked) return
+  if (next) {
+    show(next)
+    if (press.Break && next.access === 'break') go()
+  }
+  follow(news)
 }
 
 addEventListener('DOMContentLoaded', async () => {
-  await look()
+  follow(await look('state'))
   // The second frame starts once the first one is painted.
   requestAnimationFrame(() =>
     // Embargo may have quit. Then nobody needs to know that the page is shown.
@@ -387,13 +432,13 @@ addEventListener('DOMContentLoaded', async () => {
   if (!behind) keepBehind()
   const eachSecond = () => {
     setTimeout(() => {
-      if (!document.hidden) look()
+      if (state && !document.hidden) tick()
       eachSecond()
     }, 1000 - (Date.now() % 1000))
   }
   eachSecond()
 })
-document.addEventListener('visibilitychange', () => document.hidden || look())
+document.addEventListener('visibilitychange', () => (document.hidden ? stop() : follow()))
 </script>
 <body></body>
 </html>

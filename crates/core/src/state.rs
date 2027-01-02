@@ -1440,6 +1440,27 @@ mod tests {
     }
 
     #[test]
+    fn looks_the_same_until_more_than_the_time_changed() {
+        // Given
+        let mut state = State::default();
+        for request in [
+            new_list("Social", &["Slack"], &[]),
+            start("Social", "1h", "easy"),
+        ] {
+            state.answer(request, at(0, 9, 0), &TestMac).unwrap();
+        }
+        let before = state.view(at(0, 9, 0), &TestMac).without_time();
+        // When
+        let later = state.view(at(0, 9, 1), &TestMac).without_time();
+        let rest = take_break(5, "Social");
+        state.answer(rest, at(0, 9, 1), &TestMac).unwrap();
+        let on_break = state.view(at(0, 9, 1), &TestMac).without_time();
+        // Then
+        assert_eq!(later, before);
+        assert_ne!(on_break, before);
+    }
+
+    #[test]
     fn tells_once_before_a_start_and_a_break_end() {
         // Given
         let mut state = State::default();
