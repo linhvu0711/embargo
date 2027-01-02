@@ -9,8 +9,8 @@
 #   --updates    Sparkle.framework, with which the app updates itself
 #   --resources  every file after it goes into the app's Resources folder;
 #                <name>.icns is the app's icon
-# EMBARGO_SIGN names the certificate. With "local", the app is signed for this
-# Mac only. With nothing, a certificate is used when this Mac has one.
+# EMBARGO_SIGN names the certificate. With nothing, a certificate is used when
+# this Mac has one.
 set -euo pipefail
 
 usage() { sed -n '3,11p' "$0" >&2; exit 64; }
@@ -99,11 +99,10 @@ PLIST
 
 # macOS ties the person's permissions to the certificate, so the same one
 # signs every build. "-" signs for this Mac only.
-case "${EMBARGO_SIGN:-}" in
-  local) identity=- ;;
-  "") identity="$(bash "$(dirname "$0")/certificate.sh")" || identity=- ;;
-  *) identity="$EMBARGO_SIGN" ;;
-esac
+identity="${EMBARGO_SIGN:-}"
+if [ -z "$identity" ]; then
+  identity="$(bash "$(dirname "$0")/certificate.sh")" || identity=-
+fi
 sign=(codesign --force --sign "$identity") rights=()
 if [ "$identity" != - ]; then
   # Apple's scan asks for both. The app may then only ask a browser for its
