@@ -14,6 +14,7 @@ on:
       - crates/app/src/page.html
       - crates/app/src/page.rs
       - crates/app/src/solo.rs
+      - crates/app/src/talk.js
       - crates/app/assets/WixMadeforDisplay.ttf
       - .github/workflows/browsers.yml
   workflow_dispatch:

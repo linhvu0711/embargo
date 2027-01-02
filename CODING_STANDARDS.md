@@ -40,6 +40,7 @@ This file is the Standard: the rules for how code is written in this repo. Read 
 - A unit test sits in a `#[cfg(test)] mod tests` at the end of the file it tests. (rust-book)
 - A test's name is a snake_case sentence that says the behavior, and `// Given`, `// When` and `// Then` split its body.
 - A check that needs real browsers or apps is a program in `crates/mac/src/bin/` that a script runs, not `cargo test`.
+- The block page's script is tested with Node's own test runner, with no packages.
 - A check that drives another app waits on that app's signal when it gives a reliable one. When it gives none, the check asks again and again, up to a time limit. This is the one exception to test rule 5.
 - A check sleeps for a fixed time only when that time is part of what it measures, as the 30 seconds of the idle measurement.
 

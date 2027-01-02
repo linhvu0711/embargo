@@ -1,6 +1,7 @@
 //! The block page: what a browser shows in place of a blocked site. The page
-//! itself is `page.html`. It draws what `state` says and sends back what the
-//! person pressed. Between two answers it counts down by itself.
+//! itself is `page.html`, and its talk with Embargo is `talk.js`. It draws what
+//! `state` says and sends back what the person pressed. Between two answers it
+//! counts down by itself.
 
 use embargo_core::{Access, BreakLength, Holding, Press, Target, View};
 use serde_json::{Value, json};
@@ -14,7 +15,12 @@ use crate::solo::Solo;
 use crate::view::Rules;
 
 /// `SECRET` in it stands for the secret of the page's own address.
-pub const HTML: &str = include_str!("page.html");
+pub const HTML: &str = concat!(
+    include_str!("page.html"),
+    "<script nonce=\"SECRET\">\n",
+    include_str!("talk.js"),
+    "</script>\n",
+);
 pub const FONT: &[u8] = include_bytes!("../assets/WixMadeforDisplay.ttf");
 
 /// What the page shows now. `site` is the one on a list that covers the
