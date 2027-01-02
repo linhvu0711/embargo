@@ -1,10 +1,12 @@
-//! Times how fast Embargo starts, hides an app and opens its window, and opens
-//! the tabs of a busy Mac. `scripts/measure.sh` starts it.
+//! Times how fast Embargo starts, hides an app, shows the block screen and opens
+//! its window, and opens the tabs of a busy Mac. `scripts/measure.sh` starts it.
 //!
 //! measure times <Embargo.app> <home folder> <number of the try>
 //!     One try of each time. Embargo isn't running yet, and a running block
 //!     saved in the home folder holds Calculator. Prints one line a time: its
 //!     name, a tab, and milliseconds or `never`.
+//! measure close
+//!     Clicks the close button of Embargo's window, and waits until it is gone.
 //! measure tabs
 //!     Opens pages until Safari and Chrome hold 50 tabs each. Only an app with
 //!     Embargo's ID may ask them, so the script puts this program in one.
@@ -14,10 +16,12 @@ use std::time::{Duration, Instant};
 use std::{env, io, thread};
 
 use embargo_mac::apple_events::{Descriptor, Permission, Target};
-use embargo_mac::{BROWSERS, Browser, Tabs, Windows};
+use embargo_mac::{BROWSERS, Browser, Rect, Tabs, Windows, display_of};
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_app_kit::{NSApplication, NSRunningApplication};
+use objc2_core_foundation::CGPoint;
+use objc2_core_graphics::{CGEvent, CGEventTapLocation, CGEventType, CGMouseButton};
 use objc2_foundation::NSString;
 
 const EMBARGO: &str = "io.github.linhvu0711.embargo";
@@ -36,8 +40,17 @@ const EVENT_LIMIT: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(3);
 /// For the Mac to come to rest before each time.
 const REST: Duration = Duration::from_millis(150);
-/// How often Embargo looks for blocked apps.
+/// How often Embargo looks for blocked apps while one is on screen.
 const ROUND: u64 = 150;
+/// The menu bar is lower, and so is the icon in it.
+const LOW: f64 = 100.0;
+/// From the top left of Embargo's window to the middle of its close button.
+const CLOSE: f64 = 24.0;
+/// Of a click in the corner of the display, which the menu bar and the Dock
+/// leave free.
+const CORNER: f64 = 5.0;
+/// Between two clicks beside the block screen. It takes none while it is new.
+const CLICK_TIME: Duration = Duration::from_millis(400);
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -48,9 +61,10 @@ fn main() -> ExitCode {
             let nth = nth.parse().expect("the line above read it");
             Box::new(move || times(&app, &home, nth))
         }
+        ["close"] => Box::new(close_window),
         ["tabs"] => Box::new(open_tabs),
         _ => {
-            eprintln!("usage: measure times <Embargo.app> <home folder> <number> | tabs");
+            eprintln!("usage: measure times <Embargo.app> <home folder> <number> | close | tabs");
             return ExitCode::from(64);
         }
     };
@@ -85,21 +99,81 @@ fn times(app: &str, home: &str, nth: u64) -> Result<(), String> {
     let start = ["--env", home, app, "--args", "--no-window"];
     time("Start-up", &start, || is_gone(CALCULATOR))?;
 
-    // While it comes up it takes the keyboard, and macOS then drops what
-    // `open` asks for.
-    must(READY_LIMIT, "the block screen", block_screen_is_up)?;
-    thread::sleep(rest);
-    // Embargo can hide it again before its window is on screen.
+    put_block_screen_away(rest)?;
+    // Embargo can hide it again between two looks. Then the block screen tells.
     let mut opened = false;
     time("Hiding an app", &show_calculator, || {
         let gone = is_gone(CALCULATOR);
-        opened |= !gone;
+        opened = opened || !gone || block_screen_is_up();
         opened && gone
     })?;
+
+    put_block_screen_away(rest)?;
+    time("Block screen", &show_calculator, block_screen_is_up)?;
 
     thread::sleep(rest);
     time("Window", &[app], || has_window(EMBARGO))?;
     stop_embargo()
+}
+
+/// While it comes up it takes the keyboard, and macOS then drops what `open`
+/// asks for, so this waits for it first. It can also come back after a click,
+/// so this ends once it has been gone for `rest`.
+fn put_block_screen_away(rest: Duration) -> Result<(), String> {
+    must(READY_LIMIT, "the block screen", block_screen_is_up)?;
+    let corner = corner();
+    let mut clicked: Option<Instant> = None;
+    must(READY_LIMIT, "the block screen to close", || {
+        if block_screen_is_up() {
+            if clicked.is_none_or(|at| at.elapsed() > CLICK_TIME) {
+                click(corner);
+                clicked = Some(Instant::now());
+            }
+            return false;
+        }
+        thread::sleep(rest);
+        !block_screen_is_up()
+    })
+}
+
+fn close_window() -> Result<(), String> {
+    let window = windows_of(EMBARGO, &Windows::on_screen()).next();
+    let window = window.ok_or("Embargo has no window.")?;
+    click(CGPoint {
+        x: window.x + CLOSE,
+        y: window.y + CLOSE,
+    });
+    must(READY_LIMIT, "Embargo's window to close", || {
+        !has_window(EMBARGO)
+    })?;
+    // Over the buttons of the next window it would open their menu, and a
+    // browser with an open menu opens no tabs.
+    mouse(CGEventType::MouseMoved, corner());
+    Ok(())
+}
+
+/// The bottom left of the main display.
+fn corner() -> CGPoint {
+    let main = display_of(Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1.0,
+        height: 1.0,
+    });
+    CGPoint {
+        x: CORNER,
+        y: main.height - CORNER,
+    }
+}
+
+fn click(at: CGPoint) {
+    mouse(CGEventType::LeftMouseDown, at);
+    mouse(CGEventType::LeftMouseUp, at);
+}
+
+fn mouse(kind: CGEventType, at: CGPoint) {
+    let event = CGEvent::new_mouse_event(None, kind, at, CGMouseButton::Left);
+    CGEvent::post(CGEventTapLocation::HIDEventTap, event.as_deref());
 }
 
 /// Opens something and prints how long it takes until `done`.
@@ -149,18 +223,18 @@ fn is_gone(id: &str) -> bool {
 }
 
 fn block_screen_is_up() -> bool {
-    let look = Command::new("/bin/bash")
-        .args(["scripts/has-window.sh", "Embargo"])
-        .status();
-    look.is_ok_and(|look| look.success())
+    windows_of(EMBARGO, &Windows::above()).any(|window| window.height > LOW)
 }
 
 /// The block screen and the menu bar icon are on other layers.
 fn has_window(id: &str) -> bool {
-    running(id).is_some_and(|app| {
-        let windows = Windows::on_screen();
-        windows.of(app.processIdentifier()).next().is_some()
-    })
+    windows_of(id, &Windows::on_screen()).next().is_some()
+}
+
+fn windows_of(id: &str, windows: &Windows) -> impl Iterator<Item = Rect> {
+    running(id)
+        .into_iter()
+        .flat_map(|app| windows.of(app.processIdentifier()))
 }
 
 fn wait(limit: Duration, mut done: impl FnMut() -> bool) -> Option<Instant> {
