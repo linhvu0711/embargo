@@ -248,8 +248,8 @@ impl Updater {
         }
     }
 
-    /// Sparkle turns a check down while it does something else, and it says
-    /// nothing when that ends.
+    /// Sparkle turns a check down while it does something else. It tells when a
+    /// check ends, but not when its own start does, so this asks each second.
     fn check_when_free(&self) {
         // A check that Sparkle started by itself will do.
         if !self.ivars().asked.get() {
