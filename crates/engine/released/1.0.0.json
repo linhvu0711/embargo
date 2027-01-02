@@ -75,6 +75,8 @@
       "step": "list",
       "name": "Distractions",
       "left_out": [],
+      "added_apps": [],
+      "added_sites": [],
       "made": null
     }
   }

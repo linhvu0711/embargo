@@ -93,6 +93,8 @@ pub enum Request {
     KeepFirstRun {
         name: String,
         left_out: Vec<String>,
+        added_apps: Vec<String>,
+        added_sites: Vec<String>,
     },
     /// Makes the first list, or changes it when the person came back to it.
     FirstList(Choice),

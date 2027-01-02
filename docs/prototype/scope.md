@@ -59,7 +59,7 @@ Fake time: Wednesday 30 December 2026, 14:36. The clock runs, so waits and break
 - AI apps: Guide opens numbered steps for Claude Code, Codex and Other. Other also says where to look in Claude Desktop.
 
 ## First run
-- Step 1: a ready-made first list, untick what you want to keep. Its name is a field with "Distractions" filled in; no name keeps Continue off.
+- Step 1: a ready-made first list, untick what you want to keep. The same search as in a list's form adds other apps and sites; they come first, ticked. Its name is a field with "Distractions" filled in; no name keeps Continue off.
 - Step 2: allow each browser (with macOS's own question), then Start a block or Schedule one.
 
 ## Block page (browser)

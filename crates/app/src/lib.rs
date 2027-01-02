@@ -22,6 +22,7 @@ pub mod permits;
 mod ring;
 pub mod schedule;
 pub mod screen;
+pub mod search;
 mod settings;
 mod solo;
 pub mod time;

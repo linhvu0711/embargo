@@ -403,9 +403,16 @@ impl State {
                 self.here.come_back = on;
                 Ok(Reply::Done)
             }
-            Request::KeepFirstRun { name, left_out } => {
+            Request::KeepFirstRun {
+                name,
+                left_out,
+                added_apps,
+                added_sites,
+            } => {
                 self.here.first_run.name = name;
                 self.here.first_run.left_out = left_out;
+                self.here.first_run.added_apps = added_apps;
+                self.here.first_run.added_sites = added_sites;
                 Ok(Reply::Done)
             }
             Request::FirstList(choice) => {

@@ -1,17 +1,15 @@
 //! The Lists page, the form for a list, and the button that picks one.
 
-use embargo_core::{Choice, Edits, NEVER_BLOCKED, Refusal, Request, Site};
-use rune::{
-    AutoComplete, Cx, El, HasPopup, Key, KeyEvent, LoopSpec, ScrollSpec, TextEdit, Tx, col, el,
-    icon, row, text,
-};
+use embargo_core::{Choice, Edits, Request};
+use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 
 use crate::icons;
 use crate::look::{Look, Ramp, cast, edge, font, shade, title};
 use crate::marks::{self, item_icon};
 use crate::model::{Data, Item, List, ListId};
 use crate::parts::{self, Kind};
-use crate::window::{self, FORM_WIDTH, Foot, Line, Sheet, Window};
+use crate::search::{self, Search};
+use crate::window::{self, Foot, Line, Sheet, Window};
 
 /// More items than this show as a number.
 const PICTURES: usize = 6;
@@ -19,26 +17,6 @@ const PICTURES: usize = 6;
 /// The button that picks a list, on the start card and in a form.
 pub const IN_PLACE: &str = "quick-list";
 pub const IN_SHEET: &str = "sheet-list";
-
-/// Sites to suggest.
-const SITES: [&str; 14] = [
-    "youtube.com",
-    "x.com",
-    "instagram.com",
-    "facebook.com",
-    "reddit.com",
-    "tiktok.com",
-    "netflix.com",
-    "twitch.tv",
-    "linkedin.com",
-    "news.ycombinator.com",
-    "theverge.com",
-    "vnexpress.net",
-    "threads.net",
-    "pinterest.com",
-];
-/// How many a search shows.
-const RESULTS: usize = 6;
 
 pub fn page(window: &Window, look: &Look) -> El {
     let data = &window.data;
@@ -215,25 +193,13 @@ fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
     }
 }
 
-/// Why a search has nothing to add.
-enum Nothing {
-    /// The name of the app.
-    CantBlock(&'static str),
-    Had(Item),
-    /// An app can still come.
-    Looking,
-    NotFound,
-}
-
 pub struct ListForm {
     pub(crate) id: ListId,
     /// The name and the items when the form opened.
     was: (String, Vec<Item>),
     pub name: TextEdit,
-    items: Vec<Item>,
-    pub search: TextEdit,
-    /// What the search found is open, and this line of it is lit.
-    pub found: Option<usize>,
+    pub(crate) items: Vec<Item>,
+    pub search: Search,
 }
 
 impl ListForm {
@@ -247,8 +213,7 @@ impl ListForm {
             name: TextEdit::new(was.0.as_str()),
             items: was.1.clone(),
             was,
-            search: TextEdit::new(""),
-            found: None,
+            search: Search::default(),
         }
     }
 
@@ -270,7 +235,7 @@ impl ListForm {
         if name.is_empty() {
             return Err(Line::missing("Give it a name."));
         }
-        if let Some(refusal) = self.not_found(data) {
+        if let Some(refusal) = self.search.not_found(data, &self.items) {
             return Err(Line::missing(refusal.to_string()));
         }
         if self.items.is_empty() {
@@ -293,89 +258,6 @@ impl ListForm {
             remove_sites: edits.remove_sites,
         })
     }
-
-    /// Typed words that lead to no item, which a person may take for one that
-    /// is on the list.
-    fn not_found(&self, data: &Data) -> Option<Refusal> {
-        if self.search.text.trim().is_empty() {
-            return None;
-        }
-        match self.results(data) {
-            Err(Nothing::CantBlock(name)) => Some(Refusal::CantBlock(name.into())),
-            Err(Nothing::NotFound) => self.search.text.parse::<Site>().err(),
-            _ => None,
-        }
-    }
-
-    /// The items to add, or why there is none.
-    fn results(&self, data: &Data) -> Result<Vec<Item>, Nothing> {
-        let words = self.search.text.trim().to_lowercase();
-        let site = words.parse::<Site>().ok();
-        let site = site.map(|site| Item::Site(site.to_string()));
-        let apps = data
-            .apps
-            .iter()
-            .filter(|app| app.here && app.name.to_lowercase().contains(&words))
-            .map(|app| Item::App(app.id.clone()));
-        let sites = SITES
-            .iter()
-            .filter(|site| !words.is_empty() && site.contains(&words))
-            .map(|site| Item::Site((*site).into()))
-            .filter(|item| Some(item) != site.as_ref());
-        let all = site.iter().cloned().chain(apps).chain(sites);
-        let (had, mut new): (Vec<_>, Vec<_>) = all.partition(|item| self.items.contains(item));
-        if !words.is_empty() {
-            new.truncate(RESULTS);
-        }
-        if !new.is_empty() {
-            return Ok(new);
-        }
-        let never = NEVER_BLOCKED
-            .iter()
-            .find(|(_, name)| name.to_lowercase().starts_with(&words));
-        Err(match (never, had.into_iter().next()) {
-            (Some((_, name)), _) if words.len() > 2 => Nothing::CantBlock(name),
-            (_, Some(item)) => Nothing::Had(item),
-            _ if data.looking => Nothing::Looking,
-            _ => Nothing::NotFound,
-        })
-    }
-
-    fn add(&mut self, item: Item) {
-        self.items.insert(0, item);
-        self.search.replace_text("");
-        self.found = None;
-    }
-
-    /// The keys of a search. The rest is typing.
-    fn on_key(&mut self, data: &Data, key: &Key, tx: &mut Tx) -> bool {
-        let Some(lit) = self.found else {
-            if *key != Key::Down {
-                return false;
-            }
-            self.found = Some(0);
-            return true;
-        };
-        let mut results = self.results(data).unwrap_or_default();
-        match key {
-            Key::Down if lit + 1 < results.len() => self.light(lit + 1, tx),
-            Key::Up if lit > 0 => self.light(lit - 1, tx),
-            Key::Enter if lit < results.len() => self.add(results.swap_remove(lit)),
-            // Nothing above or below, and nothing to add.
-            Key::Down | Key::Up | Key::Enter => (),
-            Key::Tab => {
-                self.found = None;
-                return false;
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    fn light(&mut self, line: usize, tx: &mut Tx) {
-        self.found = Some(line);
-        tx.scroll_into_view(result_key(line));
-    }
 }
 
 /// Those of `items` that the others have not.
@@ -392,7 +274,7 @@ pub(crate) fn choice<'a>(name: &str, items: impl IntoIterator<Item = &'a Item>) 
 }
 
 /// The bundle IDs of the apps, and the addresses of the sites.
-fn apart<'a>(items: impl IntoIterator<Item = &'a Item>) -> (Vec<String>, Vec<String>) {
+pub(crate) fn apart<'a>(items: impl IntoIterator<Item = &'a Item>) -> (Vec<String>, Vec<String>) {
     let (mut apps, mut sites) = (Vec::new(), Vec::new());
     for item in items {
         match item {
@@ -401,10 +283,6 @@ fn apart<'a>(items: impl IntoIterator<Item = &'a Item>) -> (Vec<String>, Vec<Str
         }
     }
     (apps, sites)
-}
-
-fn result_key(line: usize) -> String {
-    format!("result-{line}")
 }
 
 /// The open form for a list.
@@ -416,7 +294,7 @@ fn form(window: &mut Window) -> Option<&mut ListForm> {
 }
 
 /// Changes what the form holds.
-fn edit(window: &mut Window, change: impl FnOnce(&mut ListForm)) {
+pub(crate) fn edit(window: &mut Window, change: impl FnOnce(&mut ListForm)) {
     window.edited();
     if let Some(form) = form(window) {
         change(form);
@@ -482,7 +360,7 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
     let body = col()
         .children(note)
         .child(name)
-        .child(search(form, look))
+        .child(search::field(&form.search, look))
         .child(items);
 
     let missing = form.request(data).err();
@@ -541,160 +419,8 @@ fn item_row(item: &Item, stays: bool, data: &Data, look: &Look) -> El {
         .children(remove)
 }
 
-const SEARCH: &str = "search";
-
-/// The one field that finds apps and sites.
-fn search(form: &ListForm, look: &Look) -> El {
-    let open = |window: &mut Window| {
-        if let Some(form) = self::form(window) {
-            form.found = Some(0);
-        }
-    };
-    let found = form.found.is_some();
-    let hint = "Add an app, or a site like youtube.com";
-    let field = parts::large_field(look, &form.search, "Add an app or a site", hint)
-        .key(SEARCH)
-        .pl(38.0)
-        .auto_complete(AutoComplete::List)
-        .has_popup(HasPopup::Listbox)
-        .expanded(found)
-        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.search))
-        .on_input_change(move |window: &mut Window, _: &mut Tx| {
-            window.edited();
-            open(window);
-        })
-        .on_input_press(move |window: &mut Window, _, _: &mut Tx| {
-            open(window);
-            false
-        })
-        .on_focus_change(move |window: &mut Window, focused, _: &mut Tx| {
-            if focused {
-                open(window);
-            }
-        })
-        .on_key_preview(move |window: &mut Window, event: &KeyEvent, tx: &mut Tx| {
-            // Left to the sheet, Esc would also end the typing.
-            if found && event.key == Key::Escape {
-                window.dismiss();
-                return true;
-            }
-            let Window { data, sheets, .. } = window;
-            match sheets.last_mut() {
-                Some(Sheet::List(form)) => form.on_key(data, &event.key, tx),
-                _ => false,
-            }
-        });
-    let field = match form.found {
-        Some(lit) => field.active_descendant(result_key(lit)),
-        None => field,
-    };
-    col().child(field).child(
-        icon(&icons::SEARCH, 16.0)
-            .color(look.text2)
-            .absolute(12.0, 12.0),
-    )
-}
-
-/// What the search found, under its field.
-pub(crate) fn found(window: &Window, look: &Look) -> Option<[El; 2]> {
-    let Some(Sheet::List(form)) = window.sheets.last() else {
-        return None;
-    };
-    let lit = form.found?;
-    Some([beside_results(), results(form, lit, &window.data, look)])
-}
-
-/// Takes the click that closes the results, over the whole window.
-fn beside_results() -> El {
-    el().key("beside-results")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .anchored_backdrop(SEARCH)
-        .a11y_hidden()
-        .preserve_focus_on_press(true)
-        .on_press(Window::dismiss)
-}
-
-fn results(form: &ListForm, lit: usize, data: &Data, look: &Look) -> El {
-    let (items, words) = match form.results(data) {
-        Ok(items) => (items, String::new()),
-        Err(nothing) => {
-            let words = match nothing {
-                Nothing::CantBlock(name) => Refusal::CantBlock(name.into()).to_string(),
-                Nothing::Had(item) => format!("{} is already in this list.", data.name(&item)),
-                Nothing::Looking => String::new(),
-                Nothing::NotFound => {
-                    "Nothing found. For a site, type its address, like youtube.com.".into()
-                }
-            };
-            (Vec::new(), words)
-        }
-    };
-    let lines = items.into_iter().enumerate().map(|(n, item)| {
-        let kind = match item {
-            Item::App(_) => "App",
-            Item::Site(_) => "Site",
-        };
-        let picture = item_icon(&item, &data.apps, marks::SMALL);
-        parts::result(look, picture, data.name(&item), kind, n == lit)
-            .key(result_key(n))
-            .on_press(move |window: &mut Window| {
-                edit(window, |form| form.add(item.clone()));
-            })
-    });
-    let words = (!words.is_empty()).then(|| {
-        text(words)
-            .font(font(13.0, 400.0, 20.0))
-            .color(look.text2)
-            .wrap()
-            .px(10.0)
-            .py(9.0)
-    });
-    parts::choices(look, SEARCH)
-        .key("results")
-        .label("Apps and sites")
-        .w(FORM_WIDTH)
-        .children(lines)
-        .children(words)
-        .children(data.looking.then(|| apps_are_coming(look)))
-}
-
-/// Grey lines where the apps will be.
-fn apps_are_coming(look: &Look) -> El {
-    let words = row()
-        .role("status")
-        .pt(9.0)
-        .px(10.0)
-        .pb(7.0)
-        .gap(9.0)
-        .items_center()
-        .child(
-            icon(&icons::SPIN, 16.0)
-                .color(look.focus)
-                .looping(LoopSpec::rotation(0.9)),
-        )
-        .child(
-            text("Looking for the apps on your Mac…")
-                .font(font(13.0, 500.0, 20.0))
-                .color(look.text2),
-        );
-    let lines = [0.38, 0.54, 0.3, 0.46].map(|width| {
-        let bar = el().h(10.0).radius(5.0).fill(look.fill_hover);
-        row()
-            .h(36.0)
-            .px(10.0)
-            .gap(11.0)
-            .items_center()
-            .looping(LoopSpec::opacity(2.6, 0.0, 1.0, 0.45))
-            .child(el().size(22.0, 22.0).radius(7.0).fill(look.fill_hover))
-            .child(bar.w(width * (FORM_WIDTH - 32.0)))
-    });
-    col().child(words).children(lines)
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use embargo_core::{App, Mac, State, Timestamp};
 
     use super::*;
@@ -702,7 +428,7 @@ mod tests {
     const NOW: Timestamp = Timestamp(1_805_673_600);
 
     /// A Mac with every app, in London.
-    struct TestMac;
+    pub(crate) struct TestMac;
 
     impl Mac for TestMac {
         fn find_app(&self, text: &str) -> Option<App> {

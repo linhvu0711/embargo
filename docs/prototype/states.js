@@ -197,6 +197,15 @@ addEventListener('load', () => {
       first()
       type(document.querySelector('[data-i=first]'), '')
     },
+    'first-search'() {
+      first()
+      type(document.querySelector('.find input'), 'vn')
+    },
+    'first-added'() {
+      first()
+      type(document.querySelector('.find input'), 'vn')
+      document.querySelector('.find [data-a=add]').click()
+    },
     'first-browsers': () => browsers({}),
     'first-browsers-allowed': () => browsers({ brave: 'yes', helium: 'yes' }),
     'first-browsers-refused': () => browsers({ brave: 'no' }),

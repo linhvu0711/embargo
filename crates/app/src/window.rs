@@ -19,6 +19,7 @@ use crate::model::{BlockId, Data, Level, ListId, ScheduledId};
 use crate::parts::{self, Kind};
 use crate::permits::{self, Permits};
 use crate::schedule::BlockForm;
+use crate::search::{self, Search};
 use crate::view::Rules;
 use crate::{acts, appearance, blocks, first, icons, lists, schedule, settings};
 
@@ -160,6 +161,7 @@ pub struct Window {
     pub(crate) command_changes: bool,
     /// Of the first list, on the first run.
     pub first_name: TextEdit,
+    pub first_search: Search,
     /// The window has the size of the first run.
     first_size: bool,
     pub permits: Permits,
@@ -270,10 +272,8 @@ impl Window {
     pub(crate) fn dismiss(&mut self) {
         if self.list_menu {
             self.list_menu = false;
-        } else if let Some(Sheet::List(form)) = self.sheets.last_mut()
-            && form.found.is_some()
-        {
-            form.found = None;
+        } else if search::shown_mut(self).found.take().is_some() {
+            // That closed what the search found.
         } else if self.dialog.is_some() {
             self.dialog = None;
         } else if let Some(sheet) = self.sheets.last()
@@ -579,7 +579,7 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
             };
             above(look, sheet).key(format!("sheet-{}", window.sheets.len()))
         }))
-        .children(lists::found(window, look).into_iter().flatten())
+        .children(search::found(window, look).into_iter().flatten())
         .children(dialog(window, look).map(|dialog| above(look, dialog).key("dialog")))
         .children(window.list_menu.then(|| {
             let button = if window.sheets.is_empty() {

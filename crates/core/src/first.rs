@@ -15,6 +15,9 @@ pub struct FirstRun {
     pub name: String,
     /// The bundle IDs and sites that the person unticked.
     pub left_out: Vec<String>,
+    /// The bundle IDs that the person added to the ready-made list.
+    pub added_apps: Vec<String>,
+    pub added_sites: Vec<String>,
     pub made: Option<Made>,
 }
 
@@ -24,6 +27,8 @@ impl Default for FirstRun {
             step: FirstStep::List,
             name: "Distractions".into(),
             left_out: Vec::new(),
+            added_apps: Vec::new(),
+            added_sites: Vec::new(),
             made: None,
         }
     }

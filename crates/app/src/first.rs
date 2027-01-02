@@ -14,7 +14,8 @@ use crate::model::{App, Data, Item, ListId, ScheduledId};
 use crate::parts::{self, Kind};
 use crate::permits::{self, Browser, Sight};
 use crate::ring::BLOCKS;
-use crate::window::{self, Page, Window};
+use crate::search;
+use crate::window::{self, Line, Page, Window};
 
 /// The window of the first run, and the one after it.
 pub(crate) const SMALL: (f32, f32) = (860.0, 620.0);
@@ -42,6 +43,11 @@ const SITES: [&str; 6] = [
 ];
 
 const PANE: f32 = 352.0;
+const MARGIN: f32 = 28.0;
+/// The room beside a card for its shadow.
+const SHADOW: f32 = 8.0;
+/// What the right side can be wide.
+pub(crate) const SIDE_WIDTH: f32 = SMALL.0 - PANE - 2.0 * MARGIN;
 const SCENE: f32 = 330.0;
 const ORBS: [f32; 2] = [286.0, 410.0];
 /// Where the items stand, from the middle of the ring.
@@ -58,12 +64,25 @@ const PLACES: [card::Place; 10] = [
     (42.0, 118.0, marks::MIDDLE),
 ];
 
-/// What the person can untick.
-fn items(data: &Data) -> Vec<Item> {
-    let here = |id: &&str| data.apps.iter().any(|app| app.here && app.id == *id);
-    let apps = APPS.into_iter().filter(here).take(APPS_SHOWN);
+/// What the person can untick: what they added, and then the ready-made ones.
+fn items(data: &Data, first: &FirstRun) -> Vec<Item> {
+    let here = |id: &str| data.apps.iter().any(|app| app.here && app.id == id);
+    let apps = first.added_apps.iter().filter(|id| here(id));
+    let apps = apps.map(|id| Item::App(id.clone()));
+    let sites = first
+        .added_sites
+        .iter()
+        .map(|site| Item::Site(site.clone()));
+    let mut items: Vec<_> = apps.chain(sites).collect();
+    let apps = APPS.into_iter().filter(|id| here(id)).take(APPS_SHOWN);
+    let apps = apps.map(|id| Item::App(id.into()));
     let sites = SITES.map(|site| Item::Site(site.into()));
-    apps.map(|id| Item::App(id.into())).chain(sites).collect()
+    for item in apps.chain(sites) {
+        if !items.contains(&item) {
+            items.push(item);
+        }
+    }
+    items
 }
 
 /// An item as the saved file names it.
@@ -75,9 +94,15 @@ fn name_of(item: &Item) -> &String {
 }
 
 fn ticked(data: &Data, first: &FirstRun) -> Vec<Item> {
-    let mut items = items(data);
+    let mut items = items(data, first);
     items.retain(|item| !first.left_out.contains(name_of(item)));
     items
+}
+
+/// What the first list would have now. `None` when its step is not open.
+pub(crate) fn on_list(data: &Data) -> Option<Vec<Item>> {
+    let first = data.first_run.as_ref()?;
+    (first.step == FirstStep::List).then(|| ticked(data, first))
 }
 
 impl Window {
@@ -89,28 +114,41 @@ impl Window {
     }
 
     fn tick(&mut self, item: &Item) {
-        let Some(first) = &self.data.first_run else {
+        let name = name_of(item);
+        self.keep_first_run(|_, first| {
+            if first.left_out.contains(name) {
+                first.left_out.retain(|one| one != name);
+            } else {
+                first.left_out.push(name.clone());
+            }
+        });
+    }
+
+    /// One that is there gets its tick back.
+    pub(crate) fn add_to_first(&mut self, item: Item) {
+        self.keep_first_run(|data, first| {
+            first.left_out.retain(|one| one != name_of(&item));
+            if items(data, first).contains(&item) {
+                return;
+            }
+            match item {
+                Item::App(id) => first.added_apps.insert(0, id),
+                Item::Site(address) => first.added_sites.insert(0, address),
+            }
+        });
+    }
+
+    fn keep_first_run(&mut self, change: impl FnOnce(&Data, &mut FirstRun)) {
+        let Some(mut first) = self.data.first_run.clone() else {
             return;
         };
-        let name = name_of(item);
-        let mut left_out = first.left_out.clone();
-        if left_out.contains(name) {
-            left_out.retain(|one| one != name);
-        } else {
-            left_out.push(name.clone());
-        }
-        self.keep_first_run(left_out);
-    }
-
-    fn name_first_list(&mut self) {
-        if let Some(first) = &self.data.first_run {
-            self.keep_first_run(first.left_out.clone());
-        }
-    }
-
-    fn keep_first_run(&mut self, left_out: Vec<String>) {
-        let name = self.first_name.text.clone();
-        self.ask(Request::KeepFirstRun { name, left_out });
+        change(&self.data, &mut first);
+        self.ask(Request::KeepFirstRun {
+            name: self.first_name.text.clone(),
+            left_out: first.left_out,
+            added_apps: first.added_apps,
+            added_sites: first.added_sites,
+        });
     }
 
     /// Opens the form for the first block, with the first list in it.
@@ -219,7 +257,7 @@ fn pane(apps: &[App], items: &[Item], lit: u8, caption: &str) -> El {
 
 fn first_list(window: &Window, first: &FirstRun, look: &Look) -> El {
     let data = &window.data;
-    let picks = items(data).into_iter().map(|item| {
+    let picks = items(data, first).into_iter().map(|item| {
         let on = !first.left_out.contains(name_of(&item));
         pick(item, on, data, look)
     });
@@ -233,14 +271,18 @@ fn first_list(window: &Window, first: &FirstRun, look: &Look) -> El {
         .font(font(14.0, weight, 20.0))
         .grow(1.0)
         .on_edit(|window: &mut Window| &mut window.first_name)
-        .on_input_change(|window: &mut Window, _: &mut Tx| window.name_first_list());
+        .on_input_change(|window: &mut Window, _: &mut Tx| window.keep_first_run(|_, _| ()));
     let name = row()
         .gap(14.0)
         .items_center()
         .child(text("List name").font(font(13.0, 600.0, 20.0)))
         .child(name);
+    let ticked = ticked(data, first);
+    let missing = window.first_search.not_found(data, &ticked);
+    let missing = missing.map(|refusal| Line::missing(refusal.to_string()));
     let ready = !data.looking
-        && !ticked(data, first).is_empty()
+        && missing.is_none()
+        && !ticked.is_empty()
         && !window.first_name.text.trim().is_empty();
     let next = parts::large_button(look, Kind::Main, None, "Continue")
         .key("continue")
@@ -248,12 +290,24 @@ fn first_list(window: &Window, first: &FirstRun, look: &Look) -> El {
     side(
         look,
         "What pulls you away?",
-        "This makes your first list. Untick what you want to keep.",
+        "Your first list. Untick what you want to keep, or add more.",
     )
-    .child(el().equal_columns(2).gap(8.0).children(picks))
+    .child(search::field(&window.first_search, look))
+    .child(
+        col()
+            .key("picks")
+            // The scroll cuts what is past its edge, so it has room for a card's shadow.
+            .w(SIDE_WIDTH + 2.0 * SHADOW)
+            .px(SHADOW)
+            .self_center()
+            .min_h(0.0)
+            .shrink()
+            .scroll(ScrollSpec::default())
+            .child(el().equal_columns(2).gap(8.0).children(picks)),
+    )
     .child(name)
     .child(foot(
-        window,
+        window::refusal(window).or(missing),
         look,
         row()
             .child(steps(look, FirstStep::List))
@@ -294,7 +348,7 @@ fn browsers(window: &Window, look: &Look) -> El {
     )
     .child(rows)
     .child(foot(
-        window,
+        window::refusal(window),
         look,
         row()
             .child(back)
@@ -354,7 +408,7 @@ fn side(look: &Look, heading: &str, about: &str) -> El {
         .grow(1.0)
         .min_w(0.0)
         .pt(30.0)
-        .px(28.0)
+        .px(MARGIN)
         .pb(24.0)
         .gap(16.0)
         .child(
@@ -375,14 +429,17 @@ fn side(look: &Look, heading: &str, about: &str) -> El {
         )
 }
 
-/// At the bottom, with why Embargo refused above it.
-fn foot(window: &Window, look: &Look, foot: El) -> El {
-    let refusal = window::refusal(window).map(|line| line.draw(look).role("alert"));
+/// At the bottom, with why the person can't go on above it.
+fn foot(line: Option<Line>, look: &Look, foot: El) -> El {
+    let line = line.map(|line| {
+        let role = if line.red { "alert" } else { "status" };
+        line.draw(look).role(role)
+    });
     col()
         .grow(1.0)
         .gap(10.0)
         .justify_end()
-        .children(refusal)
+        .children(line)
         .child(foot.gap(10.0).items_center())
 }
 
@@ -440,4 +497,70 @@ fn pick(item: Item, on: bool, data: &Data, look: &Look) -> El {
         .radius(15.0)
         .child(card)
         .on_press(move |window: &mut Window| window.tick(&item))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use embargo_core::{Refusal, Reply, State, Timestamp, View};
+    use rune::{Env, Key};
+
+    use super::*;
+    use crate::lists::tests::TestMac;
+    use crate::view::Rules;
+
+    const NOW: Timestamp = Timestamp(1_805_673_600);
+
+    #[derive(Clone, Default)]
+    struct TestRules(Rc<RefCell<State>>);
+
+    impl Rules for TestRules {
+        fn ask(&self, request: Request) -> Result<Reply, Refusal> {
+            self.0.borrow_mut().answer(request, NOW, &TestMac)
+        }
+
+        fn view(&self) -> View {
+            self.0.borrow().view(NOW, &TestMac)
+        }
+
+        fn use_pass(&self) -> Result<(), Refusal> {
+            unreachable!("no block runs")
+        }
+    }
+
+    #[test]
+    fn puts_what_the_person_added_in_the_first_list() {
+        // Given
+        let rules = TestRules::default();
+        let run = || {
+            let mut window = Window::open(rules.clone());
+            window.data.found(vec![]);
+            let env = Env::new(false, 1.0);
+            let app = window::spec().with_init(|| window);
+            let mut app = app.headless_runtime(SMALL, env);
+            app.frame(0.1);
+            app
+        };
+        let mut app = run();
+        for site in SITES {
+            app.click(&format!("pick-{site}"));
+            app.frame(0.1);
+        }
+        // When
+        for site in ["vimeo.com", "x.com"] {
+            app.click("search");
+            app.key(Key::Text(site.into()).into());
+            app.key(Key::Enter.into());
+            app.frame(0.1);
+        }
+        drop(app);
+        let mut app = run();
+        app.click("continue");
+        // Then
+        let lists = rules.view().lists;
+        let sites: Vec<_> = lists[0].sites.iter().map(|site| site.as_str()).collect();
+        assert_eq!(sites, ["vimeo.com", "x.com"]);
+    }
 }

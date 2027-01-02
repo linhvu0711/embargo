@@ -15,6 +15,7 @@ use embargo_app::model::{
 use embargo_app::page;
 use embargo_app::permits::{Browser, Sight};
 use embargo_app::screen::{self, Screen, Shown};
+use embargo_app::search::Search;
 use embargo_app::time::{Moment, TimeOfDay};
 use embargo_app::window::{self, Page, Sheet, Updates, Window};
 use embargo_core::{
@@ -142,6 +143,15 @@ static SCENES: &[Scene<Window>] = &[
     ("first-no-name", |window| {
         first_run(window);
         window.first_name = TextEdit::new("");
+    }),
+    ("first-search", |window| {
+        first_run(window);
+        type_in(&mut window.first_search, "vn");
+    }),
+    ("first-added", |window| {
+        first_run(window);
+        let first = window.data.first_run.as_mut().unwrap();
+        first.added_sites = vec!["vnexpress.net".into()];
     }),
     ("first-browsers", |window| {
         first_browsers(window, Sight::NotAsked, Sight::NotAsked)
@@ -500,10 +510,14 @@ fn items(window: &mut Window, sites: &[&str]) {
 fn search(window: &mut Window, words: &str) {
     window.open_list(ListId(1));
     if let Some(Sheet::List(form)) = window.sheets.last_mut() {
-        form.search = TextEdit::new(words);
-        form.search.focused = true;
-        form.found = Some(0);
+        type_in(&mut form.search, words);
     }
+}
+
+fn type_in(search: &mut Search, words: &str) {
+    search.typed = TextEdit::new(words);
+    search.typed.focused = true;
+    search.found = Some(0);
 }
 
 /// These times in the form of a scheduled block.
