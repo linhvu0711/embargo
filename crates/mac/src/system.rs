@@ -78,7 +78,7 @@ fn apps_in(folder: &Path) -> Vec<PathBuf> {
     apps
 }
 
-/// None when it is no folder or can't be read.
+/// Empty when it is no folder or can't be read.
 fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> {
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     entries.map(|entry| entry.path())
