@@ -106,6 +106,39 @@ class LicensesTest(unittest.TestCase):
             self.assertIn("no-text-crate 0.2.0", message)
             self.assertIn("no license text", message)
 
+    def test_stops_on_a_broken_or_missing_text(self) -> None:
+        # Given a crate with a good LICENSE file, and one thing wrong with it.
+        def not_utf8(crate_dir: pathlib.Path, metadata: dict) -> None:
+            (crate_dir / "LICENSE").write_bytes(b"Copyright \xa9 2026\n")
+
+        def named_but_not_there(crate_dir: pathlib.Path, metadata: dict) -> None:
+            metadata["packages"][1]["license_file"] = "LICENSE-GONE"
+
+        def not_in_the_graph(crate_dir: pathlib.Path, metadata: dict) -> None:
+            metadata["resolve"]["nodes"].pop()
+
+        for spoil, words in (
+            (not_utf8, ("/LICENSE", "UTF-8")),
+            (named_but_not_there, ("/LICENSE-GONE",)),
+            (not_in_the_graph, ("broken-crate 0.3.0", "graph")),
+        ):
+            with self.subTest(spoil.__name__), tempfile.TemporaryDirectory() as tmp:
+                crate_dir = pathlib.Path(tmp)
+                (crate_dir / "LICENSE").write_text(
+                    "Copyright 2026 Example Author\n",
+                    encoding="utf-8",
+                )
+                metadata = _make_metadata(crate_dir, "broken-crate", "0.3.0", "MIT")
+                spoil(crate_dir, metadata)
+
+                # When collecting cargo package licenses.
+                # Then it stops with an error naming the file, or else the crate.
+                with self.assertRaises(licenses.LicenseError) as ctx:
+                    licenses.collect_cargo_packages(metadata)
+
+                for word in words:
+                    self.assertIn(word, str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

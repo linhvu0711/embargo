@@ -146,7 +146,11 @@ def is_approved_spdx(expr: str | None) -> bool:
 def _read_text(path: pathlib.Path, part_name: str) -> str:
     if not path.is_file():
         raise LicenseError(f"{part_name}: no license text found at {path}")
-    text = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").strip()
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as err:
+        raise LicenseError(f"{part_name}: license text isn't UTF-8 at {path}") from err
+    text = text.replace("\r\n", "\n").strip()
     if not text:
         raise LicenseError(f"{part_name}: empty license text at {path}")
     return text
@@ -220,8 +224,9 @@ def collect_cargo_packages(
             continue
         visited.add(pkg_id)
         node = nodes_by_id.get(pkg_id)
-        if not node:
-            continue
+        if node is None:
+            pkg = packages_by_id[pkg_id]
+            raise LicenseError(f"{pkg['name']} {pkg['version']}: not in cargo's graph")
         for dep in node.get("deps", []):
             if any(dk.get("kind") is None for dk in dep.get("dep_kinds", [])):
                 stack.append(dep["pkg"])
@@ -250,9 +255,8 @@ def collect_cargo_packages(
         license_file = pkg.get("license_file")
         if license_file:
             candidate = (manifest_dir / license_file).resolve()
-            if candidate.is_file():
-                local_files.append(candidate)
-                seen_paths.add(candidate)
+            local_files.append(candidate)
+            seen_paths.add(candidate)
 
         for path in _find_dir_license_files(manifest_dir):
             resolved = path.resolve()
