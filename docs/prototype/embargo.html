@@ -590,7 +590,6 @@ const due=s=>{for(const d of [0,-1]){const [h,m]=hm(s.start),[x,y]=hm(s.end),t=a
 const next=s=>{for(let d=0;d<8;d++){const [h,m]=hm(s.start),t=at(h,m,d);if(t>now()&&s.days.includes(wd(t)))return t}return Infinity}
 const when=(t,w)=>{const d=Math.round((+new Date(new Date(t).setHours(0,0,0,0))-at(0,0))/864e5);return (d===0?'today':d===1?'tomorrow':DAY[wd(t)])+(w?' at ':' ')+clock(t)}
 const passDay=()=>'Wednesday 6 January',passShort=()=>'6 January'
-/* ---------- pieces ---------- */
 // marks for well-known sites ship with the app; any other site gets its first letter on its own colour
 const SITE={'youtube.com':['youtube','#f00'],'x.com':['x','#0f0f10'],'instagram.com':['instagram','linear-gradient(45deg,#f9a23b,#ee2a5d 45%,#8a35c9)'],'facebook.com':['facebook','#0866ff'],'reddit.com':['reddit','#ff4500'],'tiktok.com':['tiktok','#0f0f10'],'netflix.com':['netflix','#c40812'],'twitch.tv':['twitch','#8c44f7'],'news.ycombinator.com':['ycombinator','#f26522'],'threads.net':['threads','#0f0f10'],'pinterest.com':['pinterest','#bd081c'],firefox:['firefoxbrowser','linear-gradient(160deg,#ff9a2b,#e3344a 60%,#7a2bd0)']}
 const hue=s=>[...s].reduce((a,c)=>(a*137+c.charCodeAt(0)*53)%360,40)
