@@ -236,6 +236,8 @@ pub struct Data {
     /// When Embargo can quit, while a block on Hard or Locked runs.
     pub quit_after: Option<Moment>,
     pub appearance: Appearance,
+    /// Embargo opens again after a force-quit.
+    pub come_back: bool,
     /// Why the last thing a person asked for was not done, and the running
     /// block it was about.
     pub refused: Option<(Option<BlockId>, String)>,

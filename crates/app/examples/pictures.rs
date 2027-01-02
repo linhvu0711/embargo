@@ -101,6 +101,14 @@ static SCENES: &[Scene<Window>] = &[
         updates(window, Update::UpToDate);
         window.command = Command::Failed(String::new());
     }),
+    ("settings-strict", |window| {
+        focus(window);
+        updates(window, Update::UpToDate);
+    }),
+    ("settings-stays-closed", |window| {
+        updates(window, Update::UpToDate);
+        window.data.come_back = false;
+    }),
     ("guide", |window| guide(window, AiApp::ClaudeCode)),
     ("guide-codex", |window| guide(window, AiApp::Codex)),
     ("guide-other", |window| guide(window, AiApp::Other)),
@@ -585,6 +593,7 @@ fn data() -> Data {
         next: Some((ScheduledId(2), at(13, 0))),
         pass: true,
         next_pass: at(0, 0) + PASS_AGAIN,
+        come_back: true,
         ..Data::default()
     }
 }

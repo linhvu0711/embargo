@@ -14,6 +14,7 @@ pub fn page(window: &Window, look: &Look) -> El {
     let under = |row: El| row.child(parts::row_line(look, parts::BESIDE_TILE));
     let first = parts::card(look)
         .child(appearance(window, look))
+        .child(under(come_back(window, look)))
         .child(under(automatic(&window.updates, look)))
         .child(under(version(&window.updates, look)));
     let second = parts::card(look)
@@ -52,6 +53,32 @@ fn appearance(window: &Window, look: &Look) -> El {
         text(words),
     )
     .child(choices)
+}
+
+fn come_back(window: &Window, look: &Look) -> El {
+    const NAME: &str = "Come back if force-quit";
+    let on = window.data.come_back;
+    let tile = parts::tile(&icons::SHIELD, Ramp::green());
+    let switch =
+        parts::switch(look, NAME, on)
+            .key("come-back")
+            .on_press(move |window: &mut Window| {
+                window.ask(Request::ComeBack(!on));
+            });
+    let (words, switch) = match window.data.quit_after {
+        Some(end) => (
+            text(format!(
+                "You can turn this off after {}, when the block ends.",
+                end.clock()
+            )),
+            switch.disabled(true).opacity(0.45),
+        ),
+        None => (
+            text("Embargo opens again by itself if someone quits it by force."),
+            switch,
+        ),
+    };
+    line(look, tile, NAME, words).child(switch)
 }
 
 fn automatic(updates: &Updates, look: &Look) -> El {

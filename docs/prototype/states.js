@@ -56,10 +56,6 @@ addEventListener('load', () => {
   const settings = (command) => {
     set('page', 'settings')
     set('cli', command)
-    // The row below Appearance stays out until #10 adds it.
-    const style = document.createElement('style')
-    style.textContent = '.card:first-child > .row:nth-child(2){display:none}'
-    document.head.append(style)
   }
   const updates = (state) => {
     settings('not installed')
@@ -157,6 +153,14 @@ addEventListener('load', () => {
     settings: () => settings('not installed'),
     'settings-installed': () => settings('installed'),
     'settings-failed': () => settings('failed'),
+    'settings-strict'() {
+      block('hard')
+      settings('not installed')
+    },
+    'settings-stays-closed'() {
+      settings('not installed')
+      document.querySelector('[data-a=sw-back]').click()
+    },
     guide: () => guide('Claude Code'),
     'guide-codex': () => guide('Codex'),
     'guide-other': () => guide('Other'),

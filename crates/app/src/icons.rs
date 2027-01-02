@@ -32,6 +32,10 @@ pub static HALF: Icon = icon!(
     "half",
     r#"<circle cx="12" cy="12" r="8.3"/><path fill="currentColor" stroke="none" d="M12 3.700a8.3 8.3 0 0 1 0 16.600z"/>"#
 );
+pub static SHIELD: Icon = icon!(
+    "shield",
+    r#"<path fill="currentColor" stroke="none" d="M12 2.800l7.8 2.800v5.700c0 4.7-3.2 8.2-7.8 9.9-4.6-1.7-7.8-5.2-7.8-9.900V5.600z"/>"#
+);
 pub static DISPLAY: Icon = icon!(
     "mon",
     r#"<rect x="3.500" y="4.500" width="17" height="12" rx="3"/><path d="M8.500 20h7M12 16.500V20"/>"#
