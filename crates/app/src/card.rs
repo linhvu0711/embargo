@@ -1,5 +1,6 @@
 //! The card of a block that runs: a large one, or a row when there are more.
 
+use embargo_core::Level;
 use rune::{Align, Color, El, Tx, col, el, icon, row, text};
 
 use crate::acts::Acts;
@@ -7,7 +8,7 @@ use crate::choices::{About, Choices, Pass, about_time, about_time_alone, choices
 use crate::icons;
 use crate::look::{self, Look, Tone, font, title};
 use crate::marks::{self, named_icon};
-use crate::model::{Act, Data, Item, Level, Running};
+use crate::model::{Act, Data, Item, Looks, Running};
 use crate::parts::{self, Kind};
 use crate::ring::{lit, ring};
 use crate::time::left;
@@ -425,12 +426,8 @@ fn controls<S: Acts>(data: &Data, block: &Running, look: &Look, stand: Stand, pa
         About::Ask(about) => lines(words(about).font(font(15.0, 600.0, 20.0)), small, align),
         About::BreakLength => break_length::<S>(block, small),
     });
-    let refused = match &data.refused {
-        Some((Some(id), words)) if *id == block.id => {
-            Some(small_line(words).align(align).role("alert"))
-        }
-        _ => None,
-    };
+    let refused = block.refused.as_ref();
+    let refused = refused.map(|words| small_line(words).align(align).role("alert"));
     let has_buttons = buttons.len() > 0;
     let buttons = has_buttons.then(|| row().gap(8.0).children(buttons));
     let controls = match stand {

@@ -1,11 +1,12 @@
 //! The questions Embargo asks before it does something.
 
+use embargo_core::{BlockId, Level, ListId, ScheduledId};
 use rune::text::TextWrap;
 use rune::{Align, El, col, row, text};
 
 use crate::icons;
 use crate::look::{Look, Ramp, font, title};
-use crate::model::{BlockId, Data, Level, ListId, ScheduledId};
+use crate::model::{Data, Looks};
 use crate::parts::{self, Kind, button};
 use crate::window::Window;
 

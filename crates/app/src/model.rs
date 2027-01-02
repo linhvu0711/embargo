@@ -3,32 +3,16 @@
 
 use std::collections::HashMap;
 
-use embargo_core::{Appearance, FirstRun, Press, View};
+use embargo_core::{
+    Appearance, BlockId, Days, FirstRun, Hours, Level, ListHold, ListId, Press, ScheduledHold,
+    ScheduledId, View,
+};
 use rune::{Icon, Pixels};
 
 use crate::icons;
 use crate::look::Tone;
-use crate::time::{Moment, TimeOfDay, weekday};
+use crate::time::Moment;
 use crate::view::Seen;
-
-#[derive(Clone, Copy, PartialEq)]
-pub struct ListId(pub u64);
-
-impl ListId {
-    /// Of a list that is not saved yet.
-    pub const NEW: Self = Self(0);
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub struct ScheduledId(pub u64);
-
-impl ScheduledId {
-    /// Of a block that is not saved yet.
-    pub const NEW: Self = Self(0);
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub struct BlockId(pub u64);
 
 #[derive(Clone, PartialEq)]
 pub enum Item {
@@ -42,6 +26,8 @@ pub struct List {
     pub id: ListId,
     pub name: String,
     pub items: Vec<Item>,
+    /// What a block on Hard or Locked lets a person change.
+    pub hold: Option<ListHold>,
 }
 
 impl List {
@@ -73,18 +59,16 @@ pub struct App {
     pub here: bool,
 }
 
-/// From loose to strict.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Level {
-    Easy,
-    Hard,
-    Locked,
+/// How a level looks, and the words for it on the screen.
+pub trait Looks {
+    fn name(self) -> &'static str;
+    fn words(self) -> &'static str;
+    fn icon(self) -> &'static Icon;
+    fn tone(self) -> Tone;
 }
 
-impl Level {
-    pub const ALL: [Self; 3] = [Self::Easy, Self::Hard, Self::Locked];
-
-    pub fn name(self) -> &'static str {
+impl Looks for Level {
+    fn name(self) -> &'static str {
         match self {
             Self::Easy => "Easy",
             Self::Hard => "Hard",
@@ -92,7 +76,7 @@ impl Level {
         }
     }
 
-    pub fn words(self) -> &'static str {
+    fn words(self) -> &'static str {
         match self {
             Self::Easy => "Take a break or stop whenever you like.",
             Self::Hard => "Wait 30 seconds first. The wait doubles after each break.",
@@ -100,7 +84,7 @@ impl Level {
         }
     }
 
-    pub fn icon(self) -> &'static Icon {
+    fn icon(self) -> &'static Icon {
         match self {
             Self::Easy => &icons::EASY,
             Self::Hard => &icons::HARD,
@@ -108,7 +92,7 @@ impl Level {
         }
     }
 
-    pub fn tone(self) -> Tone {
+    fn tone(self) -> Tone {
         match self {
             Self::Easy => Tone::easy(),
             Self::Hard => Tone::hard(),
@@ -122,31 +106,14 @@ pub struct Scheduled {
     pub id: ScheduledId,
     pub name: String,
     pub list: ListId,
-    /// From Monday on.
-    pub days: [bool; 7],
-    pub start: TimeOfDay,
-    /// At or before `start`, it is on the next day.
-    pub end: TimeOfDay,
+    pub days: Days,
+    pub hours: Hours,
     pub level: Level,
     pub on: bool,
     /// When its hours start next, also when it is off.
     pub next: Option<Moment>,
-}
-
-impl Scheduled {
-    /// When it runs, if it starts on this day.
-    pub fn run(&self, day: i64) -> Option<Span> {
-        self.days[weekday(day)].then(|| self.span(day))
-    }
-
-    /// From this day on, also when it is not one of its days.
-    pub fn span(&self, day: i64) -> Span {
-        let overnight = i64::from(self.end <= self.start);
-        Span {
-            from: Moment::new(day, self.start),
-            until: Moment::new(day + overnight, self.end),
-        }
-    }
+    /// What it still takes while it runs on Hard or Locked.
+    pub hold: Option<ScheduledHold>,
 }
 
 /// A block that runs now.
@@ -166,6 +133,8 @@ pub struct Running {
     pub step: Step,
     /// A wait can come during a break, so a break is not a step.
     pub on_break: Option<Span>,
+    /// Why the last press on it did nothing.
+    pub refused: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -246,23 +215,29 @@ pub struct Data {
     pub come_back: bool,
     /// None once the person is through it.
     pub first_run: Option<FirstRun>,
-    /// Why the last thing a person asked for was not done, and the running
-    /// block it was about.
-    pub refused: Option<(Option<BlockId>, String)>,
     pub seen: Seen,
 }
 
 impl Data {
-    /// Takes over the answer to what a person asked, about this running block
-    /// or about something else.
-    pub(crate) fn take(&mut self, about: Option<BlockId>, answer: Result<View, String>) {
-        self.refused = match answer {
+    /// Takes over the answer to a press on this running block.
+    pub(crate) fn take(&mut self, block: BlockId, answer: Result<View, String>) {
+        let refused = match answer {
             Ok(view) => {
                 self.news(view);
                 None
             }
-            Err(words) => Some((about, words)),
+            Err(words) => Some(words),
         };
+        if let Some(run) = self.running.iter_mut().find(|run| run.id == block) {
+            run.refused = refused;
+        }
+    }
+
+    /// The person went elsewhere, so the cards say them no more.
+    pub(crate) fn forget_refusals(&mut self) {
+        for run in &mut self.running {
+            run.refused = None;
+        }
     }
 
     pub fn list(&self, id: ListId) -> Option<&List> {
@@ -332,24 +307,5 @@ impl Data {
             }
             Item::Site(address) => address,
         }
-    }
-
-    /// The blocks on Hard or Locked that hold this list: nothing may go
-    /// out of it.
-    pub fn holders(&self, list: ListId) -> impl Iterator<Item = &Running> {
-        self.strict().filter(move |block| block.list == list)
-    }
-
-    /// The block on Hard or Locked that this scheduled block started: it may
-    /// only get stricter.
-    pub fn holder(&self, scheduled: ScheduledId) -> Option<&Running> {
-        self.strict()
-            .find(|block| block.scheduled == Some(scheduled))
-    }
-
-    fn strict(&self) -> impl Iterator<Item = &Running> {
-        self.running
-            .iter()
-            .filter(|block| embargo_core::Level::from(block.level).holds())
     }
 }

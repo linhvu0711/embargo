@@ -3,6 +3,7 @@
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
+use core::ops::Range;
 use core::str::FromStr;
 
 use serde::{Deserialize, Serialize};
@@ -126,16 +127,28 @@ impl TryFrom<Vec<Day>> for Days {
     }
 }
 
+/// Whether each day is in it, from Monday on.
+impl TryFrom<[bool; 7]> for Days {
+    type Error = Refusal;
+
+    fn try_from(days: [bool; 7]) -> Result<Self, Refusal> {
+        let days = DAYS.into_iter().zip(days);
+        let days: Vec<_> = days.filter(|(_, on)| *on).map(|(day, _)| day).collect();
+        days.try_into()
+    }
+}
+
 impl FromStr for Days {
     type Err = Refusal;
 
-    /// Takes `weekdays`, `weekends`, `every-day`, or days such as `mon,wed`.
+    /// Takes `weekdays`, `weekends`, `every-day`, or days such as `mon,wed`, and
+    /// what `Display` gives.
     fn from_str(text: &str) -> Result<Self, Refusal> {
         let small = text.to_ascii_lowercase();
         let days: Vec<Day> = match small.trim() {
             "weekdays" => DAYS[..5].into(),
             "weekends" => DAYS[5..].into(),
-            "every-day" => DAYS.into(),
+            "every-day" | "every day" => DAYS.into(),
             days => days
                 .split([',', ' '])
                 .filter(|word| !word.is_empty())
@@ -197,11 +210,23 @@ impl Hours {
         mac: &dyn Mac,
     ) -> Option<(Timestamp, Timestamp)> {
         let (today, _) = local(now, mac);
-        [today.plus(-1), today]
-            .into_iter()
-            .filter(|date| days.0.contains(&date.day()))
+        starts(days, today)
             .map(|date| (moment(date, self.start, mac), self.end_on(date, mac)))
             .find(|(start, end)| (*start..*end).contains(&now))
+    }
+
+    /// The parts of this day that are within them, in minutes after its
+    /// midnight. The day is in days since 1970.
+    pub fn on_day(self, days: &Days, day: i64) -> Vec<Range<u16>> {
+        const MINUTES: i64 = DAY / 60;
+        let part = |start: Date| {
+            let midnight = (start.0 - day) * MINUTES;
+            let from = midnight + i64::from(self.start.0);
+            let until = midnight + self.nights() * MINUTES + i64::from(self.end.0);
+            let (from, until) = (from.max(0), until.min(MINUTES));
+            (from < until).then_some(from as u16..until as u16)
+        };
+        starts(days, Date(day)).filter_map(part).collect()
     }
 
     /// When they start next.
@@ -226,8 +251,19 @@ impl Hours {
 
     /// How many nights lie between its start and its end.
     fn nights(self) -> i64 {
-        i64::from(self.end <= self.start)
+        i64::from(self.ends_next_day())
     }
+
+    /// Whether they end on the day after the one they start on.
+    pub fn ends_next_day(self) -> bool {
+        self.end <= self.start
+    }
+}
+
+/// The dates on which hours can start and still run on that date.
+fn starts(days: &Days, date: Date) -> impl Iterator<Item = Date> {
+    let dates = [date.plus(-1), date].into_iter();
+    dates.filter(|date| days.0.contains(&date.day()))
 }
 
 /// A calendar day where the person is, as the number of days since 1970.
@@ -304,5 +340,28 @@ impl fmt::Display for When {
             _ => write!(f, "next {} at ", self.day)?,
         }
         self.time.fmt(f)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gives_only_the_parts_of_hours_that_are_within_the_day() {
+        // Given
+        let every_day = Days::try_from([true; 7]).expect("these are seven days");
+        let hours = |start: u16, end: u16| {
+            let time = |hour: u16| TimeOfDay::at_minute(hour * 60);
+            Hours::new(time(start), time(end)).expect("the times differ")
+        };
+
+        // When
+        let morning = hours(9, 12).on_day(&every_day, 20_000);
+        let night = hours(22, 7).on_day(&every_day, 20_000);
+
+        // Then
+        let parts = [morning, night].concat();
+        assert_eq!(parts, [540..720, 0..420, 1320..1440]);
     }
 }

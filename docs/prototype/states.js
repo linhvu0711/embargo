@@ -163,6 +163,7 @@ addEventListener('load', () => {
     settings: () => settings('not installed'),
     'settings-installed': () => settings('installed'),
     'settings-failed': () => settings('failed'),
+    'settings-not-removed': () => settings('not removed'),
     'settings-strict'() {
       block('hard')
       settings('not installed')
@@ -258,6 +259,10 @@ addEventListener('load', () => {
     'block-sooner'() {
       open('edit block', 'hard')
       times('13:00', '16:30')
+    },
+    'block-later'() {
+      open('edit block', 'hard')
+      times('13:30', '17:00')
     },
     'block-night'() {
       open('edit block')

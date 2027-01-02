@@ -9,6 +9,7 @@ mod app;
 mod block;
 mod browser;
 mod first;
+mod hold;
 mod list;
 mod request;
 mod scheduled;
@@ -21,6 +22,7 @@ pub use app::{Found, Hiding, Hold, Round, Screen, Step};
 pub use block::{BlockId, BreakLength, Length, Level, Running, Stage, Wish};
 pub use browser::{Answer, Watch, Why};
 pub use first::{FirstRun, FirstStep, Made};
+pub use hold::{ListHold, ScheduledHold, WrongTime};
 pub use list::{App, Held, List, ListId, NEVER_BLOCKED};
 pub use request::{
     Access, Appearance, Choice, Damaged, Edits, Holding, Next, Notice, Press, Refusal, Reply,

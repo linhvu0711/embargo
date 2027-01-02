@@ -1,21 +1,21 @@
 //! The menu under the menu bar icon: the same blocks and the same form as in
 //! the window.
 
-use embargo_core::View;
+use embargo_core::{BlockId, Level, ListId, View};
 use rune::{
     ContentSizing, Cx, El, KeyEvent, KeyPolicy, OverlayInput, OverlayOptions, OverlaySpec,
     ScrollSpec, SystemMaterial, Tx, col, el, row, text,
 };
 
-use crate::acts::{self, Acts, Ticks};
-use crate::blocks::{Starts, form_in_place};
+use crate::acts::{self, Acts, Asks, Starts, Ticks};
+use crate::blocks::form_in_place;
 use crate::dialogs::pass_words;
 use crate::look::{Look, font, title};
-use crate::model::{BlockId, Data, Level, ListId};
+use crate::model::{Data, Looks};
 use crate::parts::{self, Kind, button, menu_row};
 use crate::time::short;
 use crate::view::Rules;
-use crate::window::{Page, Quick};
+use crate::window::{Line, Page, Quick};
 use crate::{appearance, card, icons, lists};
 
 const WIDTH: f32 = 338.0;
@@ -44,6 +44,8 @@ pub struct Menu {
     /// Asks about the emergency pass, to end this block.
     pub pass: Option<BlockId>,
     list_menu: bool,
+    /// Why the form could not start a block.
+    refused: Option<String>,
     /// What the display has room for.
     height: f32,
     go: fn(Go),
@@ -60,6 +62,7 @@ impl Menu {
             form: false,
             pass: None,
             list_menu: false,
+            refused: None,
             height: 770.0,
             go: |_| (),
             rules: None,
@@ -81,7 +84,8 @@ impl Menu {
         self.form = false;
         self.pass = None;
         self.list_menu = false;
-        self.data.refused = None;
+        self.refused = None;
+        self.data.forget_refusals();
         self.height = display - 44.0;
         self.refresh();
     }
@@ -96,7 +100,7 @@ impl Menu {
 
     fn pick_list(&mut self, list: ListId) {
         self.list_menu = false;
-        self.quick.list = Some(list);
+        self.edit_quick(|quick| quick.list = Some(list));
     }
 
     /// None also when the block it asks about is over.
@@ -134,6 +138,12 @@ impl Acts for Menu {
             Some(_) => Ticks::Never,
             None => Ticks::of_blocks(&self.data),
         }
+    }
+}
+
+impl Asks for Menu {
+    fn refused_mut(&mut self) -> &mut Option<String> {
+        &mut self.refused
     }
 }
 
@@ -312,16 +322,8 @@ fn form(menu: &Menu, look: &Look) -> El {
     let open: fn(&mut Menu) = |menu| menu.list_menu = true;
     let chosen = menu.quick.list(data);
     let select = lists::select(data, look, LIST, chosen, menu.list_menu, open);
-    let refused = match &data.refused {
-        Some((None, words)) => Some(
-            text(words.as_str())
-                .role("alert")
-                .font(font(12.0, 500.0, 16.0))
-                .color(look.red)
-                .wrap(),
-        ),
-        _ => None,
-    };
+    let refused = menu.refused.as_ref();
+    let refused = refused.map(|words| Line::wrong(words).draw(look));
     form.child(heading(name)).child(form_in_place::<Menu>(
         &menu.quick,
         data,

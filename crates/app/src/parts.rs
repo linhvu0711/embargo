@@ -3,7 +3,7 @@
 
 use std::f32::consts::PI;
 
-use embargo_core::BreakLength;
+use embargo_core::{BreakLength, Level};
 use rune::{
     Align, BackdropBlur, Color, Curve, Cx, Drag, Easing, El, HasPopup, HelpLook, Icon, ScrollSpec,
     Shadow, Side, TextEdit, Transition, Tx, col, el, icon, row, text, text_input,
@@ -11,7 +11,7 @@ use rune::{
 
 use crate::icons;
 use crate::look::{self, Look, Ramp, Tone};
-use crate::model::Level;
+use crate::model::Looks;
 
 /// Seconds the pointer rests on an icon before its words show.
 const TIP_DELAY: f64 = 0.35;

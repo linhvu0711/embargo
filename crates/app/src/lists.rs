@@ -1,16 +1,16 @@
 //! The Lists page, the form for a list, and the button that picks one.
 
-use embargo_core::{Choice, Edits, Request};
+use embargo_core::{Choice, Edits, ListId, Request};
 use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 
 use crate::acts::Acts;
 use crate::icons;
 use crate::look::{Look, Ramp, cast, edge, font, shade, title};
 use crate::marks::{self, item_icon};
-use crate::model::{Data, Item, List, ListId};
+use crate::model::{Data, Item, List, Looks, Running};
 use crate::parts::{self, Kind};
 use crate::search::{self, Search};
-use crate::window::{self, Foot, Line, Sheet, Window};
+use crate::window::{self, Foot, Form, Line, Sheet, Window};
 
 /// More items than this show as a number.
 const PICTURES: usize = 6;
@@ -25,7 +25,7 @@ pub fn page(window: &Window, look: &Look) -> El {
         let words = "A list holds the apps and sites you want to block together.";
         let new = parts::button(look, Kind::Main, Some(&icons::PLUS), "New list")
             .key("new-list")
-            .on_press(|window: &mut Window| window.open_list(ListId::NEW));
+            .on_press(|window: &mut Window| window.open_list(None));
         let tile = parts::large_tile(&icons::LISTS, Ramp::brand());
         return window::page(
             window,
@@ -37,7 +37,7 @@ pub fn page(window: &Window, look: &Look) -> El {
     }
     let new = parts::icon_button(look, Kind::Main, &icons::PLUS, "New list")
         .key("new-list")
-        .on_press(|window: &mut Window| window.open_list(ListId::NEW));
+        .on_press(|window: &mut Window| window.open_list(None));
     let cards = data.lists.iter().map(|list| {
         let lifted = window.pointed_list == Some(list.id);
         card(list, data, look, lifted)
@@ -50,7 +50,7 @@ pub fn page(window: &Window, look: &Look) -> El {
 pub(crate) fn new_button(look: &Look, kind: Kind) -> El {
     parts::button(look, kind, None, "New list")
         .key("sheet-new-list")
-        .on_press(|window: &mut Window| window.open_list(ListId::NEW))
+        .on_press(|window: &mut Window| window.open_list(None))
 }
 
 /// The button that picks a list. `press` opens the menu below.
@@ -114,6 +114,13 @@ pub fn pictures<S: Acts>(list: &List, data: &Data, count: usize, size: marks::Si
     marks::stack(pictures, 7.0)
 }
 
+/// The running blocks that hold this list.
+fn holders<'a>(list: &List, data: &'a Data) -> Vec<&'a Running> {
+    let by = list.hold.as_ref().map_or(&[][..], |hold| &hold.by);
+    let running = data.running.iter();
+    running.filter(|run| by.contains(&run.id)).collect()
+}
+
 fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
     let id = list.id;
     let counts = list.counts();
@@ -131,9 +138,8 @@ fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
     };
     let small = |words: &str| text(words).font(font(12.5, 400.0, 18.0)).color(look.text2);
 
-    let in_use = data
-        .holders(id)
-        .next()
+    let in_use = holders(list, data)
+        .first()
         .map(|block| parts::running_tag(&block.tone(), "In use"));
     let mut top = row()
         .gap(8.0)
@@ -150,7 +156,7 @@ fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
         .key(format!("list-{}", id.0))
         .role("button")
         .label(format!("{}, {counts}", list.name))
-        .on_press(move |window: &mut Window| window.open_list(id))
+        .on_press(move |window: &mut Window| window.open_list(Some(id)))
         .gap(12.0)
         .padding(18.0)
         .radius(20.0)
@@ -195,7 +201,8 @@ fn card(list: &List, data: &Data, look: &Look, lifted: bool) -> El {
 }
 
 pub struct ListForm {
-    pub(crate) id: ListId,
+    /// None for a list that is not saved yet.
+    pub(crate) id: Option<ListId>,
     /// The name and the items when the form opened.
     was: (String, Vec<Item>),
     pub name: TextEdit,
@@ -204,9 +211,9 @@ pub struct ListForm {
 }
 
 impl ListForm {
-    pub fn new(data: &Data, id: ListId) -> Self {
-        let was = data
-            .list(id)
+    pub fn new(data: &Data, id: Option<ListId>) -> Self {
+        let was = id
+            .and_then(|id| data.list(id))
             .map(|list| (list.name.clone(), list.items.clone()))
             .unwrap_or_default();
         Self {
@@ -219,7 +226,7 @@ impl ListForm {
     }
 
     pub(crate) fn is_new(&self) -> bool {
-        self.id == ListId::NEW
+        self.id.is_none()
     }
 
     pub fn changed(&self) -> bool {
@@ -249,7 +256,10 @@ impl ListForm {
         }
         let (old_name, old_items) = &self.was;
         let edits = Edits::between(&self::choice(old_name, old_items), &choice);
-        let list = data.list(self.id).map_or(old_name, |list| &list.name);
+        let list = self
+            .id
+            .and_then(|id| data.list(id))
+            .map_or(old_name, |list| &list.name);
         Ok(Request::ChangeList {
             list: list.clone(),
             name: edits.name,
@@ -286,38 +296,29 @@ pub(crate) fn apart<'a>(items: impl IntoIterator<Item = &'a Item>) -> (Vec<Strin
     (apps, sites)
 }
 
-/// The open form for a list.
-fn form(window: &mut Window) -> Option<&mut ListForm> {
-    match window.sheets.last_mut() {
-        Some(Sheet::List(form)) => Some(form),
-        _ => None,
-    }
-}
-
-/// Changes what the form holds.
-pub(crate) fn edit(window: &mut Window, change: impl FnOnce(&mut ListForm)) {
-    window.edited();
-    if let Some(form) = form(window) {
-        change(form);
+impl Form for ListForm {
+    fn of(sheet: &mut Sheet) -> Option<&mut Self> {
+        match sheet {
+            Sheet::List(form) => Some(form),
+            _ => None,
+        }
     }
 }
 
 pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
     let data = &window.data;
-    let old = data.list(form.id);
-    let holders: Vec<_> = data.holders(form.id).collect();
-    let note = holders.first().map(|first| {
+    let old = form.id.and_then(|id| data.list(id));
+    let hold = old.and_then(|list| list.hold.as_ref());
+    let note = old.zip(hold).and_then(|(list, hold)| {
+        let holders = holders(list, data);
+        let first = holders.first()?;
         let names: Vec<_> = holders.iter().map(|run| run.name.as_str()).collect();
-        let last = holders.iter().fold(
-            first.end,
-            |last, run| if run.end > last { run.end } else { last },
-        );
         let words = format!(
             "{} is using this list. Until {} you can add to it, not take away.",
             names.join(" and "),
-            last.clock()
+            hold.until.time
         );
-        parts::note(look, first.level.icon(), &words).key("note")
+        Some(parts::note(look, first.level.icon(), &words).key("note"))
     });
     let weight = if form.name.text.is_empty() {
         400.0
@@ -327,7 +328,7 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
     let name = parts::large_field(look, &form.name, "List name", "List name")
         .key("name")
         .font(font(15.0, weight, 20.0))
-        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.name))
+        .on_edit_opt(|window: &mut Window| Some(&mut window::form::<ListForm>(window)?.name))
         .on_input_change(|window: &mut Window, _: &mut Tx| window.edited());
     let name = if form.is_new() {
         name.autofocus()
@@ -335,10 +336,11 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
         name
     };
 
-    // An item it had can't go while a block holds it.
-    let fixed = old.filter(|_| !holders.is_empty());
     let items = form.items.iter().map(|item| {
-        let stays = fixed.is_some_and(|list| list.items.contains(item));
+        let stays = hold.is_some_and(|hold| match item {
+            Item::App(id) => hold.keeps.apps.contains(id),
+            Item::Site(address) => hold.keeps.sites.contains(address),
+        });
         item_row(item, stays, data, look)
     });
     let items = if form.items.is_empty() {
@@ -366,9 +368,8 @@ pub(crate) fn sheet(window: &Window, form: &ListForm, look: &Look) -> El {
 
     let missing = form.request(data).err();
     let delete = (!form.is_new()).then(|| {
-        let held = !holders.is_empty();
         let delete = parts::delete_button(look).on_press(Window::ask_to_delete);
-        parts::off_when(held, delete)
+        parts::off_when(hold.is_some(), delete)
     });
     let save = parts::button(look, Kind::Main, None, "Save")
         .key("save")
@@ -396,7 +397,9 @@ fn item_row(item: &Item, stays: bool, data: &Data, look: &Look) -> El {
         parts::remove_button(look, &format!("Remove {name}"))
             .key("remove")
             .on_press(move |window: &mut Window| {
-                edit(window, |form| form.items.retain(|kept| *kept != item));
+                window::edit(window, |form: &mut ListForm| {
+                    form.items.retain(|kept| *kept != item);
+                });
             })
     });
     row()
@@ -465,7 +468,7 @@ pub(crate) mod tests {
             state.answer(social, NOW, &TestMac).unwrap();
             let mut data = Data::default();
             data.show(state.view(NOW, &TestMac));
-            let mut form = ListForm::new(&data, data.lists[0].id);
+            let mut form = ListForm::new(&data, Some(data.lists[0].id));
             form.items.retain(|item| matches!(item, Item::App(_)));
             let mut requests = [change("x.com"), form.request(&data).unwrap()];
             if !command_is_first {

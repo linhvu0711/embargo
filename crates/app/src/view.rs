@@ -2,13 +2,10 @@
 //! screens draw.
 
 use embargo_core::{
-    BreakLength, Level as CoreLevel, PASS_AGAIN, Refusal, Reply, Request, Stage, View, When, Wish,
+    BreakLength, ListHold, PASS_AGAIN, Refusal, Reply, Request, Stage, View, When, Wish,
 };
 
-use crate::model::{
-    App, Asked, BlockId, Data, Item, Level, List, ListId, Running, Scheduled, ScheduledId, Span,
-    Step,
-};
+use crate::model::{App, Asked, Data, Item, List, Running, Scheduled, Span, Step};
 use crate::time::Moment;
 
 /// The engine, for a window on a computer where it runs.
@@ -51,7 +48,7 @@ impl Data {
             until: moment(until),
         };
         self.now = moment(view.now);
-        self.next = view.next.map(|(id, at)| (ScheduledId(id.0), moment(at)));
+        self.next = view.next.map(|(id, at)| (id, moment(at)));
         for app in view.lists.iter().flat_map(|list| &list.apps) {
             if self.apps.iter().all(|known| known.id != app.id) {
                 self.apps.push(App {
@@ -61,25 +58,32 @@ impl Data {
                 });
             }
         }
-        self.lists = view.lists.into_iter().map(list).collect();
+        self.lists = view
+            .lists
+            .into_iter()
+            .map(|one| {
+                let hold = hold_on(&view.held_lists, one.id);
+                list(one, hold)
+            })
+            .collect();
         let scheduled = view.scheduled.into_iter().map(|block| Scheduled {
-            id: ScheduledId(block.id.0),
+            hold: hold_on(&view.held_scheduled, block.id),
+            id: block.id,
             name: block.name,
-            list: ListId(block.list_id.0),
-            days: block.days.from_monday(),
-            start: block.hours.start,
-            end: block.hours.end,
-            level: block.level.into(),
+            list: block.list_id,
+            days: block.days,
+            hours: block.hours,
+            level: block.level,
             on: block.on,
             next: block.next.map(moment),
         });
         self.scheduled = scheduled.collect();
-        let picks: Vec<_> = self.running.iter().map(|run| (run.id, run.pick)).collect();
+        let old = std::mem::take(&mut self.running);
         // The newest is the first.
         let running = view.running.into_iter().rev().map(|block| {
-            let id = BlockId(block.id.0);
-            let pick = picks.iter().find(|(known, _)| *known == id);
-            let pick = pick.map_or(BreakLength::SHORTEST, |(_, pick)| *pick);
+            let id = block.id;
+            let old = old.iter().find(|run| run.id == id);
+            let pick = old.map_or(BreakLength::SHORTEST, |run| run.pick);
             let (pick, step) = match block.stage {
                 Stage::Running => (pick, Step::Running),
                 Stage::Waiting { wish, from, until } => {
@@ -94,9 +98,9 @@ impl Data {
             Running {
                 id,
                 name: block.name,
-                list: ListId(block.list.0),
-                scheduled: block.scheduled.map(|id| ScheduledId(id.0)),
-                level: block.level.into(),
+                list: block.list,
+                scheduled: block.scheduled,
+                level: block.level,
                 start: moment(block.started),
                 end: moment(block.until),
                 pick,
@@ -106,6 +110,7 @@ impl Data {
                     .break_from
                     .zip(block.break_until)
                     .map(|(from, until)| span(from, until)),
+                refused: old.and_then(|run| run.refused.clone()),
             }
         });
         self.running = running.collect();
@@ -127,33 +132,19 @@ fn asked(wish: Wish, pick: u32) -> (u32, Asked) {
     }
 }
 
-fn list(list: embargo_core::List) -> List {
+fn hold_on<Id: PartialEq, Hold: Clone>(holds: &[(Id, Hold)], id: Id) -> Option<Hold> {
+    let (_, hold) = holds.iter().find(|(held, _)| *held == id)?;
+    Some(hold.clone())
+}
+
+fn list(list: embargo_core::List, hold: Option<ListHold>) -> List {
     let apps = list.apps.into_iter().map(|app| Item::App(app.id));
     let sites = list.sites.iter().map(|site| Item::Site(site.to_string()));
     List {
-        id: ListId(list.id.0),
+        id: list.id,
         name: list.name,
         items: apps.chain(sites).collect(),
-    }
-}
-
-impl From<CoreLevel> for Level {
-    fn from(level: CoreLevel) -> Self {
-        match level {
-            CoreLevel::Easy => Self::Easy,
-            CoreLevel::Hard => Self::Hard,
-            CoreLevel::Locked => Self::Locked,
-        }
-    }
-}
-
-impl From<Level> for CoreLevel {
-    fn from(level: Level) -> Self {
-        match level {
-            Level::Easy => Self::Easy,
-            Level::Hard => Self::Hard,
-            Level::Locked => Self::Locked,
-        }
+        hold,
     }
 }
 

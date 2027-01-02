@@ -4,18 +4,18 @@
 use embargo_core::{FirstRun, FirstStep, Request};
 use rune::{Align, Color, El, ScrollSpec, TextEdit, TextWrap, Tx, col, el, icon, row, text};
 
-use crate::acts::Acts;
+use crate::acts::Asks;
 use crate::card;
 use crate::icons;
 use crate::lists;
 use crate::look::{Look, Tone, font, title};
 use crate::marks::{self, item_icon, named_icon};
-use crate::model::{Data, Item, ListId, ScheduledId};
+use crate::model::{Data, Item};
 use crate::parts::{self, Kind};
 use crate::permits::{self, Browser, Sight};
 use crate::ring::BLOCKS;
 use crate::search::{self, SITES};
-use crate::window::{self, Line, Page, Window};
+use crate::window::{Line, Page, Window};
 
 /// The window of the first run, and the one after it.
 pub(crate) const SMALL: (f32, f32) = (860.0, 620.0);
@@ -152,11 +152,11 @@ impl Window {
             .first_run
             .as_ref()
             .and_then(|first| first.made.as_ref());
-        let list = made.map(|made| ListId(made.list.0));
+        let list = made.map(|made| made.list);
         if self.ask(Request::FirstStep(FirstStep::Done)).is_none() {
             return;
         }
-        self.page = Page::Blocks;
+        self.turn_to(Page::Blocks);
         open(self);
         // Terminal may have made a list before this one.
         if let Some(list) = list.filter(|list| self.data.list(*list).is_some())
@@ -299,7 +299,7 @@ fn first_list(window: &Window, first: &FirstRun, look: &Look) -> El {
     )
     .child(name)
     .child(foot(
-        window::refusal(window).or(missing),
+        window.refused_on_page().or(missing),
         look,
         row()
             .child(steps(look, FirstStep::List))
@@ -327,9 +327,7 @@ fn browsers(window: &Window, look: &Look) -> El {
     });
     let schedule = parts::large_button(look, Kind::Plain, Some(&icons::CALENDAR), "Schedule one")
         .key("schedule")
-        .on_press(|window: &mut Window| {
-            window.end_first_run(|window| window.open_block(ScheduledId::NEW))
-        });
+        .on_press(|window: &mut Window| window.end_first_run(|window| window.open_block(None)));
     let start = parts::large_button(look, Kind::Main, Some(&icons::PLAY), "Start a block")
         .key("start")
         .on_press(|window: &mut Window| window.end_first_run(Window::open_start));
@@ -340,7 +338,7 @@ fn browsers(window: &Window, look: &Look) -> El {
     )
     .child(rows)
     .child(foot(
-        window::refusal(window),
+        window.refused_on_page(),
         look,
         row()
             .child(back)
@@ -404,10 +402,7 @@ fn side(look: &Look, heading: &str, about: &str) -> El {
 
 /// At the bottom, with why the person can't go on above it.
 fn foot(line: Option<Line>, look: &Look, foot: El) -> El {
-    let line = line.map(|line| {
-        let role = if line.red { "alert" } else { "status" };
-        line.draw(look).role(role)
-    });
+    let line = line.map(|line| line.draw(look));
     col()
         .grow(1.0)
         .gap(10.0)
@@ -477,15 +472,17 @@ mod tests {
     use rune::{Env, Key};
 
     use super::*;
+    use crate::macos::tests::TestMacOs;
     use crate::view::Rules;
     use crate::view::tests::TestRules;
+    use crate::window;
 
     #[test]
     fn puts_what_the_person_added_in_the_first_list() {
         // Given
         let rules = TestRules::default();
         let run = || {
-            let mut window = Window::open(rules.clone());
+            let mut window = Window::open(rules.clone(), TestMacOs::default());
             window.data.found(vec![]);
             let env = Env::new(false, 1.0);
             let app = window::spec().with_init(|| window);

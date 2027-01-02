@@ -2,20 +2,21 @@
 
 use std::time::{Duration, Instant};
 
-use embargo_core::{FirstStep, Reply, Request, Update};
+use embargo_core::{BlockId, FirstStep, Level, ListId, Reply, Request, ScheduledId, Update};
 use rune::{
     Align, AppSpec, Current, Cx, El, Icon, Key, KeyEvent, ScrollSpec, TextEdit, Tx, WakeKey, col,
     el, icon, row, text,
 };
 
-use crate::acts::{Acts, Ticks};
-use crate::blocks::{StartForm, Starts};
-use crate::command::{self, Change, Command};
+use crate::acts::{Acts, Asks, Starts, Ticks};
+use crate::blocks::StartForm;
+use crate::command::{Change, Command};
 use crate::dialogs::{Dialog, dialog};
 use crate::guide::{self, AiApp};
 use crate::lists::ListForm;
 use crate::look::{self, Look};
-use crate::model::{BlockId, Data, Level, ListId, ScheduledId};
+use crate::macos::MacOs;
+use crate::model::Data;
 use crate::parts::{self, Kind};
 use crate::permits::{self, Permits};
 use crate::schedule::BlockForm;
@@ -82,6 +83,31 @@ impl Sheet {
     }
 }
 
+/// One of the sheets, and why Embargo refused what the person asked for there.
+pub(crate) struct Open {
+    pub(crate) sheet: Sheet,
+    refused: Option<String>,
+}
+
+/// A form in a sheet.
+pub(crate) trait Form: Sized {
+    /// None when the sheet has another form.
+    fn of(sheet: &mut Sheet) -> Option<&mut Self>;
+}
+
+/// The open form.
+pub(crate) fn form<F: Form>(window: &mut Window) -> Option<&mut F> {
+    F::of(window.sheet_mut()?)
+}
+
+/// Changes what the open form holds.
+pub(crate) fn edit<F: Form>(window: &mut Window, change: impl FnOnce(&mut F)) {
+    window.edited();
+    if let Some(form) = form(window) {
+        change(form);
+    }
+}
+
 /// What a form in place would start.
 pub struct Quick {
     /// None for the first list.
@@ -141,32 +167,29 @@ pub struct Window {
     pub quick: Quick,
     /// The last one is open. A new list goes back to the form that asked for
     /// it.
-    pub sheets: Vec<Sheet>,
+    pub(crate) sheets: Vec<Open>,
+    /// Why Embargo refused what the person asked for on the page.
+    refused: Option<String>,
     /// Above the sheet.
     pub dialog: Option<Dialog>,
     /// The menu of the button that picks a list is open.
     pub list_menu: bool,
     pub updates: Updates,
-    /// The answer comes in `updates`.
-    pub on_updates: Option<Box<dyn Fn(Ask)>>,
     /// The list card under the pointer.
     pub(crate) pointed_list: Option<ListId>,
     /// None for a window that only draws.
     rules: Option<Box<dyn Rules>>,
+    /// None for a window that only draws.
+    mac: Option<Box<dyn MacOs>>,
     pub command: Command,
-    /// Starts the change, which ends with `command_changed`. None where there
-    /// is no macOS.
-    pub change_command: Option<fn(Change)>,
-    /// macOS may be asking for a password.
-    pub(crate) command_changes: bool,
+    /// What macOS does now. It may be asking for a password.
+    pub(crate) command_change: Option<Change>,
     /// Of the first list, on the first run.
     pub first_name: TextEdit,
     pub first_search: Search,
     /// The window has the size of the first run.
     first_size: bool,
     pub permits: Permits,
-    /// Asks macOS or opens System Settings. None where there is no macOS.
-    pub on_permits: Option<fn(permits::Ask)>,
     /// macOS may be asking the person about a browser.
     pub(crate) asks_person: bool,
     /// The one the guide is about.
@@ -185,9 +208,10 @@ impl Window {
     }
 
     /// The window of the app.
-    pub fn open(rules: impl Rules + 'static) -> Self {
+    pub fn open(rules: impl Rules + 'static, mac: impl MacOs + 'static) -> Self {
         let mut window = Self {
             rules: Some(Box::new(rules)),
+            mac: Some(Box::new(mac)),
             ..Self::default()
         };
         window.data.looking = true;
@@ -207,7 +231,40 @@ impl Window {
 
     /// The person changed something, so an old refusal says nothing any more.
     pub(crate) fn edited(&mut self) {
-        self.data.refused = None;
+        *self.refused_mut() = None;
+    }
+
+    /// The open one.
+    pub fn sheet(&self) -> Option<&Sheet> {
+        self.sheets.last().map(|open| &open.sheet)
+    }
+
+    pub fn sheet_mut(&mut self) -> Option<&mut Sheet> {
+        self.sheets.last_mut().map(|open| &mut open.sheet)
+    }
+
+    fn open_sheet(&mut self, sheet: Sheet) {
+        self.sheets.push(Open {
+            sheet,
+            refused: None,
+        });
+    }
+
+    pub(crate) fn refused_on_page(&self) -> Option<Line> {
+        self.refused.as_ref().map(Line::wrong)
+    }
+
+    pub(crate) fn refused_on_sheet(&self) -> Option<Line> {
+        self.sheets.last()?.refused.as_ref().map(Line::wrong)
+    }
+
+    /// What was refused on one page says nothing on another.
+    pub(crate) fn turn_to(&mut self, page: Page) {
+        if page != self.page {
+            self.page = page;
+            self.refused = None;
+            self.data.forget_refusals();
+        }
     }
 
     /// After the question about the emergency pass.
@@ -225,7 +282,7 @@ impl Window {
 
     /// The list that the open form or the start card has.
     pub(crate) fn chosen_list(&self) -> Option<ListId> {
-        match self.sheets.last() {
+        match self.sheet() {
             Some(Sheet::Start(form)) => form.list,
             Some(Sheet::Block(form)) => form.list,
             _ => self.quick.list(&self.data),
@@ -240,7 +297,7 @@ impl Window {
     pub(crate) fn pick_list(&mut self, list: ListId) {
         self.list_menu = false;
         self.edited();
-        let chosen = match self.sheets.last_mut() {
+        let chosen = match self.sheets.last_mut().map(|open| &mut open.sheet) {
             Some(Sheet::Start(form)) => &mut form.list,
             Some(Sheet::Block(form)) => &mut form.list,
             _ => &mut self.quick.list,
@@ -250,7 +307,7 @@ impl Window {
 
     pub fn open_start(&mut self) {
         let form = StartForm::new(self.quick.list(&self.data));
-        self.sheets.push(Sheet::Start(form));
+        self.open_sheet(Sheet::Start(form));
     }
 
     /// From the start card, for a length it does not have.
@@ -258,22 +315,22 @@ impl Window {
         let mut form = StartForm::new(self.quick.list(&self.data));
         form.minutes = None;
         form.level = self.quick.level;
-        self.sheets.push(Sheet::Start(form));
+        self.open_sheet(Sheet::Start(form));
     }
 
-    /// With `ScheduledId::NEW`, a form for a new one.
-    pub fn open_block(&mut self, id: ScheduledId) {
+    /// With no id, a form for a new one.
+    pub fn open_block(&mut self, id: Option<ScheduledId>) {
         let form = BlockForm::new(&self.data, id);
-        self.sheets.push(Sheet::Block(Box::new(form)));
+        self.open_sheet(Sheet::Block(Box::new(form)));
     }
 
-    /// With `ListId::NEW`, a form for a new one.
-    pub fn open_list(&mut self, id: ListId) {
+    /// With no id, a form for a new one.
+    pub fn open_list(&mut self, id: Option<ListId>) {
         if self.sheets.is_empty() {
-            self.page = Page::Lists;
+            self.turn_to(Page::Lists);
         }
         let form = ListForm::new(&self.data, id);
-        self.sheets.push(Sheet::List(form));
+        self.open_sheet(Sheet::List(form));
     }
 
     /// Closes one thing for each Esc and each click beside it. The person
@@ -285,7 +342,7 @@ impl Window {
             // That closed what the search found.
         } else if self.dialog.is_some() {
             self.dialog = None;
-        } else if let Some(sheet) = self.sheets.last()
+        } else if let Some(sheet) = self.sheet()
             && sheet.changed()
         {
             self.dialog = Some(Dialog::Discard);
@@ -296,19 +353,18 @@ impl Window {
 
     pub(crate) fn close_sheet(&mut self) {
         self.dialog = None;
-        self.edited();
         self.sheets.pop();
     }
 
     pub(crate) fn start_block(&mut self, list: ListId, minutes: u16, level: Level) {
         if self.start(list, minutes, level) {
             self.sheets.clear();
-            self.page = Page::Blocks;
+            self.turn_to(Page::Blocks);
         }
     }
 
     pub(crate) fn save_block(&mut self) {
-        if let Some(Sheet::Block(form)) = self.sheets.last()
+        if let Some(Sheet::Block(form)) = self.sheet()
             && let Ok(request) = form.request(&self.data)
             && self.ask(request).is_some()
         {
@@ -318,12 +374,12 @@ impl Window {
 
     /// What the open form is about.
     pub fn ask_to_delete(&mut self) {
-        self.dialog = match self.sheets.last() {
-            Some(Sheet::Block(form)) => Some(Dialog::DeleteBlock(form.id)),
-            Some(Sheet::List(form)) if self.data.users(form.id).next().is_some() => {
-                Some(Dialog::ListInUse(form.id))
-            }
-            Some(Sheet::List(form)) => Some(Dialog::DeleteList(form.id)),
+        self.dialog = match self.sheet() {
+            Some(Sheet::Block(form)) => form.id.map(Dialog::DeleteBlock),
+            Some(Sheet::List(form)) => form.id.map(|id| match self.data.users(id).next() {
+                Some(_) => Dialog::ListInUse(id),
+                None => Dialog::DeleteList(id),
+            }),
             _ => None,
         };
     }
@@ -351,61 +407,74 @@ impl Window {
     /// Opens the form for `only`, when there is one.
     pub(crate) fn show_scheduled(&mut self, only: Option<ScheduledId>) {
         self.close_sheet();
-        self.page = Page::Blocks;
-        if let Some(id) = only {
-            self.open_block(id);
+        self.turn_to(Page::Blocks);
+        if only.is_some() {
+            self.open_block(only);
         }
     }
 
     pub(crate) fn save_list(&mut self) {
-        if let Some(Sheet::List(form)) = self.sheets.last()
+        if let Some(Sheet::List(form)) = self.sheet()
             && let Ok(request) = form.request(&self.data)
             && let Some(Reply::List(list)) = self.ask(request)
         {
             self.close_sheet();
             if !self.sheets.is_empty() {
-                self.pick_list(ListId(list.id.0));
+                self.pick_list(list.id);
             }
         }
     }
 
     fn open_page(&mut self, page: Page) {
-        self.edited();
-        self.page = page;
+        self.turn_to(page);
         if page == Page::Settings {
             self.look_for_command();
             self.ask_macos(permits::Ask::Look);
         }
     }
 
-    /// A person can add and remove it in Terminal too.
-    fn look_for_command(&mut self) {
-        if command::is_installed() {
-            self.command = Command::Installed;
-        } else if matches!(self.command, Command::Installed) {
-            self.command = Command::Missing;
+    /// A person can add and remove it in Terminal too. Says if Settings says
+    /// something else now.
+    fn look_for_command(&mut self) -> bool {
+        let Some(mac) = &self.mac else { return false };
+        let is_there = mac.has_command();
+        let said = matches!(
+            self.command,
+            Command::Installed | Command::Failed(Change::Remove, _)
+        );
+        if is_there == said {
+            return false;
         }
+        self.command = if is_there {
+            Command::Installed
+        } else {
+            Command::Missing
+        };
+        true
     }
 
     pub(crate) fn ask_command_change(&mut self, change: Change) {
-        if change == Change::Install && !command::is_in_applications() {
+        let Some(mac) = &self.mac else { return };
+        if change == Change::Install && !mac.is_in_applications() {
             self.command = Command::NotInApplications;
-        } else if let Some(start) = self.change_command {
-            self.command_changes = true;
-            start(change);
+        } else {
+            self.command_change = Some(change);
+            mac.change_command(change);
         }
     }
 
-    /// With the line that installs the command, when macOS refused.
+    /// With the line that does the same in Terminal, when macOS refused.
     pub fn command_changed(&mut self, failed: Option<String>) {
-        self.command_changes = false;
-        self.command = failed.map_or(Command::Missing, Command::Failed);
+        let failed = self.command_change.take().zip(failed);
+        self.command = failed.map_or(Command::Missing, |(change, line)| {
+            Command::Failed(change, line)
+        });
         self.look_for_command();
     }
 
     pub(crate) fn ask_macos(&self, ask: permits::Ask) {
-        if let Some(on_permits) = self.on_permits {
-            on_permits(ask);
+        if let Some(mac) = &self.mac {
+            mac.ask_permits(ask);
         }
     }
 
@@ -425,7 +494,7 @@ impl Window {
     }
 
     pub(crate) fn ask_to_allow(&mut self, browser: &str) {
-        self.asks_person = self.on_permits.is_some();
+        self.asks_person = self.mac.is_some();
         self.ask_macos(permits::Ask::Allow(browser.into()));
     }
 
@@ -436,7 +505,7 @@ impl Window {
 
     pub fn open_guide(&mut self) {
         self.copied = None;
-        self.sheets.push(Sheet::Guide);
+        self.open_sheet(Sheet::Guide);
     }
 
     pub(crate) fn pick_ai_app(&mut self, app: AiApp) {
@@ -457,8 +526,8 @@ impl Window {
     }
 
     pub(crate) fn ask_updates(&self, ask: Ask) {
-        if let Some(on_updates) = &self.on_updates {
-            on_updates(ask);
+        if let Some(mac) = &self.mac {
+            mac.ask_updates(ask);
         }
     }
 
@@ -469,15 +538,25 @@ impl Window {
         }
     }
 
-    /// Says why not on the page.
+    /// Says why not on the open sheet, else on the page.
     pub fn may_quit(&mut self) -> bool {
         self.refresh();
         let Some(end) = self.data.quit_after else {
             return true;
         };
         let words = format!("You can quit Embargo after {}.", end.clock());
-        self.data.refused = Some((None, words));
+        *self.refused_mut() = Some(words);
         false
+    }
+}
+
+impl Asks for Window {
+    /// Of the open sheet, else of the page.
+    fn refused_mut(&mut self) -> &mut Option<String> {
+        match self.sheets.last_mut() {
+            Some(open) => &mut open.refused,
+            None => &mut self.refused,
+        }
     }
 }
 
@@ -560,12 +639,8 @@ fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     // The person may have run the line that fixes it.
-    if window.page == Page::Settings
-        && matches!(window.command, Command::Failed(_))
-        && command::is_installed()
-    {
-        window.command = Command::Installed;
-        changed = true;
+    if window.page == Page::Settings && matches!(window.command, Command::Failed(..)) {
+        changed |= window.look_for_command();
     }
     if let Some(Dialog::Pass(id)) = window.dialog
         && window.data.running.iter().all(|block| block.id != id)
@@ -600,7 +675,7 @@ pub fn view(window: &Window, cx: &mut Cx<Window>) -> El {
                 },
             ],
         })
-        .children(window.sheets.last().map(|open| {
+        .children(window.sheet().map(|open| {
             let sheet = match open {
                 Sheet::Start(form) => blocks::sheet(window, form, look),
                 Sheet::Block(form) => schedule::sheet(window, form, look),
@@ -685,35 +760,27 @@ impl Line {
             (400.0, look.text2)
         };
         text(self.words.as_str())
+            .role(if self.red { "alert" } else { "status" })
             .font(look::font(12.0, weight, 16.0))
             .color(color)
             .wrap()
     }
 }
 
-/// Why Embargo refused, when it did. A card says it itself.
-pub(crate) fn refusal(window: &Window) -> Option<Line> {
-    match &window.data.refused {
-        Some((None, words)) => Some(Line::wrong(words)),
-        _ => None,
-    }
+/// The words in the foot of a sheet, beside its last buttons.
+pub(crate) fn foot_line(line: Option<Line>, look: &Look) -> El {
+    let line = line.map(|line| line.draw(look).align(Align::End).min_w(0.0).shrink());
+    row().grow(1.0).min_w(0.0).justify_end().children(line)
 }
 
 pub(crate) fn sheet(window: &Window, look: &Look, name: &str, form: El, foot: Foot) -> El {
-    let line = refusal(window).or(foot.line).map(|line| {
-        let role = if line.red { "alert" } else { "status" };
-        line.draw(look)
-            .role(role)
-            .align(Align::End)
-            .min_w(0.0)
-            .shrink()
-    });
+    let line = window.refused_on_sheet().or(foot.line);
     let cancel = parts::button(look, Kind::Plain, None, "Cancel").key("cancel");
     let foot = row()
         .gap(8.0)
         .items_center()
         .children(foot.delete)
-        .child(row().grow(1.0).min_w(0.0).justify_end().children(line))
+        .child(foot_line(line, look))
         .child(cancel.on_press(Window::close_sheet))
         .children(foot.save.map(El::default_button));
     frame(look, name, SHEET_WIDTH, form, foot)
@@ -752,9 +819,8 @@ pub(crate) fn frame(look: &Look, name: &str, width: f32, form: El, foot: El) -> 
 
 /// The title of a page, the button beside it, and what scrolls below.
 pub(crate) fn page(window: &Window, look: &Look, name: &str, action: Option<El>, body: El) -> El {
-    // An open sheet says it itself.
-    let line = refusal(window).filter(|_| window.sheets.is_empty());
-    let line = line.map(|line| line.draw(look).role("alert").px(MARGIN).pb(10.0));
+    let line = window.refused_on_page();
+    let line = line.map(|line| line.draw(look).px(MARGIN).pb(10.0));
     let head = row()
         .h(66.0)
         .pt(18.0)
@@ -837,7 +903,9 @@ mod tests {
     use rune::Env;
 
     use super::*;
+    use crate::macos::tests::TestMacOs;
     use crate::model::List;
+    use crate::view::tests::TestRules;
 
     #[test]
     fn asks_before_it_drops_what_a_person_typed() {
@@ -846,6 +914,7 @@ mod tests {
             id: ListId(1),
             name: "Social".into(),
             items: vec![],
+            hold: None,
         };
         let data = Data {
             lists: vec![social],
@@ -876,9 +945,67 @@ mod tests {
 
         // Then
         assert!(app.find_by_role("dialog", "Discard your changes?").is_ok());
-        let Some(Sheet::Block(form)) = app.state.sheets.last() else {
+        let Some(Sheet::Block(form)) = app.state.sheet() else {
             panic!("the form is closed");
         };
         assert_eq!(form.name.text, "Deep work");
+    }
+
+    #[test]
+    fn keeps_a_refusal_where_it_was_asked() {
+        // Given
+        let rules = TestRules::default();
+        let social = Request::NewList {
+            name: "Social".into(),
+            apps: vec![],
+            sites: vec!["x.com".into()],
+        };
+        let locked = Request::Start {
+            list: "Social".into(),
+            length: "2h".into(),
+            level: "locked".into(),
+        };
+        for request in [Request::FirstStep(FirstStep::Done), social, locked] {
+            rules.ask(request).unwrap();
+        }
+        let env = Env::new(false, 1.0);
+        let mut app = spec()
+            .with_init(|| Window::open(rules, TestMacOs::default()))
+            .headless_runtime((920.0, 760.0), env);
+        app.frame(0.1);
+        let words = "You can quit Embargo after 02:00.";
+        // When
+        app.update(|window, _| assert!(!window.may_quit()));
+        app.frame(0.1);
+        // Then
+        assert!(app.find_by_role("alert", words).is_ok());
+        // When
+        app.click("start-a-block");
+        app.frame(0.1);
+        // Then
+        assert!(app.find_by_role_in("sheet", "alert", words).is_err());
+        for change in ["length-25", "length-other", "typed", "Hard"] {
+            // When
+            app.update(|window, _| assert!(!window.may_quit()));
+            app.frame(0.1);
+            // Then
+            let said = app.find_by_role_in("sheet", "alert", words);
+            assert!(said.is_ok(), "before {change}");
+            // When
+            if change == "typed" {
+                app.key(Key::Text("2".into()).into());
+            } else {
+                app.click(change);
+            }
+            app.frame(0.1);
+            // Then
+            let said = app.find_by_role_in("sheet", "alert", words);
+            assert!(said.is_err(), "after {change}");
+        }
+        // When
+        app.click("cancel");
+        app.frame(0.1);
+        // Then
+        assert!(app.find_by_role("alert", words).is_ok());
     }
 }

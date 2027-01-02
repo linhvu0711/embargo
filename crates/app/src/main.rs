@@ -3,17 +3,18 @@
 mod block_screen;
 mod menu_bar;
 
-use std::iter;
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::Duration;
+use std::{fs, iter};
 
 use block_screen::BlockScreen;
 use embargo_app::appearance;
 use embargo_app::command::{Change, LINK, PROGRAM};
+use embargo_app::macos::MacOs;
 use embargo_app::menu::Go;
-use embargo_app::model::ListId;
 use embargo_app::notices;
 use embargo_app::page;
 use embargo_app::permits::{self, Permits, Sight};
@@ -196,20 +197,93 @@ impl Rules for InProcess {
 }
 
 fn new_window(rules: InProcess) -> Window {
-    let mut window = Window::open(rules);
-    window.change_command = Some(change_command);
-    window.on_permits = Some(on_permits);
+    let mut window = Window::open(rules, ThisMac);
     window.data.ask_icon = Some(|id| ask_for_icon(AskedBy::Window, id));
     window.updates = updates();
-    window.on_updates = Some(Box::new(|ask| {
+    window
+}
+
+struct ThisMac;
+
+impl MacOs for ThisMac {
+    fn is_in_applications(&self) -> bool {
+        Path::new(PROGRAM).exists()
+    }
+
+    fn has_command(&self) -> bool {
+        fs::read_link(LINK).is_ok_and(|program| program == Path::new(PROGRAM))
+    }
+
+    /// Waits for a person who types a password.
+    fn change_command(&self, change: Change) {
+        let Some(window) = WINDOW.get() else { return };
+        let started = thread::Builder::new()
+            .name("command".into())
+            .spawn(move || {
+                let failed = match change {
+                    Change::Install => command_link::install(PROGRAM, LINK).err(),
+                    Change::Remove => command_link::remove(PROGRAM, LINK).err(),
+                };
+                window.update(|window, _| window.command_changed(failed));
+            });
+        if let Err(error) = started {
+            eprintln!("The embargo command stays as it is: {error}");
+            let failed =
+                (change == Change::Remove).then(|| command_link::remove_in_terminal(PROGRAM, LINK));
+            window.update(|window, _| window.command_changed(failed));
+        }
+    }
+
+    fn ask_permits(&self, ask: permits::Ask) {
+        let Some(window) = WINDOW.get() else { return };
+        let allows = matches!(ask, permits::Ask::Allow(_));
+        let started = thread::Builder::new()
+            .name("permits".into())
+            .spawn(move || match ask {
+                permits::Ask::Look => look_at_permits(window, LOOK.lock().unwrap()),
+                permits::Ask::LookEachSecond => {
+                    if let Ok(one) = LOOK.try_lock() {
+                        look_at_permits(window, one);
+                    }
+                }
+                permits::Ask::Allow(browser) => {
+                    allow(&browser);
+                    look_at_permits(window, LOOK.lock().unwrap());
+                    window.update(|window, _| {
+                        window.browser_answered();
+                        // macOS puts the browser it asked about in front.
+                        come_to_front();
+                    });
+                }
+                permits::Ask::BrowserSettings(browser) => {
+                    open_page(AUTOMATION);
+                    // macOS says nothing about a closed browser, also not that the
+                    // person allowed it.
+                    open_browser(&browser);
+                }
+                permits::Ask::LoginSettings => open_login_items(),
+                permits::Ask::NoticeSettings => {
+                    if let Err(error) = rune_notify::open_settings() {
+                        eprintln!("Embargo can't open System Settings: {error:?}");
+                    }
+                }
+            });
+        if let Err(error) = started {
+            eprintln!("Embargo can't ask macOS what it may do: {error}");
+            if allows {
+                window.update(|window, _| window.browser_answered());
+            }
+        }
+    }
+
+    fn ask_updates(&self, ask: Ask) {
         let Some(updates) = UPDATES.get() else { return };
         match ask {
             Ask::Check => updates.check(),
             Ask::Automatic(on) => updates.set_automatic(on),
         }
         show_updates();
-    }));
-    window
+    }
 }
 
 /// Call it on the main thread.
@@ -254,7 +328,7 @@ fn go(what: Go) {
             show_window();
         }
         Go::NewList => {
-            window.update(|window, _| window.open_list(ListId::NEW));
+            window.update(|window, _| window.open_list(None));
             show_window();
         }
         Go::Quit => window.request_quit(),
@@ -356,69 +430,6 @@ fn in_background(name: &str, work: impl FnOnce() + Send + 'static) {
     let started = thread::Builder::new().name(name.into()).spawn(work);
     if let Err(error) = started {
         eprintln!("Embargo can't read the apps on this Mac: {error}");
-    }
-}
-
-/// Waits for a person who types a password.
-fn change_command(change: Change) {
-    let Some(window) = WINDOW.get() else { return };
-    let started = thread::Builder::new()
-        .name("command".into())
-        .spawn(move || {
-            let failed = match change {
-                Change::Install => command_link::install(PROGRAM, LINK).err(),
-                Change::Remove => {
-                    command_link::remove(PROGRAM, LINK);
-                    None
-                }
-            };
-            window.update(|window, _| window.command_changed(failed));
-        });
-    if let Err(error) = started {
-        eprintln!("The embargo command stays as it is: {error}");
-        window.update(|window, _| window.command_changed(None));
-    }
-}
-
-fn on_permits(ask: permits::Ask) {
-    let Some(window) = WINDOW.get() else { return };
-    let allows = matches!(ask, permits::Ask::Allow(_));
-    let started = thread::Builder::new()
-        .name("permits".into())
-        .spawn(move || match ask {
-            permits::Ask::Look => look_at_permits(window, LOOK.lock().unwrap()),
-            permits::Ask::LookEachSecond => {
-                if let Ok(one) = LOOK.try_lock() {
-                    look_at_permits(window, one);
-                }
-            }
-            permits::Ask::Allow(browser) => {
-                allow(&browser);
-                look_at_permits(window, LOOK.lock().unwrap());
-                window.update(|window, _| {
-                    window.browser_answered();
-                    // macOS puts the browser it asked about in front.
-                    come_to_front();
-                });
-            }
-            permits::Ask::BrowserSettings(browser) => {
-                open_page(AUTOMATION);
-                // macOS says nothing about a closed browser, also not that the
-                // person allowed it.
-                open_browser(&browser);
-            }
-            permits::Ask::LoginSettings => open_login_items(),
-            permits::Ask::NoticeSettings => {
-                if let Err(error) = rune_notify::open_settings() {
-                    eprintln!("Embargo can't open System Settings: {error:?}");
-                }
-            }
-        });
-    if let Err(error) = started {
-        eprintln!("Embargo can't ask macOS what it may do: {error}");
-        if allows {
-            window.update(|window, _| window.browser_answered());
-        }
     }
 }
 

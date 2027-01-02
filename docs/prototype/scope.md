@@ -29,7 +29,7 @@ Fake time: Wednesday 30 December 2026, 14:36. The clock runs, so waits and break
 - Scheduled: rows with name, days, times, list, level, Running or Next tag, on/off switch. A click opens the editor. The switch is off-limits while that block runs on Hard or Locked. Off during Easy stops it. On during its own hours starts it at once. Empty state with Schedule one.
 - Start sheet: list, length (choices or own length), level, end time, Start button. No lists: a way to make one. Bad length: message, Start off.
 - Schedule sheet: name, list, days, start, end, level. Messages: no name, no day, bad time, same start and end. Runs past midnight: says the end day. Delete with confirm.
-- Schedule sheet while that block runs on Hard or Locked: only stricter changes; Delete off.
+- Schedule sheet while that block runs on Hard or Locked: only an earlier start, a later end, more days or a stricter level. A wrong start or end turns red and says which way it can move. Delete off.
 
 ## Window: Lists
 - Cards with large icons, name, counts, and which scheduled block uses each. Empty state with New list.
@@ -55,7 +55,7 @@ Fake time: Wednesday 30 December 2026, 14:36. The clock runs, so waits and break
 - Updates: switch, version, Check now; up to date, checking, waits for the block to end, failed.
 - Notifications refused: line with a button.
 - Browsers: nothing to set up. A line with a button only when macOS doesn't let Embargo see the open site in one.
-- Command line: Install, installed, failed.
+- Command line: Install, installed, not installed, not removed.
 - AI apps: Guide opens numbered steps for Claude Code, Codex and Other. Other also says where to look in Claude Desktop.
 
 ## First run

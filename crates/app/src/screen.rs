@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use embargo_core::{Access, Holding, Press, Target, View, Why};
+use embargo_core::{Access, BlockId, Holding, Press, Target, View, Why};
 use rune::{
     Align, Color, Cx, El, KeyPolicy, OverlayOptions, OverlayPlacement, OverlaySpec, Pixels,
     ScrollSpec, col, el, row, text,
@@ -11,7 +11,7 @@ use rune::{
 use crate::acts::Acts;
 use crate::look::{self, Look, Tone, font, title};
 use crate::marks::{self, item_icon};
-use crate::model::{BlockId, Data, Item, Step};
+use crate::model::{Data, Item, Looks, Step};
 use crate::parts::{self, Kind, large_button, tall_button};
 use crate::solo::Solo;
 use crate::view::Rules;
@@ -102,7 +102,7 @@ impl Screen {
             name: shown.app.clone(),
         }]);
         self.shown = shown;
-        self.data.refused = None;
+        self.data.forget_refusals();
         if let Some(view) = self.rules.as_ref().map(|rules| rules.view()) {
             self.learn(view);
         }

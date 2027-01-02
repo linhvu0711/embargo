@@ -1,15 +1,15 @@
 //! The Blocks page, and the form that starts a block.
 
-use embargo_core::Length;
+use embargo_core::{Length, Level, ListId};
 use rune::{El, TextEdit, Tx, col, el, row, text};
 
-use crate::acts::Acts;
+use crate::acts::Starts;
 use crate::look::{self, Look, Ramp, font, title};
-use crate::model::{Data, Level, ListId};
+use crate::model::{Data, Looks};
 use crate::parts::{self, Kind};
 use crate::ring::ring;
 use crate::time::{Moment, length};
-use crate::window::{self, Foot, Quick, Sheet, Window};
+use crate::window::{self, Foot, Form, Quick, Sheet, Window};
 use crate::{card, icons, lists, schedule};
 
 /// In minutes. The ring is full at the last one.
@@ -52,11 +52,12 @@ impl StartForm {
     }
 }
 
-/// The open start form.
-fn form(window: &mut Window) -> Option<&mut StartForm> {
-    match window.sheets.last_mut() {
-        Some(Sheet::Start(form)) => Some(form),
-        _ => None,
+impl Form for StartForm {
+    fn of(sheet: &mut Sheet) -> Option<&mut Self> {
+        match sheet {
+            Sheet::Start(form) => Some(form),
+            _ => None,
+        }
     }
 }
 
@@ -94,16 +95,9 @@ fn no_lists(look: &Look) -> El {
     let words = "Make a list of what pulls you away. Then start a block.";
     let new = parts::button(look, Kind::Main, Some(&icons::PLUS), "New list")
         .key("new-list")
-        .on_press(|window: &mut Window| window.open_list(ListId::NEW));
+        .on_press(|window: &mut Window| window.open_list(None));
     let tile = parts::large_tile(&icons::LISTS, Ramp::brand());
     parts::empty(look, tile, "Nothing is blocked", words, new)
-}
-
-/// A screen with a form that starts a block in place.
-pub(crate) trait Starts: Acts {
-    fn quick_mut(&mut self) -> &mut Quick;
-    /// Starts what the form says.
-    fn start_quick(&mut self);
 }
 
 fn quick_end(quick: &Quick, data: &Data) -> Moment {
@@ -125,12 +119,12 @@ pub(crate) fn form_in_place<S: Starts>(
     let lengths = LENGTHS.map(|choice| {
         parts::segment(look, &length(choice), choice == minutes)
             .key(format!("length-{choice}"))
-            .on_press(move |screen: &mut S| screen.quick_mut().minutes = choice)
+            .on_press(move |screen: &mut S| screen.edit_quick(|quick| quick.minutes = choice))
     });
     let levels = Level::ALL.map(|choice| {
         parts::level_segment(look, choice, choice == level)
             .key(choice.name())
-            .on_press(move |screen: &mut S| screen.quick_mut().level = choice)
+            .on_press(move |screen: &mut S| screen.edit_quick(|quick| quick.level = choice))
     });
     let end = quick_end(quick, data).clock();
     let (picture, start) = match level {
@@ -274,17 +268,13 @@ pub(crate) fn sheet(window: &Window, form: &StartForm, look: &Look) -> El {
         parts::segment(look, &self::length(choice), form.minutes == Some(choice))
             .key(format!("length-{choice}"))
             .on_press(move |window: &mut Window| {
-                if let Some(form) = self::form(window) {
-                    form.minutes = Some(choice);
-                }
+                window::edit(window, |form: &mut StartForm| form.minutes = Some(choice));
             })
     });
     let other = parts::segment(look, "Other", form.minutes.is_none())
         .key("length-other")
         .on_press(|window: &mut Window, tx: &mut Tx| {
-            if let Some(form) = self::form(window) {
-                form.minutes = None;
-            }
+            window::edit(window, |form: &mut StartForm| form.minutes = None);
             tx.focus_when_shown("hours", false);
         });
     let lengths = parts::segmented(look, "Length")
@@ -308,9 +298,7 @@ pub(crate) fn sheet(window: &Window, form: &StartForm, look: &Look) -> El {
                 .then(|| own_length(form, length.is_none(), look)),
         );
     let levels = parts::levels(look, level, Level::Easy, |window: &mut Window, level| {
-        if let Some(form) = self::form(window) {
-            form.level = level;
-        }
+        window::edit(window, |form: &mut StartForm| form.level = level);
     });
     window::sheet(window, look, TITLE, col().child(card).child(levels), foot)
 }
@@ -321,19 +309,15 @@ fn own_length(form: &StartForm, wrong: bool, look: &Look) -> El {
     let hours = parts::short_field(look, &form.hours, "Hours")
         .key("hours")
         .autofocus()
-        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.hours))
+        .on_edit_opt(|window: &mut Window| Some(&mut window::form::<StartForm>(window)?.hours))
         .on_input_change(|window: &mut Window, _: &mut Tx| {
-            if let Some(form) = self::form(window) {
-                keep_digits(&mut form.hours);
-            }
+            window::edit(window, |form: &mut StartForm| keep_digits(&mut form.hours));
         });
     let minutes = parts::short_field(look, &form.rest, "Minutes")
         .key("minutes")
-        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.rest))
+        .on_edit_opt(|window: &mut Window| Some(&mut window::form::<StartForm>(window)?.rest))
         .on_input_change(|window: &mut Window, _: &mut Tx| {
-            if let Some(form) = self::form(window) {
-                keep_digits(&mut form.rest);
-            }
+            window::edit(window, |form: &mut StartForm| keep_digits(&mut form.rest));
         });
     let words = wrong.then(|| {
         text("From 5 minutes to 24 hours.")

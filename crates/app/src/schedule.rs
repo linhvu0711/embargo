@@ -1,15 +1,15 @@
 //! The scheduled blocks on the Blocks page: today as a strip, and each block
 //! as a row. And the form for one of them.
 
-use embargo_core::{Hours, Request};
+use embargo_core::{Days, Hours, Level, ListId, Request, ScheduledHold, ScheduledId, WrongTime};
 use rune::{Color, El, TextEdit, Tx, col, el, icon, row, text};
 
 use crate::icons;
 use crate::look::{self, Look, Ramp, Tone, font};
-use crate::model::{Data, Level, ListId, Running, Scheduled, ScheduledId, Span};
+use crate::model::{Data, Looks, Running, Scheduled};
 use crate::parts::{self, Kind};
 use crate::time::{Moment, TimeOfDay, WEEKDAYS, days_word, read_time};
-use crate::window::{self, Foot, Line, Sheet, Window};
+use crate::window::{self, Foot, Form, Line, Sheet, Window};
 use crate::{lists, marks};
 
 /// Between two lanes of the strip.
@@ -23,7 +23,7 @@ pub fn section(window: &Window, look: &Look, width: f32) -> El {
         let words = "Pick the days and times, and Embargo starts the block for you.";
         let new = parts::button(look, Kind::Main, Some(&icons::CALENDAR), "Schedule one")
             .key("new-block")
-            .on_press(|window: &mut Window| window.open_block(ScheduledId::NEW));
+            .on_press(|window: &mut Window| window.open_block(None));
         let tile = parts::large_tile(&icons::CALENDAR, Ramp::blue());
         return col().child(heading).child(parts::empty(
             look,
@@ -35,7 +35,7 @@ pub fn section(window: &Window, look: &Look, width: f32) -> El {
     }
     let new = parts::icon_button(look, Kind::Plain, &icons::PLUS, "Schedule a block")
         .key("new-block")
-        .on_press(|window: &mut Window| window.open_block(ScheduledId::NEW))
+        .on_press(|window: &mut Window| window.open_block(None))
         .h(30.0)
         .my(-5.0);
 
@@ -76,9 +76,9 @@ fn line_of(
     let list = data.list(block.list);
     let about = format!(
         "{}, {} to {}. {}",
-        days_word(block.days),
-        block.start,
-        block.end,
+        days_word(block.days.from_monday()),
+        block.hours.start,
+        block.hours.end,
         list.map_or("", |list| &list.name)
     );
     let tag = match (run, next) {
@@ -114,7 +114,7 @@ fn line_of(
         .items_center()
         .radius(16.0)
         .hover_fill(look.hover)
-        .on_press(move |window: &mut Window| window.open_block(id))
+        .on_press(move |window: &mut Window| window.open_block(Some(id)))
         .child(tile.opacity(dim))
         .child(
             col()
@@ -140,9 +140,9 @@ fn line_of(
     let switch = parts::switch(look, &name, block.on)
         .key("switch")
         .on_press(move |window: &mut Window| window.switch(id));
-    let switch = match data.holder(id) {
-        Some(run) => {
-            let (level, end) = (run.level.name(), run.end.clock());
+    let switch = match &block.hold {
+        Some(hold) => {
+            let (level, end) = (hold.least.name(), hold.until.time);
             let why = format!("{level} is running. You can turn this off after {end}.");
             el().child(switch.disabled(true).opacity(0.45)).help(why)
         }
@@ -171,32 +171,26 @@ struct Bar<'a> {
 /// under each other.
 fn today(data: &Data, look: &Look, width: f32) -> El {
     let part = |moment: Moment| moment.part_of(data.now.day());
-    let bar = |span: Span, level, name| {
-        let (left, right) = (part(span.from).max(0.0), part(span.until).min(1.0));
+    let bar = |from: f32, until: f32, level, name| {
+        let (left, right) = (from.max(0.0), until.min(1.0));
         (right > left).then_some(Bar {
             left,
             width: right - left,
             level,
             name,
-            past: part(span.until) <= part(data.now),
+            past: until <= part(data.now),
         })
     };
     let scheduled = data.scheduled.iter().filter(|block| block.on);
     let scheduled = scheduled.flat_map(|block| {
-        // One that started yesterday can still run today.
-        [data.now.day() - 1, data.now.day()]
-            .into_iter()
-            .filter_map(|day| block.run(day))
-            .filter_map(move |span| bar(span, block.level, &block.name))
+        let parts = block.hours.on_day(&block.days, data.now.day());
+        parts.into_iter().filter_map(move |minutes| {
+            let [from, until] = [minutes.start, minutes.end].map(|at| f32::from(at) / 1440.0);
+            bar(from, until, block.level, &block.name)
+        })
     });
     let others = data.running.iter().filter(|run| run.scheduled.is_none());
-    let others = others.filter_map(|run| {
-        let span = Span {
-            from: run.start,
-            until: run.end,
-        };
-        bar(span, run.level, &run.name)
-    });
+    let others = others.filter_map(|run| bar(part(run.start), part(run.end), run.level, &run.name));
     let mut bars: Vec<_> = scheduled.chain(others).collect();
     bars.sort_by(|a, b| a.left.total_cmp(&b.left));
 
@@ -301,8 +295,16 @@ struct Draft {
     level: Level,
 }
 
+/// What is wrong with the times in a form, and in which of the two fields.
+struct WrongTimes {
+    start: bool,
+    end: bool,
+    words: String,
+}
+
 pub struct BlockForm {
-    pub(crate) id: ScheduledId,
+    /// None for a block that is not saved yet.
+    pub(crate) id: Option<ScheduledId>,
     /// When the form opened.
     was: Draft,
     pub name: TextEdit,
@@ -314,14 +316,14 @@ pub struct BlockForm {
 }
 
 impl BlockForm {
-    pub fn new(data: &Data, id: ScheduledId) -> Self {
-        let was = match data.scheduled(id) {
+    pub fn new(data: &Data, id: Option<ScheduledId>) -> Self {
+        let was = match id.and_then(|id| data.scheduled(id)) {
             Some(block) => Draft {
                 name: block.name.clone(),
                 list: Some(block.list),
-                days: block.days,
-                start: block.start.to_string(),
-                end: block.end.to_string(),
+                days: block.days.from_monday(),
+                start: block.hours.start.to_string(),
+                end: block.hours.end.to_string(),
                 level: block.level,
             },
             None => Draft {
@@ -346,7 +348,7 @@ impl BlockForm {
     }
 
     fn is_new(&self) -> bool {
-        self.id == ScheduledId::NEW
+        self.id.is_none()
     }
 
     fn draft(&self) -> Draft {
@@ -364,24 +366,45 @@ impl BlockForm {
         self.draft() != self.was
     }
 
+    fn hold<'a>(&self, data: &'a Data) -> Option<&'a ScheduledHold> {
+        data.scheduled(self.id?)?.hold.as_ref()
+    }
+
     fn times(&self) -> (Option<TimeOfDay>, Option<TimeOfDay>) {
         let read = |field: &TextEdit| read_time(&field.text).ok();
         (read(&self.start), read(&self.end))
     }
 
     /// From when to when, or what is wrong with the times.
-    fn hours(&self, data: &Data) -> Result<Hours, String> {
-        let (Some(start), Some(end)) = self.times() else {
-            return Err("Type a time like 09:30.".into());
+    fn hours(&self, data: &Data) -> Result<Hours, WrongTimes> {
+        let wrong = |start, end, words: String| WrongTimes { start, end, words };
+        let (start, end) = self.times();
+        let (Some(start), Some(end)) = (start, end) else {
+            let words = "Type a time like 09:30.";
+            return Err(wrong(start.is_none(), end.is_none(), words.into()));
         };
-        let hours = Hours::new(start, end);
-        let hours = hours.map_err(|_| "Start and end are the same time.")?;
-        let held = data.holder(self.id).and(data.scheduled(self.id));
-        match held.map(|block| (block.start, block.end)) {
-            Some((start, end)) if !hours.cover(Hours { start, end }) => Err(format!(
-                "While it runs, the end can only move later than {end}."
-            )),
-            _ => Ok(hours),
+        let hours = Hours::new(start, end)
+            .map_err(|_| wrong(false, true, "Start and end are the same time.".into()))?;
+        let Some(hold) = self.hold(data) else {
+            return Ok(hours);
+        };
+        let Hours { start, end } = hold.hours;
+        match hold.check_hours(hours) {
+            Ok(()) => Ok(hours),
+            Err(WrongTime::Start) => {
+                let words = format!("While it runs, the start can only move earlier than {start}");
+                // On the next day, a time of day after midnight is not earlier.
+                let words = if hold.hours.ends_next_day() {
+                    format!("{words}, and not past {end}.")
+                } else {
+                    format!("{words}.")
+                };
+                Err(wrong(true, false, words))
+            }
+            Err(WrongTime::End) => {
+                let words = format!("While it runs, the end can only move later than {end}.");
+                Err(wrong(false, true, words))
+            }
         }
     }
 
@@ -397,15 +420,12 @@ impl BlockForm {
             .ok_or_else(|| Line::missing("Pick a list."))?
             .name
             .clone();
-        if self.days == [false; 7] {
-            return Err(Line::missing("Pick at least one day."));
-        }
-        let Hours { start, end } = self.hours(data).map_err(Line::wrong)?;
-        let days = WEEKDAYS.iter().zip(self.days);
-        let days: Vec<_> = days.filter(|(_, on)| *on).map(|(day, _)| *day).collect();
-        let days = Some(days.join(","));
+        let days = Days::try_from(self.days);
+        let days = days.map_err(|_| Line::missing("Pick at least one day."))?;
+        let Hours { start, end } = self.hours(data).map_err(|wrong| Line::wrong(wrong.words))?;
+        let days = Some(days.to_string());
         let (start, end) = (start.to_string(), end.to_string());
-        let level = self.level.name().to_string();
+        let level = self.level.to_string();
         if self.is_new() {
             return Ok(Request::NewScheduled {
                 name: name.into(),
@@ -417,8 +437,9 @@ impl BlockForm {
             });
         }
         let was = &self.was;
-        let block = data
-            .scheduled(self.id)
+        let block = self
+            .id
+            .and_then(|id| data.scheduled(id))
             .map_or(&was.name, |block| &block.name);
         Ok(Request::ChangeScheduled {
             block: block.clone(),
@@ -432,39 +453,31 @@ impl BlockForm {
     }
 }
 
-/// The open form for a scheduled block.
-fn form(window: &mut Window) -> Option<&mut BlockForm> {
-    match window.sheets.last_mut() {
-        Some(Sheet::Block(form)) => Some(form.as_mut()),
-        _ => None,
-    }
-}
-
-/// Changes what the form holds.
-fn edit(window: &mut Window, change: impl FnOnce(&mut BlockForm)) {
-    window.edited();
-    if let Some(form) = form(window) {
-        change(form);
+impl Form for BlockForm {
+    fn of(sheet: &mut Sheet) -> Option<&mut Self> {
+        match sheet {
+            Sheet::Block(form) => Some(form.as_mut()),
+            _ => None,
+        }
     }
 }
 
 pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
     let data = &window.data;
-    let old = data.scheduled(form.id);
-    let holder = data.holder(form.id);
-    let held = holder.is_some();
-    let note = holder.map(|run| {
-        let (level, end) = (run.level.name(), run.end.clock());
+    let hold = form.hold(data);
+    let held = hold.is_some();
+    let note = hold.map(|hold| {
+        let (level, end) = (hold.least.name(), hold.until.time);
         let words = format!(
             "This block is running on {level}. Until {end} you can make it stricter, not looser."
         );
-        parts::note(look, run.level.icon(), &words).key("note")
+        parts::note(look, hold.least.icon(), &words).key("note")
     });
 
     let name = parts::field(look, &form.name, "Name", "Morning work")
         .key("name")
         .w(270.0)
-        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.name))
+        .on_edit_opt(|window: &mut Window| Some(&mut window::form::<BlockForm>(window)?.name))
         .on_input_change(|window: &mut Window, _: &mut Tx| window.edited());
     let name = if form.is_new() {
         name.autofocus()
@@ -484,11 +497,11 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
 
     let days = WEEKDAYS.iter().enumerate().map(|(n, day)| {
         // A day it had can't go while it runs.
-        let fixed = held && old.is_some_and(|block| block.days[n]);
+        let fixed = hold.is_some_and(|hold| hold.days.from_monday()[n]);
         parts::day(look, day, form.days[n], fixed)
             .key(*day)
             .on_press(move |window: &mut Window| {
-                edit(window, |form| form.days[n] = !form.days[n]);
+                window::edit(window, |form: &mut BlockForm| form.days[n] = !form.days[n]);
             })
     });
     let about = match days_word(form.days) {
@@ -505,10 +518,11 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
 
     let missing = form.request(data).err();
     let (start, end) = form.times();
-    let start_is_wrong = start.is_none();
-    // With a start that can be read, only the end can mend the rest.
-    let end_is_wrong = end.is_none() || !start_is_wrong && form.hours(data).is_err();
-    let overnight = start.zip(end).is_some_and(|(start, end)| end < start);
+    let wrong = form.hours(data).err();
+    let start_is_wrong = wrong.as_ref().is_some_and(|wrong| wrong.start);
+    let end_is_wrong = wrong.is_some_and(|wrong| wrong.end);
+    let hours = start.zip(end).map(|(start, end)| Hours::new(start, end));
+    let overnight = matches!(hours, Some(Ok(hours)) if hours.ends_next_day());
     let mut on = form.days.iter().enumerate().filter(|(_, on)| **on);
     let about = match (on.next(), on.next()) {
         _ if !overnight => String::new(),
@@ -517,17 +531,12 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
     };
     let start = parts::short_field(look, &form.start, "Start")
         .key("start-time")
-        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.start))
+        .on_edit_opt(|window: &mut Window| Some(&mut window::form::<BlockForm>(window)?.start))
         .on_input_change(|window: &mut Window, _: &mut Tx| window.edited());
     let start = parts::red_when(start_is_wrong, look, start);
-    let start = if held {
-        start.disabled(true).opacity(0.5)
-    } else {
-        start
-    };
     let end = parts::short_field(look, &form.end, "End")
         .key("end-time")
-        .on_edit_opt(|window: &mut Window| Some(&mut self::form(window)?.end))
+        .on_edit_opt(|window: &mut Window| Some(&mut window::form::<BlockForm>(window)?.end))
         .on_input_change(|window: &mut Window, _: &mut Tx| window.edited());
     let end = parts::red_when(end_is_wrong, look, end);
     let to = text("to").font(font(13.0, 400.0, 20.0)).color(look.text2);
@@ -537,9 +546,9 @@ pub(crate) fn sheet(window: &Window, form: &BlockForm, look: &Look) -> El {
         .child(parts::form_line(look))
         .child(time);
 
-    let least = holder.map_or(Level::Easy, |run| run.level);
+    let least = hold.map_or(Level::Easy, |hold| hold.least);
     let levels = parts::levels(look, form.level, least, |window: &mut Window, level| {
-        edit(window, |form| form.level = level);
+        window::edit(window, |form: &mut BlockForm| form.level = level);
     });
     let body = col().children(note).child(what).child(when).child(levels);
 

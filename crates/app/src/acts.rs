@@ -3,11 +3,12 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use embargo_core::{Press, Reply, Request, View};
+use embargo_core::{BlockId, Level, ListId, Press, Reply, Request, View};
 use rune::{Tx, WakeKey};
 
-use crate::model::{Act, BlockId, Data, Level, ListId};
+use crate::model::{Act, Data};
 use crate::view::Rules;
+use crate::window::Quick;
 
 /// The next second.
 const SECOND: WakeKey = WakeKey::new(1);
@@ -34,7 +35,6 @@ impl Ticks {
 /// Does this to the block. Gives what Embargo knows after it, or the words
 /// for the person.
 pub fn press(rules: &dyn Rules, block: BlockId, press: Press) -> Result<View, String> {
-    let block = embargo_core::BlockId(block.0);
     rules
         .ask(Request::Press { block, press })
         .map(|_| rules.view())
@@ -85,7 +85,7 @@ pub trait Acts: 'static {
                 if let Some(rules) = self.rules() {
                     let answer = press(rules, block, what);
                     let done = answer.is_ok();
-                    self.data_mut().take(Some(block), answer);
+                    self.data_mut().take(block, answer);
                     if done {
                         self.pressed(what);
                     }
@@ -99,9 +99,15 @@ pub trait Acts: 'static {
         if let Some(rules) = self.rules() {
             let answer = rules.use_pass().map(|()| rules.view());
             let answer = answer.map_err(|refusal| refusal.to_string());
-            self.data_mut().take(Some(block), answer);
+            self.data_mut().take(block, answer);
         }
     }
+}
+
+/// A screen where a person can ask for more than what the cards do.
+pub(crate) trait Asks: Acts {
+    /// Why Embargo did not do the last thing asked for here.
+    fn refused_mut(&mut self) -> &mut Option<String>;
 
     /// Says whether the block runs.
     fn start(&mut self, list: ListId, minutes: u16, level: Level) -> bool {
@@ -111,7 +117,7 @@ pub trait Acts: 'static {
         let request = Request::Start {
             list: list.name.clone(),
             length: format!("{minutes}m"),
-            level: level.name().into(),
+            level: level.to_string(),
         };
         self.ask(request).is_some()
     }
@@ -120,13 +126,31 @@ pub trait Acts: 'static {
     /// refused.
     fn ask(&mut self, request: Request) -> Option<Reply> {
         let rules = self.rules()?;
-        let (answer, view) = (rules.ask(request), rules.view());
-        let (reply, answer) = match answer {
-            Ok(reply) => (Some(reply), Ok(view)),
-            Err(refusal) => (None, Err(refusal.to_string())),
-        };
-        self.data_mut().take(None, answer);
-        reply
+        match rules.ask(request) {
+            Ok(reply) => {
+                let view = rules.view();
+                self.data_mut().news(view);
+                *self.refused_mut() = None;
+                Some(reply)
+            }
+            Err(refusal) => {
+                *self.refused_mut() = Some(refusal.to_string());
+                None
+            }
+        }
+    }
+}
+
+/// A screen with a form that starts a block in place.
+pub(crate) trait Starts: Asks {
+    fn quick_mut(&mut self) -> &mut Quick;
+    /// Starts what the form says.
+    fn start_quick(&mut self);
+
+    /// Changes the form, so an old refusal says nothing any more.
+    fn edit_quick(&mut self, change: impl FnOnce(&mut Quick)) {
+        *self.refused_mut() = None;
+        change(self.quick_mut());
     }
 }
 

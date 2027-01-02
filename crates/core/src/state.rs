@@ -11,8 +11,8 @@ use crate::scheduled::ScheduledBlock;
 use crate::time::day_of;
 use crate::{
     App, Appearance, BlockId, Choice, Days, Edits, FirstRun, FirstStep, Held, Hours, Length, Level,
-    List, ListId, Mac, Made, Next, Notice, Press, Refusal, Reply, Request, Running, Scheduled,
-    ScheduledId, Site, Status, Timestamp, View, When,
+    List, ListHold, ListId, Mac, Made, Next, Notice, Press, Refusal, Reply, Request, Running,
+    Scheduled, ScheduledHold, ScheduledId, Site, Status, Timestamp, View, When,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -184,7 +184,9 @@ impl State {
                 .next(now, mac)
                 .map(|(next, starts)| (next.id, when(starts))),
             next_pass: self.next_pass(now).map(when),
-            quit_after: self.strict(|_| true).map(|block| when(block.ends)),
+            quit_after: last_of(self.strict(|_| true)).map(|block| when(block.ends)),
+            held_lists: self.held_lists(now, mac),
+            held_scheduled: self.held_scheduled(now, mac),
             appearance: self.here.appearance,
             come_back: self.here.come_back,
             first_run: self.first_run(),
@@ -276,7 +278,7 @@ impl State {
     ) -> Result<List, Refusal> {
         let mut list = self.setup.list_by_id(id).clone();
         if !(edits.remove_apps.is_empty() && edits.remove_sites.is_empty()) {
-            self.refuse_looser_list(id, now, mac)?;
+            self.refuse_looser(self.holders(id), now, mac)?;
         }
         // Looked up on the list itself, so an app that left the Mac can still
         // go.
@@ -331,7 +333,7 @@ impl State {
             }
             Request::DeleteList { list } => {
                 let List { id, name, .. } = self.setup.list(&list)?.clone();
-                self.refuse_looser_list(id, now, mac)?;
+                self.refuse_looser(self.holders(id), now, mac)?;
                 let users = self.setup.scheduled.iter();
                 let by: Vec<String> = users
                     .filter(|scheduled| scheduled.list == id)
@@ -398,7 +400,7 @@ impl State {
             }
             Request::ComeBack(on) => {
                 if !on {
-                    self.refuse_looser(|_| true, now, mac)?;
+                    self.refuse_looser(self.strict(|_| true), now, mac)?;
                 }
                 self.here.come_back = on;
                 Ok(Reply::Done)
@@ -496,7 +498,7 @@ impl State {
             }
             Request::DeleteScheduled { block } => {
                 let ScheduledBlock { id, name, .. } = self.setup.scheduled(&block)?.clone();
-                self.refuse_looser(|block| block.is_from(id), now, mac)?;
+                self.refuse_looser(self.holder(id).into_iter(), now, mac)?;
                 self.setup.scheduled.retain(|one| one.id != id);
                 self.here.blocks.retain(|block| !block.is_from(id));
                 self.here.stopped.retain(|one| one.id != id);
@@ -542,23 +544,63 @@ impl State {
         self.setup.name_of(&self.here.blocks[place]).into()
     }
 
-    /// The one of these that runs on Hard or Locked, and the last to end
-    /// when there are more.
-    fn strict(&self, is: impl Fn(&Block) -> bool) -> Option<&Block> {
-        self.here
-            .blocks
-            .iter()
-            .filter(|block| is(block) && self.setup.level_of(block).holds())
-            .max_by_key(|block| block.ends)
+    /// Those of these that run on Hard or Locked.
+    fn strict(&self, is: impl Fn(&Block) -> bool) -> impl Iterator<Item = &Block> {
+        let blocks = self.here.blocks.iter();
+        blocks.filter(move |block| is(block) && self.setup.level_of(block).holds())
     }
 
-    fn refuse_looser(
+    /// Those that hold this list.
+    fn holders(&self, list: ListId) -> impl Iterator<Item = &Block> {
+        self.strict(move |block| self.setup.list_of(block).id == list)
+    }
+
+    /// The one that this scheduled block started, when it holds.
+    fn holder(&self, scheduled: ScheduledId) -> Option<&Block> {
+        self.strict(|block| block.is_from(scheduled)).next()
+    }
+
+    fn held_lists(&self, now: Timestamp, mac: &dyn Mac) -> Vec<(ListId, ListHold)> {
+        let hold = |list: &List| {
+            let last = last_of(self.holders(list.id))?;
+            let hold = ListHold {
+                by: self.holders(list.id).map(|block| block.id).collect(),
+                until: When::new(last.ends, now, mac),
+                keeps: list.held(),
+            };
+            Some((list.id, hold))
+        };
+        self.setup.lists.iter().filter_map(hold).collect()
+    }
+
+    fn held_scheduled(&self, now: Timestamp, mac: &dyn Mac) -> Vec<(ScheduledId, ScheduledHold)> {
+        let hold = |scheduled: &ScheduledBlock| {
+            let hold = self.hold_on(scheduled.id, now, mac)?;
+            Some((scheduled.id, hold))
+        };
+        self.setup.scheduled.iter().filter_map(hold).collect()
+    }
+
+    fn hold_on(&self, id: ScheduledId, now: Timestamp, mac: &dyn Mac) -> Option<ScheduledHold> {
+        let block = self.holder(id)?;
+        let scheduled = self.setup.scheduled_by_id(id);
+        Some(ScheduledHold {
+            until: When::new(block.ends, now, mac),
+            list: scheduled.list,
+            days: scheduled.days.clone(),
+            hours: scheduled.hours,
+            least: scheduled.level,
+        })
+    }
+
+    /// Names the one of these that ends last. None of them is no refusal.
+    fn refuse_looser<'a>(
         &self,
-        is: impl Fn(&Block) -> bool,
+        held_by: impl Iterator<Item = &'a Block>,
         now: Timestamp,
         mac: &dyn Mac,
     ) -> Result<(), Refusal> {
-        match self.strict(is) {
+        match last_of(held_by) {
             None => Ok(()),
             Some(block) => Err(Refusal::OnlyStricter {
                 name: self.setup.name_of(block).into(),
@@ -566,10 +608,6 @@ impl State {
                 until: When::new(block.ends, now, mac),
             }),
         }
-    }
-
-    fn refuse_looser_list(&self, id: ListId, now: Timestamp, mac: &dyn Mac) -> Result<(), Refusal> {
-        self.refuse_looser(|block| self.setup.list_of(block).id == id, now, mac)
     }
 
     fn end_early(&mut self, place: usize) {
@@ -599,14 +637,12 @@ impl State {
                 .map(|other| &other.name),
         )?;
         let shown = self.setup.show_scheduled(&scheduled, now, mac);
-        let mut olds = self.setup.scheduled.iter();
-        if olds.any(|old| old.id == id && scheduled.is_looser_than(old)) {
-            self.refuse_looser(|block| block.is_from(id), now, mac)?;
+        let hold = self.hold_on(id, now, mac);
+        if hold.is_some_and(|hold| !hold.allows(&scheduled)) {
+            self.refuse_looser(self.holder(id).into_iter(), now, mac)?;
         }
         // The hours alone could end it early, when the clock was set back.
-        let at_least = self
-            .strict(|block| block.is_from(id))
-            .map(|block| block.ends);
+        let at_least = self.holder(id).map(|block| block.ends);
         // A block that runs, or that was stopped, goes on to the new end.
         let ends = scheduled.run(now, mac).map(|(_, ends)| ends);
         match ends.max(at_least) {
@@ -747,6 +783,10 @@ impl State {
             Answer::Wait { seconds } => Some(Reply::Wait { name, seconds }),
         })
     }
+}
+
+fn last_of<'a>(blocks: impl Iterator<Item = &'a Block>) -> Option<&'a Block> {
+    blocks.max_by_key(|block| block.ends)
 }
 
 impl Setup {
@@ -1396,12 +1436,14 @@ mod tests {
         let day = ("mon", "09:00", "17:00");
         let night = ("sat", "22:00", "07:00");
         let short = ("sat", "22:00", "01:30");
+        let every = ("every day", "09:00", "17:00");
         let table = [
             (day, at(0, 8, 59), None),
             (day, at(0, 9, 0), Some(at(0, 17, 0))),
             (day, at(0, 16, 59), Some(at(0, 17, 0))),
             (day, at(0, 17, 0), None),
             (day, at(1, 12, 0), None),
+            (every, at(1, 12, 0), Some(at(1, 17, 0))),
             // The clocks go forward in this night.
             (night, at(5, 22, 0), Some(at(6, 7, 0))),
             (night, at(6, 6, 59), Some(at(6, 7, 0))),
