@@ -17,7 +17,7 @@ mod state;
 mod time;
 mod update;
 
-pub use app::{Step, next_step};
+pub use app::{Found, Hiding, Hold, Round, Screen, Step};
 pub use block::{BlockId, BreakLength, Length, Level, Running, Stage, Wish};
 pub use browser::{Answer, Watch, Why};
 pub use first::{FirstRun, FirstStep, Made};
@@ -30,7 +30,7 @@ pub use scheduled::{Scheduled, ScheduledId};
 pub use site::Site;
 pub use state::{PASS_AGAIN, State};
 pub use time::{Day, Days, Hours, TimeOfDay, Timestamp, When};
-pub use update::{Failed, Update};
+pub use update::{End, Failed, Update, UpdateEvent, UpdateStep, Updating};
 
 /// What the rules ask the Mac they run on.
 pub trait Mac {

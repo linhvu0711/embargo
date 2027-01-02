@@ -24,9 +24,8 @@ use std::{env, fs, thread};
 
 use block2::RcBlock;
 use embargo_core::{Held, Why};
-use embargo_mac::apple_events::{
-    Code, Descriptor, Failure, Permission, Target, WINDOW, permission_now,
-};
+use embargo_mac::apple_events::{Code, Descriptor, Failure, Target, WINDOW};
+use embargo_mac::permission::{self, Now, Permission};
 use embargo_mac::{BROWSERS, Blocker, Browser, Event, Page, PageFiles, Place, Swapped, Tabs};
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -365,15 +364,18 @@ impl Check<'_> {
         const CASES: [&str; 5] = [OPEN_BEFORE, FRONT, SECOND, BACKGROUND, PRIVATE];
         let all = |outcome| CASES.map(|case| line(self.browser, case, outcome)).to_vec();
 
-        let ready = self.wait(START_LIMIT, "it to answer about permission", || {
-            let now = permission_now(self.app.processIdentifier());
-            (now != Permission::Gone).then_some(now)
-        });
+        let ready = self.wait(
+            START_LIMIT,
+            "it to answer about permission",
+            || match permission::ask(self.browser) {
+                Now::Says(permission) => Some(permission),
+                Now::Silent { .. } => None,
+            },
+        );
         let Some(permission) = ready else {
             return all(Outcome::Failed);
         };
-        if permission != Permission::Allowed && self.target.permission(true) != Permission::Allowed
-        {
+        if permission != Permission::Allowed {
             return all(Outcome::NotAllowed);
         }
         let list = list();

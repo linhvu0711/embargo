@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
-use embargo_core::{Step, Why, next_step};
+use embargo_core::{Found, Hiding, Hold, Screen, Step, Why};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_app_kit::{
     NSApplicationActivationOptions, NSRunningApplication, NSWorkspace,
@@ -19,7 +19,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSNotification, NSString};
 
 use crate::block_page::BlockPage;
-use crate::browsers::{Browser, Hold, Watched};
+use crate::browsers::{Browser, Watched};
 use crate::displays::{display_of, display_with_pointer};
 use crate::wake::Wake;
 use crate::windows::Windows;
@@ -37,36 +37,35 @@ const QUICK_TIME: Duration = Duration::from_secs(1);
 
 pub(crate) type OnEvent = Arc<dyn Fn(Event) + Send + Sync>;
 
-/// What one blocked process has done so far.
-struct Blocked {
-    was_hidden: bool,
-    /// Hidden only until the person answers macOS's question.
-    asking: bool,
-    on_screen_since: Option<Instant>,
-    /// Where its windows were.
-    display: Option<Rect>,
-    asked_to_quit: bool,
-    /// Its windows are gone, and the block screen told the person why.
-    told: Option<Why>,
+/// One running app, and what must happen with it.
+struct Running {
+    /// Read once: an app that quits loses its own.
+    pid: i32,
+    app: Retained<NSRunningApplication>,
+    hold: Hold,
 }
 
-/// The app the block screen names. `time` counts the hidings, so an app that
-/// was opened again gets the screen again, also after the person closed it.
+impl Running {
+    fn new(app: Retained<NSRunningApplication>, hold: Hold) -> Self {
+        Self {
+            pid: app.processIdentifier(),
+            app,
+            hold,
+        }
+    }
+
+    fn must_go(&self) -> bool {
+        self.hold != Hold::Free
+    }
+}
+
+/// The block screen that is up. `time` counts the hidings, so an app that was
+/// opened again gets the screen again, also after the person closed it.
 #[derive(Clone, PartialEq)]
 struct Pick {
     pid: i32,
     time: u64,
     cover: Cover,
-}
-
-impl Pick {
-    /// The same screen, over one more place.
-    fn over(mut self, more: Rect) -> Self {
-        if let Place::Over(place) = self.cover.place {
-            self.cover.place = Place::Over(place.around(more));
-        }
-        self
-    }
 }
 
 pub(crate) fn watch(
@@ -89,9 +88,9 @@ pub(crate) fn watch(
         page,
         on_event,
         watched: HashMap::new(),
-        blocked: HashMap::new(),
-        times: 0,
-        hidden_last: None,
+        hiding: Hiding::default(),
+        started: Instant::now(),
+        displays: HashMap::new(),
         shown: None,
     };
     thread::Builder::new().name("apps".into()).spawn(move || {
@@ -140,9 +139,10 @@ struct Watcher {
     page: BlockPage,
     on_event: OnEvent,
     watched: HashMap<i32, Arc<Watched>>,
-    blocked: HashMap<i32, Blocked>,
-    times: u64,
-    hidden_last: Option<Pick>,
+    hiding: Hiding,
+    started: Instant,
+    /// Where each app that must go had its windows.
+    displays: HashMap<i32, Rect>,
     shown: Option<Pick>,
 }
 
@@ -158,13 +158,14 @@ impl Watcher {
         let held = self.held.lock().unwrap().clone();
         let nothing_held = held.apps.is_empty() && held.sites.is_empty();
         let nothing_left =
-            self.blocked.is_empty() && self.watched.is_empty() && self.shown.is_none();
+            self.hiding.is_empty() && self.watched.is_empty() && self.shown.is_none();
         if nothing_held && nothing_left && opened.is_none() {
             return None;
         }
-        let mut running = Vec::new();
+        let mut apps = Vec::new();
         for id in &held.apps {
-            running.extend(processes(id).into_iter().map(|app| (app, Some(Why::App))));
+            let blocked = |app| Running::new(app, Hold::Blocked(Why::App));
+            apps.extend(processes(id).into_iter().map(blocked));
         }
         let mut watched = HashMap::new();
         for browser in self.browsers {
@@ -173,64 +174,82 @@ impl Watcher {
             }
             for app in processes(browser.bundle_id) {
                 if held.sites.is_empty() {
-                    self.bring_back(&app);
+                    apps.push(Running::new(app, Hold::Free));
                     continue;
                 }
                 let Some(tabs) = self.watch_tabs(browser, app.processIdentifier()) else {
                     continue;
                 };
                 tabs.set_in_front(app.isActive());
-                let hold = tabs.hold();
-                watched.insert(app.processIdentifier(), tabs);
-                match hold {
-                    Hold::Free => self.bring_back(&app),
-                    Hold::WhileAsking => running.push((app, None)),
-                    Hold::Blocked(why) => running.push((app, Some(why))),
-                }
+                let one = Running::new(app, tabs.hold());
+                watched.insert(one.pid, tabs);
+                apps.push(one);
             }
         }
         self.watched = watched;
-        self.blocked.retain(|pid, _| {
-            running
-                .iter()
-                .any(|(app, _)| app.processIdentifier() == *pid)
+        let places = self.places(&apps);
+        let found = apps.iter().map(|one| Found {
+            pid: one.pid,
+            hold: one.hold,
+            on_screen: places.contains_key(&one.pid),
+            is_hidden: one.app.isHidden(),
         });
-        if let Some(pick) = &self.hidden_last
-            && !self.blocked.contains_key(&pick.pid)
-        {
-            self.hidden_last = None;
+        let found: Vec<Found> = found.collect();
+        let round = self.hiding.hear(&found, self.started.elapsed());
+        let with_pid = |pid| {
+            let one = apps.iter().find(|one| one.pid == pid);
+            &*one.expect("core names only the apps it heard of").app
+        };
+        for pid in round.back {
+            let app = with_pid(pid);
+            app.unhide();
+            app.activateWithOptions(NSApplicationActivationOptions::empty());
         }
         if let Some(id) = opened
             && !held.blocks_app(&id)
-            && !running.iter().any(|(app, _)| has_id(app, &id))
+            && !apps
+                .iter()
+                .any(|one| one.must_go() && has_id(&one.app, &id))
         {
             open(&id);
         }
-        let mut covered: Option<Pick> = None;
-        if !running.is_empty() {
-            let windows = Windows::on_screen();
-            for (app, why) in &running {
-                let Some((why, place)) = self.hide(app, *why, &windows) else {
-                    continue;
-                };
-                // One screen covers them all, under the first one's name.
-                covered = Some(match covered.take() {
-                    Some(first) => first.over(place),
-                    None => self.pick(app, why, Place::Over(place)),
-                });
-            }
+        for (pid, step) in round.steps {
+            let app = with_pid(pid);
+            // The answer is false even when it worked.
+            match step {
+                Step::Hide => app.hide(),
+                Step::AskToQuit => app.terminate(),
+            };
         }
-        self.show(covered.or_else(|| self.hidden_last.clone()));
+        let pick = round
+            .screen
+            .map(|screen| self.pick(&screen, with_pid(screen.pid), &places));
+        self.show(pick);
         Some(self.pause())
+    }
+
+    /// Where each app that must go has its windows, when it has any on screen.
+    fn places(&mut self, apps: &[Running]) -> HashMap<i32, Rect> {
+        let must_go = apps.iter().filter(|one| one.must_go());
+        let pids: Vec<i32> = must_go.map(|one| one.pid).collect();
+        self.displays.retain(|pid, _| pids.contains(pid));
+        if pids.is_empty() {
+            return HashMap::new();
+        }
+        let windows = Windows::on_screen();
+        let places = pids.into_iter().filter_map(|pid| {
+            let place = windows.of(pid).reduce(Rect::around)?;
+            self.displays.insert(pid, display_of(place));
+            Some((pid, place))
+        });
+        places.collect()
     }
 
     fn pause(&self) -> Duration {
         let quick = |at: Instant| at.elapsed() < QUICK_TIME;
-        let busy =
-            |one: &Blocked| one.asking || one.on_screen_since.is_some() || one.told.is_none();
         if self.reported_at.is_some_and(quick) {
             ROUND_QUICK
-        } else if self.blocked.values().any(busy) {
+        } else if self.hiding.is_busy() {
             ROUND_BUSY
         } else {
             ROUND
@@ -246,81 +265,31 @@ impl Watcher {
         })
     }
 
-    /// Show a browser again that was hidden while macOS asked about it.
-    fn bring_back(&self, app: &NSRunningApplication) {
-        let state = self.blocked.get(&app.processIdentifier());
-        if state.is_some_and(|state| state.asking) {
-            app.unhide();
-            app.activateWithOptions(NSApplicationActivationOptions::empty());
-        }
-    }
-
-    /// `why` is `None` while macOS asks about the app. Gives the place to
-    /// cover when the app stays on screen.
-    fn hide(
-        &mut self,
+    fn pick(
+        &self,
+        screen: &Screen,
         app: &NSRunningApplication,
-        why: Option<Why>,
-        windows: &Windows,
-    ) -> Option<(Why, Rect)> {
-        let pid = app.processIdentifier();
-        // An app that refuses to hide still says it is hidden, so only the
-        // windows on screen tell whether it is gone.
-        let place = windows.of(pid).reduce(Rect::around);
-        let on_screen = place.is_some();
-        let hidden = app.isHidden();
-        let state = self.blocked.entry(pid).or_insert(Blocked {
-            was_hidden: true,
-            asking: false,
-            on_screen_since: None,
-            display: None,
-            asked_to_quit: false,
-            told: why,
-        });
-        state.asking = why.is_none();
-        if on_screen || (!hidden && state.was_hidden) {
-            state.told = None;
-        }
-        state.was_hidden = hidden;
-        if on_screen || !hidden {
-            // The answer is false even when it worked.
-            app.hide();
-        }
-        if let Some(place) = place {
-            state.display = Some(display_of(place));
-            let since = *state.on_screen_since.get_or_insert_with(Instant::now);
-            let why = why?;
-            match next_step(since.elapsed(), state.asked_to_quit) {
-                Step::Hide => {}
-                Step::AskToQuit => {
-                    state.asked_to_quit = true;
-                    app.terminate();
-                }
-                Step::Cover => return Some((why, place)),
+        places: &HashMap<i32, Rect>,
+    ) -> Pick {
+        let over = screen.covers.iter().map(|pid| places[pid]);
+        let place = match (over.reduce(Rect::around), &self.shown) {
+            (Some(place), _) => Place::Over(place),
+            // It stays on its display when the pointer leaves that one.
+            (None, Some(shown)) if (shown.pid, shown.time) == (screen.pid, screen.time) => {
+                return shown.clone();
             }
-            return None;
-        }
-        state.on_screen_since = None;
-        state.asked_to_quit = false;
-        if state.told != why {
-            state.told = why;
-            if let Some(why) = why {
-                self.times += 1;
-                let display = state.display.unwrap_or_else(display_with_pointer);
-                self.hidden_last = Some(self.pick(app, why, Place::Middle(display)));
+            (None, _) => {
+                let display = self.displays.get(&screen.pid).copied();
+                Place::Middle(display.unwrap_or_else(display_with_pointer))
             }
-        }
-        None
-    }
-
-    fn pick(&self, app: &NSRunningApplication, why: Why, place: Place) -> Pick {
+        };
         Pick {
-            pid: app.processIdentifier(),
-            time: self.times,
+            pid: screen.pid,
+            time: screen.time,
             cover: Cover {
                 app: name(app),
                 id: id(app),
-                why,
+                why: screen.why,
                 place,
             },
         }
