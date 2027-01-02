@@ -710,9 +710,9 @@ function shAi(){const st=AI[S.ai]
  <ol class="card how" data-k="${S.ai}">${st.map(([t,code],n)=>`<li><i>${n+1}</i><div class="g"><div class="ti"><span>${t.replace('%L',esc(exList()))}</span>${code?copyB('ai','Copy'):''}</div>${code?`<div class="code"><span>${esc(code)}</span></div>`:''}</div></li>`).join('')}</ol></div>
  <div class="foot"><span class="g"></span>${btn('close','Done',{c:'p'})}</div></div>`}
 /* ---------- dialogs ---------- */
-const passWords=id=>{const b=S.blocks.find(x=>x.id===id)||S.blocks[0]||{name:'It',end:now()},more=S.blocks.filter(x=>x.level==='locked').length>1;return{h:`This block is locked until ${clock(b.end)}`,p:`Your emergency pass can end ${more?'every Locked block':'it'} now. You get one a week, so the next one comes on ${passDay()}.`}}
+const passWords=b=>{const more=S.blocks.filter(x=>x.level==='locked').length>1;return{h:`This block is locked until ${clock(b.end)}`,p:`Your emergency pass can end ${more?'every Locked block':'it'} now. You get one a week, so the next one comes on ${passDay()}.`}}
 function dialog(){const d=S.dlg,box=(h,p,a,c='',t='')=>`<div class="dlg ${c}" role="alertdialog" data-k="dl">${c==='mac'?`<div style="display:grid;place-items:center;margin-bottom:12px">${logo(56)}</div>`:t}<h2>${h}</h2><p>${p}</p><div class="acts">${a}</div></div>`
- if(d.k==='pass'){const w=passWords(d.id);return box(w.h,w.p,btn('dlg-x','Keep the block',{c:'p'})+btn('pass-go','Use emergency pass',{c:'d'}),'',tile('locked','locked','l'))}
+ if(d.k==='pass'){const w=passWords(d.b);return box(w.h,w.p,btn('dlg-x','Keep the block',{c:'p'})+btn('pass-go','Use emergency pass',{c:'d'}),'',tile('locked','locked','l'))}
  if(d.k==='discard')return box('Discard your changes?','You have not saved them yet.',btn('dlg-x','Keep editing',{c:'p'})+btn('discard-go','Discard',{c:'d'}),'',tile('pen','blue','l'))
  if(d.k==='del-sched')return box(`Delete ${esc(d.name)}?`,'It stops starting by itself. The list stays.',btn('dlg-x','Cancel')+btn('del-sched-go','Delete',{c:'d'}),'',tile('trash','red','l'))
  if(d.k==='del-list')return box(`Delete ${esc(d.name)}?`,'No scheduled block uses it.',btn('dlg-x','Cancel')+btn('del-list-go','Delete',{c:'d'}),'',tile('trash','red','l'))
@@ -769,6 +769,9 @@ function morph(a,b){ // keeps nodes, so focus and switch motion survive a redraw
  const A=[...a.childNodes],B=[...b.childNodes]
  B.forEach((n,k)=>A[k]?morph(A[k],n):a.appendChild(n));A.slice(B.length).forEach(n=>n.remove())}
 function draw(){
+ const over=b=>!S.blocks.includes(b)||b.level!=='locked' // then there is nothing left to ask about the pass
+ if(S.dlg&&S.dlg.k==='pass'&&over(S.dlg.b))S.dlg=null
+ if(S.menuPass&&over(S.menuPass))S.menuPass=false
  const front={window:win,'block page':browser,'block screen':appScreen,'first run':first}[S.screen]()
  const t=document.createElement('div');t.innerHTML=`<div id="bar">${bar()}</div><div id="front" data-k="${S.screen}">${front}</div><div id="ml">${S.menu?menu():''}</div><div id="nl">${notice()}</div>`
  for(const id of ['bar','front','ml','nl']){const o=desk.querySelector('#'+id),n=t.querySelector('#'+id);o?morph(o,n):desk.appendChild(n)}
@@ -819,7 +822,7 @@ const A={
  'show-used'(){S.dlg=S.sheet=null;S.page='blocks'},'open-used'(v){S.dlg=null;S.page='blocks';openSched(S.sched.find(s=>s.id===v))},'dlg-x'(){S.dlg=null},'discard-go'(){S.dlg=null;A.close()},
  'q-other'(){openStart();S.sheet.list=S.quick.list;S.sheet.level=S.quick.level;S.sheet.len='other';S.focus='h'},'q-len'(v){S.quick.len=+v},'q-level'(v){S.quick.level=v},'q-start'(){const q=S.quick;startBlock(q.list,q.len,q.level);S.menuForm=false},
  break(v){const b=B(v);begin(b,'break',b.pick||5)},end(v){begin(B(v),'end')},keep(v){const b=B(v);b.phase=free(b)?'break':'run';if(S.screen==='block screen'&&!S.menu)S.gone=true},breaknow(v){takeBreak(B(v))},endnow(v){drop(B(v))},endbreak(v){const b=B(v);b.phase='run';b.brk=false;S.gone=false;if(S.notice==='break ends soon')S.notice='none'},
- pass(v,e){if(e.closest('#menu'))S.menuPass=v;else S.dlg={k:'pass',id:v}},'pass-x'(){S.menuPass=false},'pass-go'(){S.blocks=S.blocks.filter(b=>b.level!=='locked');S.pass=false;S.dlg=null;S.menuPass=false},
+ pass(v,e){const b=B(v);if(e.closest('#menu'))S.menuPass=b;else S.dlg={k:'pass',b}},'pass-x'(){S.menuPass=false},'pass-go'(){S.blocks=S.blocks.filter(b=>b.level!=='locked');S.pass=false;S.dlg=null;S.menuPass=false},
  'sw-back'(){S.comeBack=!S.comeBack},'sw-up'(){S.autoUpdate=!S.autoUpdate},check(){S.update='checking';setTimeout(()=>{if(S.update==='checking'){S.update='up to date';draw()}},1400)},sys(v){if(v==='login')S.login='on';else if(v==='notif')S.notif='allowed';else if(v==='brave')S.browsers='allowed';else S.first.allowed[v.slice(2)]=true},
  ask(){S.dlg={k:'mac',app:'Brave Browser',id:'brave'}},'mac-yes'(){const d=S.dlg;S.dlg=null;if(d.first)S.first.allowed[d.id]=true;else S.browsers='allowed'},'mac-no'(){const d=S.dlg;S.dlg=null;if(d.first)S.first.allowed[d.id]=false;else S.browsers='refused'},
  cli(){S.cli='installed'},'cli-un'(){S.cli='not installed'},ai(v){S.ai=v;S.copied=null},look(v){S.look=v},'ai-guide'(){S.sheet={k:'ai'};S.copied=null},copy(v){const t=v==='ai'?AI[S.ai].find(x=>x[1])[1]:`sudo ln -sf ${BIN} /usr/local/bin/embargo`;navigator.clipboard&&navigator.clipboard.writeText(t).catch(()=>{});S.copied=v;setTimeout(()=>{S.copied=null;draw()},1500)},
@@ -875,7 +878,7 @@ function preset(st,k){const all=k===null||k===undefined
  if(all||k==='page'){S.page=st.page;if(k){S.screen='window';S.sheet=S.dlg=null}}
  if(all||k==='menu'){S.menu=st.menu==='open';S.menuForm=S.menuPass=false}
  if(all||k==='pass')S.pass=st.pass==='ready'
- if(k==='pass'){S.screen='window';S.page='blocks';S.menu=false;S.sheet=null;S.menuPass=false;S.dlg=S.pass?{k:'pass',id:S.blocks.find(b=>b.level==='locked').id}:null}
+ if(k==='pass'){S.screen='window';S.page='blocks';S.menu=false;S.sheet=null;S.menuPass=false;S.dlg=S.pass?{k:'pass',b:S.blocks.find(b=>b.level==='locked')}:null}
  if(all||k==='browsers')S.browsers=st.browsers
  if(all||k==='notifications')S.notif=st.notifications
  if(all||k==='login')S.login=st.login
@@ -892,7 +895,7 @@ function preset(st,k){const all=k===null||k===undefined
   if(v==='new list'){S.page='lists';openList()}if(v==='edit list'){S.page='lists';openList(S.lists[0])}
   if(v==='delete block'){S.page='blocks';openSched(S.sched[0]);A['del-sched']()}
   if(v==='list in use'){S.page='lists';openList(S.lists[0]);A['del-list']()}if(v==='delete list'){S.page='lists';openList(L('news')||S.lists[0]);S.dlg={k:'del-list',id:S.sheet.id,name:S.sheet.name}}
-  if(v==='emergency pass'){S.pass=true;S.page='blocks';S.dlg={k:'pass',id:S.blocks.find(b=>b.level==='locked').id}}if(v==='discard changes'){S.page='lists';openList(L('news')||S.lists[0]);S.sheet.name+=' sites';leave()}if(v==='macOS question'){S.page='settings';A.ask()}if(v==='connect an AI app'){S.page='settings';A['ai-guide']()}}}
+  if(v==='emergency pass'){S.pass=true;S.page='blocks';S.dlg={k:'pass',b:S.blocks.find(b=>b.level==='locked')}}if(v==='discard changes'){S.page='lists';openList(L('news')||S.lists[0]);S.sheet.name+=' sites';leave()}if(v==='macOS question'){S.page='settings';A.ask()}if(v==='connect an AI app'){S.page='settings';A['ai-guide']()}}}
 }
 StatePanel.init({rows:[
  {id:'screen',label:'Screen',options:['window','block page','block screen','first run']},
