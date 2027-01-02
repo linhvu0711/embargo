@@ -18,7 +18,8 @@ pub enum AiApp {
 }
 
 impl AiApp {
-    /// With how wide each name is, as the tabs share only the rest.
+    /// With how wide each name is. Rune starts a growing tab at 0, so a new name
+    /// or font needs new widths.
     const TABS: [(Self, f32); 3] = [
         (Self::ClaudeCode, 115.0),
         (Self::Codex, 69.0),
