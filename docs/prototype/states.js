@@ -161,6 +161,22 @@ addEventListener('load', () => {
       settings('not installed')
       document.querySelector('[data-a=sw-back]').click()
     },
+    'settings-login'() {
+      settings('not installed')
+      set('login', 'stopped by macOS')
+    },
+    'settings-notices'() {
+      settings('not installed')
+      set('notifications', 'refused')
+    },
+    'settings-browser'() {
+      settings('not installed')
+      set('browsers', 'not asked')
+    },
+    'settings-browser-refused'() {
+      settings('not installed')
+      set('browsers', 'refused')
+    },
     guide: () => guide('Claude Code'),
     'guide-codex': () => guide('Codex'),
     'guide-other': () => guide('Other'),

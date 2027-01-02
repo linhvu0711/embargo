@@ -17,6 +17,7 @@ pub mod model;
 pub mod notices;
 pub mod page;
 pub mod parts;
+pub mod permits;
 mod ring;
 pub mod schedule;
 pub mod screen;

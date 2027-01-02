@@ -100,6 +100,10 @@ pub static CLOCK: Icon = icon!(
     r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.500V12l3 2"/>"#
 );
 pub static AGAIN: Icon = icon!("re", r#"<path d="M19 12a7 7 0 1 1-2-4.900M19 4v4h-4"/>"#);
+pub static WARN: Icon = icon!(
+    "warn",
+    r#"<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.3 4a2 2 0 0 1 3.4 0l7.8 13.500a2 2 0 0 1-1.7 3H4.200a2 2 0 0 1-1.7-3zM10.9 9l.3 5.200h1.600l.3-5.200zM12 15.600a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.400z"/>"#
+);
 /// Embargo's own.
 pub static MARK: Icon = icon!(
     "mark",

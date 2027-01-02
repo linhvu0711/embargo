@@ -13,6 +13,7 @@ use embargo_app::model::{
     Step,
 };
 use embargo_app::page;
+use embargo_app::permits::{Browser, Sight};
 use embargo_app::screen::{self, Screen, Shown};
 use embargo_app::time::{Moment, TimeOfDay};
 use embargo_app::window::{self, Page, Sheet, Updates, Window};
@@ -108,6 +109,22 @@ static SCENES: &[Scene<Window>] = &[
     ("settings-stays-closed", |window| {
         updates(window, Update::UpToDate);
         window.data.come_back = false;
+    }),
+    ("settings-login", |window| {
+        updates(window, Update::UpToDate);
+        window.permits.stopped = true;
+    }),
+    ("settings-notices", |window| {
+        updates(window, Update::UpToDate);
+        window.permits.no_notices = true;
+    }),
+    ("settings-browser", |window| {
+        updates(window, Update::UpToDate);
+        window.permits.browsers = vec![permit("Brave", Sight::NotAsked)];
+    }),
+    ("settings-browser-refused", |window| {
+        updates(window, Update::UpToDate);
+        window.permits.browsers = vec![permit("Brave", Sight::Refused)];
     }),
     ("guide", |window| guide(window, AiApp::ClaudeCode)),
     ("guide-codex", |window| guide(window, AiApp::Codex)),
@@ -342,6 +359,14 @@ fn updates(window: &mut Window, state: Update) {
         automatic: true,
         state,
     };
+}
+
+fn permit(name: &str, sight: Sight) -> Browser {
+    Browser {
+        id: name.into(),
+        name: name.into(),
+        sight,
+    }
 }
 
 fn ready_to_install(until: Option<When>) -> Update {

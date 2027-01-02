@@ -8,6 +8,7 @@ use crate::command::{Change, Command};
 use crate::icons;
 use crate::look::{Look, Ramp, font};
 use crate::parts::{self, Kind};
+use crate::permits;
 use crate::window::{self, Ask, Updates, Window};
 
 pub fn page(window: &Window, look: &Look) -> El {
@@ -20,7 +21,9 @@ pub fn page(window: &Window, look: &Look) -> El {
     let second = parts::card(look)
         .child(command(window, look))
         .child(under(ai_apps(window, look)));
+    let warnings = permits::lines(window, look);
     let body = col()
+        .children(warnings.into_iter().map(|line| line.mb(10.0)))
         .child(first)
         .child(parts::heading("Terminal and AI apps"))
         .child(second);

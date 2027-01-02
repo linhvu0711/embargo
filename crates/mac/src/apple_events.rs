@@ -4,9 +4,11 @@
 //! A [`Failure`] holds a number and never the text macOS adds, which can
 //! repeat a page address.
 
+use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
 
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2_core_services::AEDeterminePermissionToAutomateTarget;
 use objc2_foundation::{NSAppleEventDescriptor, NSAppleEventSendOptions, NSData, NSString};
 
@@ -43,6 +45,29 @@ impl Failure {
             code => Self::Other(code),
         }
     }
+}
+
+/// How long an answer about permission takes at most, when there is one.
+const ANSWER_LIMIT: Duration = Duration::from_secs(5);
+
+/// What macOS says about the app with this process ID, with no question to the
+/// person. It sometimes never answers about an app that just started, so a
+/// thread of its own asks, and `Gone` means to ask again.
+pub fn permission_now(pid: i32) -> Permission {
+    let (tell, answer) = mpsc::channel();
+    let asking = thread::Builder::new()
+        .name("permission".into())
+        .spawn(move || {
+            // Nobody listens after the limit.
+            let _ = tell.send(autoreleasepool(|_| Target::process(pid).permission(false)));
+        });
+    if let Err(error) = asking {
+        eprintln!("Embargo can't ask macOS about a browser: {error}");
+        return Permission::Gone;
+    }
+    answer
+        .recv_timeout(ANSWER_LIMIT)
+        .unwrap_or(Permission::Gone)
 }
 
 /// A value, or the name of a thing in the other app.

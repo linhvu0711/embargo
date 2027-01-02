@@ -17,6 +17,7 @@ use crate::lists::ListForm;
 use crate::look::{self, Look};
 use crate::model::{BlockId, Data, Level, ListId, ScheduledId};
 use crate::parts::{self, Kind};
+use crate::permits::{self, Permits};
 use crate::schedule::BlockForm;
 use crate::view::Rules;
 use crate::{acts, appearance, blocks, icons, lists, schedule, settings};
@@ -157,6 +158,11 @@ pub struct Window {
     pub change_command: Option<fn(Change)>,
     /// macOS may be asking for a password.
     pub(crate) command_changes: bool,
+    pub permits: Permits,
+    /// Asks macOS or opens System Settings. None where there is no macOS.
+    pub on_permits: Option<fn(permits::Ask)>,
+    /// macOS may be asking the person about a browser.
+    pub(crate) asks_person: bool,
     /// The one the guide is about.
     pub ai_app: AiApp,
     /// When the person last pressed a Copy button.
@@ -354,6 +360,7 @@ impl Window {
         self.page = page;
         if page == Page::Settings {
             self.look_for_command();
+            self.ask_macos(permits::Ask::Look);
         }
     }
 
@@ -380,6 +387,22 @@ impl Window {
         self.command_changes = false;
         self.command = failed.map_or(Command::Missing, Command::Failed);
         self.look_for_command();
+    }
+
+    pub(crate) fn ask_macos(&self, ask: permits::Ask) {
+        if let Some(on_permits) = self.on_permits {
+            on_permits(ask);
+        }
+    }
+
+    pub(crate) fn ask_to_allow(&mut self, browser: &str) {
+        self.asks_person = self.on_permits.is_some();
+        self.ask_macos(permits::Ask::Allow(browser.into()));
+    }
+
+    /// The person answered macOS, or macOS could not ask.
+    pub fn browser_answered(&mut self) {
+        self.asks_person = false;
     }
 
     pub fn open_guide(&mut self) {
@@ -482,6 +505,10 @@ fn on_key(_: &mut Window, event: &KeyEvent, tx: &mut Tx) -> bool {
 
 fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
     let mut changed = acts::each_second(window, tx);
+    // The person may have changed it in System Settings.
+    if changed && window.page == Page::Settings {
+        window.ask_macos(permits::Ask::Look);
+    }
     if window.copied.is_some_and(|at| at.elapsed() >= COPIED_FOR) {
         window.copied = None;
         changed = true;

@@ -16,6 +16,8 @@ use objc2::rc::autoreleasepool;
 use crate::Shared;
 use crate::apple_events::{Code, Descriptor, Failure, Permission, Target};
 use crate::block_page::{BlockPage, Swapped};
+use crate::permits;
+use crate::system::by_id;
 
 const ROUND_IN_FRONT: Duration = Duration::from_millis(150);
 const ROUND_BEHIND: Duration = Duration::from_secs(1);
@@ -29,6 +31,12 @@ pub struct Browser {
     pub bundle_id: &'static str,
     pub name: &'static str,
     pub tabs: Tabs,
+}
+
+impl Browser {
+    pub fn is_installed(&self) -> bool {
+        autoreleasepool(|_| by_id(self.bundle_id).is_some())
+    }
 }
 
 /// Can the browser tell which pages are open?
@@ -101,7 +109,7 @@ pub static BROWSERS: &[Browser] = &[
 ];
 
 /// macOS asks the person about one browser at a time.
-static ASKING: Mutex<()> = Mutex::new(());
+pub(crate) static ASKING: Mutex<()> = Mutex::new(());
 
 /// What the app watcher must do with a browser.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,7 +142,7 @@ impl Watched {
             .name(browser.name.into())
             .spawn(move || {
                 let watcher = Watcher {
-                    tabs: &browser.tabs,
+                    browser,
                     target: Target::process(pid),
                     allowed: false,
                     held,
@@ -162,7 +170,7 @@ impl Watched {
 }
 
 struct Watcher {
-    tabs: &'static Tabs,
+    browser: &'static Browser,
     target: Target,
     allowed: bool,
     held: Shared,
@@ -192,7 +200,7 @@ impl Watcher {
 
     /// `None` when there is nobody to answer yet.
     fn ask(&mut self, watched: &Watched) -> Option<Answer> {
-        let &Tabs::Can { tab, address } = self.tabs else {
+        let Tabs::Can { tab, address } = self.browser.tabs else {
             return Some(Answer::CantSay);
         };
         if !self.allowed {
@@ -219,7 +227,8 @@ impl Watcher {
             Permission::NotAsked => {
                 watched.set_hold(Hold::WhileAsking);
                 let _one_question = ASKING.lock().unwrap();
-                self.target.permission(true)
+                self.target.permission(true);
+                permits::read(self.browser)
             }
             known => known,
         }

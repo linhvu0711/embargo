@@ -12,7 +12,7 @@
 //! No line holds a page address.
 
 use std::fs::File;
-use std::io::{self, BufRead, BufReader};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode};
 use std::ptr::NonNull;
@@ -22,7 +22,9 @@ use std::{env, fs, thread};
 
 use block2::RcBlock;
 use embargo_core::{Held, Why};
-use embargo_mac::apple_events::{Code, Descriptor, Failure, Permission, Target, WINDOW};
+use embargo_mac::apple_events::{
+    Code, Descriptor, Failure, Permission, Target, WINDOW, permission_now,
+};
 use embargo_mac::{BROWSERS, Blocker, Browser, Event, Page, PageFiles, Place, Swapped, Tabs};
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -37,8 +39,6 @@ const ALLOWED: &str = "https://example.com/";
 
 const EVENT_LIMIT: Duration = Duration::from_secs(10);
 const START_LIMIT: Duration = Duration::from_secs(30);
-/// For one question about permission, which macOS answers within a second or never.
-const ANSWER_LIMIT: Duration = Duration::from_secs(5);
 const FIRST_WINDOW_LIMIT: Duration = Duration::from_secs(15);
 const NO_NEW_WINDOW_FOR: Duration = Duration::from_secs(3);
 const WINDOW_TRIES: usize = 3;
@@ -64,7 +64,7 @@ fn main() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let (id, folder, times) = match args[..] {
         ["--list"] => {
-            for browser in BROWSERS.iter().filter(|row| installed(row)) {
+            for browser in BROWSERS.iter().filter(|row| row.is_installed()) {
                 println!("{}\t{}", browser.bundle_id, browser.name);
             }
             return ExitCode::SUCCESS;
@@ -95,13 +95,6 @@ fn main() -> ExitCode {
     let main = MainThreadMarker::new().expect("main runs on the main thread");
     NSApplication::sharedApplication(main).run();
     ExitCode::SUCCESS
-}
-
-fn installed(browser: &Browser) -> bool {
-    let id = NSString::from_str(browser.bundle_id);
-    NSWorkspace::sharedWorkspace()
-        .URLForApplicationWithBundleIdentifier(&id)
-        .is_some()
 }
 
 fn running(browser: &Browser) -> Option<Retained<NSRunningApplication>> {
@@ -379,17 +372,11 @@ impl Check<'_> {
         let all = |outcome| CASES.map(|case| line(self.browser, case, outcome)).to_vec();
 
         let ready = self.wait(START_LIMIT, "it to answer about permission", || {
-            let now = self.permission();
-            now.map(|now| now.filter(|now| *now != Permission::Gone))
-                .transpose()
+            let now = permission_now(self.app.processIdentifier());
+            (now != Permission::Gone).then_some(now)
         });
-        let permission = match ready {
-            Some(Ok(permission)) => permission,
-            Some(Err(error)) => {
-                self.explain(&format!("can't start the thread for permission: {error}"));
-                return all(Outcome::Failed);
-            }
-            None => return all(Outcome::Failed),
+        let Some(permission) = ready else {
+            return all(Outcome::Failed);
         };
         if permission != Permission::Allowed && self.target.permission(true) != Permission::Allowed
         {
@@ -649,20 +636,6 @@ impl Check<'_> {
             }
             thread::sleep(PAUSE);
         }
-    }
-
-    /// macOS sometimes never answers about a browser that just started, so
-    /// a thread of its own asks, and `None` means to ask again. The error is
-    /// that the thread can't start.
-    fn permission(&self) -> io::Result<Option<Permission>> {
-        let (sender, answer) = mpsc::channel();
-        let pid = self.app.processIdentifier();
-        thread::Builder::new()
-            .name("permission".into())
-            .spawn(move || {
-                let _ = sender.send(Target::process(pid).permission(false));
-            })?;
-        Ok(answer.recv_timeout(ANSWER_LIMIT).ok())
     }
 
     /// A browser with no window makes one now.

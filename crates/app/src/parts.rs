@@ -560,14 +560,32 @@ pub fn day(look: &Look, name: &str, on: bool, fixed: bool) -> El {
 
 /// A few words of advice at the top of a form.
 pub fn note(look: &Look, picture: &'static Icon, words: &str) -> El {
+    advice(look.fill, icon(picture, 18.0).color(look.text2), words)
+}
+
+/// Its words are as small as those of the warning.
+pub fn warning_button(look: &Look, words: &str) -> El {
+    let (button, color) = face(look, Kind::Main);
+    button
+        .px(15.0)
+        .child(text(words).font(look::font(12.5, 600.0, 18.0)).color(color))
+}
+
+/// Something that doesn't work, and the button that leads to the fix.
+pub fn warning(look: &Look, words: &str, button: El) -> El {
+    let picture = icon(&icons::WARN, 18.0).color(look.warm_text);
+    advice(look.warm_soft, picture, words).child(button)
+}
+
+fn advice(fill: Color, picture: El, words: &str) -> El {
     row()
         .px(13.0)
         .py(11.0)
         .gap(11.0)
         .items_center()
         .radius(14.0)
-        .fill(look.fill)
-        .child(icon(picture, 18.0).color(look.text2))
+        .fill(fill)
+        .child(picture)
         .child(
             text(words)
                 .font(look::font(12.5, 400.0, 18.0))
