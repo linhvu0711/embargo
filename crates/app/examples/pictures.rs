@@ -17,7 +17,7 @@ use std::time::Instant;
 use std::{fs, io};
 
 use embargo_app::acts::Acts;
-use embargo_app::command::Command;
+use embargo_app::command::{Change, Command};
 use embargo_app::dialogs::Dialog;
 use embargo_app::guide::AiApp;
 use embargo_app::menu::{self, Menu};
@@ -120,7 +120,11 @@ static SCENES: &[Scene<Window>] = &[
     }),
     ("settings-failed", |window| {
         updates(window, Update::UpToDate);
-        window.command = Command::Failed(String::new());
+        window.command = Command::Failed(Change::Install, String::new());
+    }),
+    ("settings-not-removed", |window| {
+        updates(window, Update::UpToDate);
+        window.command = Command::Failed(Change::Remove, String::new());
     }),
     ("settings-strict", |window| {
         focus(window);

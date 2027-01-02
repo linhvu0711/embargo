@@ -163,6 +163,7 @@ addEventListener('load', () => {
     settings: () => settings('not installed'),
     'settings-installed': () => settings('installed'),
     'settings-failed': () => settings('failed'),
+    'settings-not-removed': () => settings('not removed'),
     'settings-strict'() {
       block('hard')
       settings('not installed')

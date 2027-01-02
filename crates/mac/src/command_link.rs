@@ -20,11 +20,25 @@ pub fn install(program: &str, link: &str) -> Result<(), String> {
     }
 }
 
-/// Takes away only a link to this program. `false` when macOS refuses.
-pub fn remove(program: &str, link: &str) -> bool {
-    let line = format!("! {} || rm {link}", is_ours(program, link));
+/// Takes away only a link to this program. The error is the line that does
+/// the same in Terminal.
+pub fn remove(program: &str, link: &str) -> Result<(), String> {
+    let line = removal(program, link);
     let why = "Embargo removes the embargo command from Terminal.";
-    run(&line) || run_as_administrator(&line, why)
+    if run(&line) || run_as_administrator(&line, why) {
+        Ok(())
+    } else {
+        Err(remove_in_terminal(program, link))
+    }
+}
+
+/// The line for Terminal that takes away only a link to this program.
+pub fn remove_in_terminal(program: &str, link: &str) -> String {
+    format!("sudo sh -c '{}'", removal(program, link))
+}
+
+fn removal(program: &str, link: &str) -> String {
+    format!("! {} || rm {link}", is_ours(program, link))
 }
 
 fn is_ours(program: &str, link: &str) -> String {

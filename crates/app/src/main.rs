@@ -222,16 +222,15 @@ impl MacOs for ThisMac {
             .spawn(move || {
                 let failed = match change {
                     Change::Install => command_link::install(PROGRAM, LINK).err(),
-                    Change::Remove => {
-                        command_link::remove(PROGRAM, LINK);
-                        None
-                    }
+                    Change::Remove => command_link::remove(PROGRAM, LINK).err(),
                 };
                 window.update(|window, _| window.command_changed(failed));
             });
         if let Err(error) = started {
             eprintln!("The embargo command stays as it is: {error}");
-            window.update(|window, _| window.command_changed(None));
+            let failed =
+                (change == Change::Remove).then(|| command_link::remove_in_terminal(PROGRAM, LINK));
+            window.update(|window, _| window.command_changed(failed));
         }
     }
 

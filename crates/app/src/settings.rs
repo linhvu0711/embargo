@@ -152,31 +152,41 @@ fn command(window: &Window, look: &Look) -> El {
         let button = parts::icon_button(look, Kind::Plain, picture, name)
             .key("command")
             .on_press(move |window: &mut Window| window.ask_command_change(change));
-        parts::off_when(window.command_changes, button)
+        parts::off_when(window.command_change.is_some(), button)
     };
     let install = || change(&icons::UPDATE, "Install", Change::Install);
-    let (words, button) = match &window.command {
-        Command::Missing => (text("Start and check blocks from the terminal."), install()),
+    let remove = || change(&icons::TRASH, "Remove", Change::Remove);
+    let copy = |line: &str| {
+        let line = line.to_string();
+        parts::copy_button(look, "Copy the command", window.copied.is_some())
+            .key("copy-command")
+            .on_press(move |window: &mut Window, tx: &mut Tx| window.copy(&line, tx))
+    };
+    let (words, buttons) = match &window.command {
+        Command::Missing => (
+            text("Start and check blocks from the terminal."),
+            vec![install()],
+        ),
         Command::Installed => {
             let words = "Installed. Type embargo help in the terminal.";
             let typed = words.find("embargo help").expect("the words name it");
             let bold = Span::new(typed, typed + "embargo help".len()).weight(700.0);
-            let remove = change(&icons::TRASH, "Remove", Change::Remove);
-            (rich(words, vec![bold]), remove)
+            (rich(words, vec![bold]), vec![remove()])
         }
-        Command::Failed(fix) => {
+        Command::Failed(Change::Install, line) => {
             let words = "Not installed: Embargo may not write to /usr/local/bin. Copy the command that \
                          fixes this and run it in Terminal.";
-            let fix = fix.clone();
-            let copy = parts::copy_button(look, "Copy the command", window.copied.is_some())
-                .key("copy-command")
-                .on_press(move |window: &mut Window, tx: &mut Tx| window.copy(&fix, tx));
-            (text(words), copy)
+            (text(words), vec![copy(line)])
+        }
+        Command::Failed(Change::Remove, line) => {
+            let words = "Not removed: Embargo may not write to /usr/local/bin. Copy the command that \
+                         removes it and run it in Terminal.";
+            (text(words), vec![copy(line), remove()])
         }
         Command::NotInApplications => {
             let words = "Not installed: Embargo isn’t in the Applications folder. Move it there and \
                          open it again.";
-            (text(words), install())
+            (text(words), vec![install()])
         }
     };
     parts::tile_row(
@@ -185,7 +195,7 @@ fn command(window: &Window, look: &Look) -> El {
         "Command line",
         Some(words),
     )
-    .child(button)
+    .children(buttons)
 }
 
 fn ai_apps(window: &Window, look: &Look) -> El {
@@ -203,4 +213,64 @@ fn ai_apps(window: &Window, look: &Look) -> El {
         Some(text(words)),
     )
     .child(guide)
+}
+
+#[cfg(test)]
+mod tests {
+    use embargo_core::FirstStep;
+    use rune::Env;
+
+    use super::*;
+    use crate::macos::tests::TestMacOs;
+    use crate::view::Rules;
+    use crate::view::tests::TestRules;
+
+    #[test]
+    fn installs_and_removes_the_command() {
+        // Given
+        let rules = TestRules::default();
+        rules.ask(Request::FirstStep(FirstStep::Done)).unwrap();
+        let mac = TestMacOs::default();
+        let link = mac.command.clone();
+        let env = Env::new(false, 1.0);
+        let mut app = window::spec()
+            .with_init(|| Window::open(rules, mac))
+            .headless_runtime((920.0, 760.0), env);
+        app.frame(0.1);
+        app.click("Settings");
+        app.frame(0.1);
+        let line = "the line for Terminal";
+        for (press, is_there, failed, then) in [
+            ("Install", true, None, "Remove"),
+            ("Remove", true, Some(line), "Remove"),
+            ("Remove", false, None, "Install"),
+            ("Install", true, None, "Remove"),
+            ("Remove", true, Some(line), "Remove"),
+        ] {
+            // When
+            app.click_by_role("button", press);
+            link.set(is_there);
+            app.update(|window, _| window.command_changed(failed.map(String::from)));
+            for page in ["Lists", "Settings"] {
+                app.frame(0.1);
+                app.click(page);
+            }
+            app.frame(0.1);
+            // Then
+            assert!(app.find_by_role("button", then).is_ok());
+            assert_eq!(
+                app.find_by_role("button", "Copy the command").is_ok(),
+                failed.is_some()
+            );
+        }
+        // When
+        app.click("copy-command");
+        // Then
+        assert_eq!(app.take_copy_request().as_deref(), Some(line));
+        // When
+        link.set(false);
+        app.frame(1.0);
+        // Then
+        assert!(app.find_by_role("button", "Install").is_ok());
+    }
 }

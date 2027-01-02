@@ -182,8 +182,8 @@ pub struct Window {
     /// None for a window that only draws.
     mac: Option<Box<dyn MacOs>>,
     pub command: Command,
-    /// macOS may be asking for a password.
-    pub(crate) command_changes: bool,
+    /// What macOS does now. It may be asking for a password.
+    pub(crate) command_change: Option<Change>,
     /// Of the first list, on the first run.
     pub first_name: TextEdit,
     pub first_search: Search,
@@ -433,17 +433,24 @@ impl Window {
         }
     }
 
-    fn has_command(&self) -> bool {
-        self.mac.as_ref().is_some_and(|mac| mac.has_command())
-    }
-
-    /// A person can add and remove it in Terminal too.
-    fn look_for_command(&mut self) {
-        if self.has_command() {
-            self.command = Command::Installed;
-        } else if matches!(self.command, Command::Installed) {
-            self.command = Command::Missing;
+    /// A person can add and remove it in Terminal too. Says if Settings says
+    /// something else now.
+    fn look_for_command(&mut self) -> bool {
+        let Some(mac) = &self.mac else { return false };
+        let is_there = mac.has_command();
+        let said = matches!(
+            self.command,
+            Command::Installed | Command::Failed(Change::Remove, _)
+        );
+        if is_there == said {
+            return false;
         }
+        self.command = if is_there {
+            Command::Installed
+        } else {
+            Command::Missing
+        };
+        true
     }
 
     pub(crate) fn ask_command_change(&mut self, change: Change) {
@@ -451,15 +458,17 @@ impl Window {
         if change == Change::Install && !mac.is_in_applications() {
             self.command = Command::NotInApplications;
         } else {
-            self.command_changes = true;
+            self.command_change = Some(change);
             mac.change_command(change);
         }
     }
 
-    /// With the line that installs the command, when macOS refused.
+    /// With the line that does the same in Terminal, when macOS refused.
     pub fn command_changed(&mut self, failed: Option<String>) {
-        self.command_changes = false;
-        self.command = failed.map_or(Command::Missing, Command::Failed);
+        let failed = self.command_change.take().zip(failed);
+        self.command = failed.map_or(Command::Missing, |(change, line)| {
+            Command::Failed(change, line)
+        });
         self.look_for_command();
     }
 
@@ -630,12 +639,8 @@ fn poll(window: &mut Window, _: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     // The person may have run the line that fixes it.
-    if window.page == Page::Settings
-        && matches!(window.command, Command::Failed(_))
-        && window.has_command()
-    {
-        window.command = Command::Installed;
-        changed = true;
+    if window.page == Page::Settings && matches!(window.command, Command::Failed(..)) {
+        changed |= window.look_for_command();
     }
     if let Some(Dialog::Pass(id)) = window.dialog
         && window.data.running.iter().all(|block| block.id != id)
@@ -965,7 +970,7 @@ mod tests {
         }
         let env = Env::new(false, 1.0);
         let mut app = spec()
-            .with_init(|| Window::open(rules, TestMacOs))
+            .with_init(|| Window::open(rules, TestMacOs::default()))
             .headless_runtime((920.0, 760.0), env);
         app.frame(0.1);
         let words = "You can quit Embargo after 02:00.";

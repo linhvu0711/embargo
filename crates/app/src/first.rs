@@ -482,7 +482,7 @@ mod tests {
         // Given
         let rules = TestRules::default();
         let run = || {
-            let mut window = Window::open(rules.clone(), TestMacOs);
+            let mut window = Window::open(rules.clone(), TestMacOs::default());
             window.data.found(vec![]);
             let env = Env::new(false, 1.0);
             let app = window::spec().with_init(|| window);

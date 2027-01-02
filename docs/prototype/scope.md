@@ -55,7 +55,7 @@ Fake time: Wednesday 30 December 2026, 14:36. The clock runs, so waits and break
 - Updates: switch, version, Check now; up to date, checking, waits for the block to end, failed.
 - Notifications refused: line with a button.
 - Browsers: nothing to set up. A line with a button only when macOS doesn't let Embargo see the open site in one.
-- Command line: Install, installed, failed.
+- Command line: Install, installed, not installed, not removed.
 - AI apps: Guide opens numbered steps for Claude Code, Codex and Other. Other also says where to look in Claude Desktop.
 
 ## First run

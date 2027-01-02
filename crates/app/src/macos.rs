@@ -20,10 +20,17 @@ pub trait MacOs {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     use super::*;
 
-    /// Allows everything and does nothing.
-    pub(crate) struct TestMacOs;
+    /// Does nothing by itself.
+    #[derive(Default)]
+    pub(crate) struct TestMacOs {
+        /// The link of the command is there.
+        pub command: Rc<Cell<bool>>,
+    }
 
     impl MacOs for TestMacOs {
         fn is_in_applications(&self) -> bool {
@@ -31,7 +38,7 @@ pub(crate) mod tests {
         }
 
         fn has_command(&self) -> bool {
-            false
+            self.command.get()
         }
 
         fn change_command(&self, _: Change) {}

@@ -10,8 +10,8 @@ pub enum Command {
     #[default]
     Missing,
     Installed,
-    /// With the line that installs it, for Terminal.
-    Failed(String),
+    /// What macOS refused, and the line that does it in Terminal.
+    Failed(Change, String),
     /// The link would lead nowhere.
     NotInApplications,
 }
